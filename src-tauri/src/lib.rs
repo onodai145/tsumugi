@@ -11,6 +11,7 @@ mod error;
 mod events;
 mod fence;
 mod filter;
+mod main_window;
 mod mcp;
 mod mml;
 mod mobile_intent;
