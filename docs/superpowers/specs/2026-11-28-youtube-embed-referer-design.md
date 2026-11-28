@@ -44,8 +44,11 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 ### ビルド(`src-tauri/build.rs`)
 
 - ターゲットが Linux のときだけ、`tauri_build::build()` の**前**に、拡張を `src-tauri/webext/dist/libtsumugi_webext.so` にビルドする。`dist/` は git の対象外。
+- 判定には環境変数 `CARGO_CFG_TARGET_OS` を使う。`cfg!(target_os)` はビルドする側の OS を指すので、Linux 上の Android のクロスビルドで拡張をビルドして失敗する。
+- 書き出す前に `dist/` を空にする。古い名前の `.so` が配布物に残らないようにするため(WebKit は中の拡張をすべて読み込む)。
+- `rerun-if-changed`(C のファイル)と `rerun-if-env-changed`(`CC`、`PKG_CONFIG_PATH`)を指定する。
 - コンパイラは `CC`(無ければ `cc`)、フラグは `pkg-config`。失敗したらビルドを失敗にする(拡張の無い配布物を黙って作らない)。
-- Android・macOS・Windows では何もしない。
+- ターゲットが Android・macOS・Windows の場合は何もしない。
 
 ### 同梱とウィンドウ(`src-tauri/tauri.linux.conf.json`)
 
@@ -57,7 +60,9 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 ### 配布
 
-`release.yml` の Linux は deb、rpm、AppImage を作る。AUR の 2 つの PKGBUILD は AppImage を展開して使う。どれもリソースとして `.so` が入る想定で、検証で確かめる。
+`release.yml` の Linux は deb、rpm、AppImage を作る。AUR の 2 つの PKGBUILD は AppImage を展開して `/opt` に置き、中の `AppRun` を起動する。どれもリソースとして `.so` が入る想定で、検証で確かめる。
+
+本ブランチと CSP のブランチ(Issue #612)が両方入ると、CSP 側のテスト `platform_configs_do_not_override_security` が `tauri.linux.conf.json` も読む。このファイルに `app.security` を書かないので、テストは通る。
 
 ## テスト
 
@@ -71,6 +76,7 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 - **止める条件**: AppImage で読み込めず、拡張や設定の小さな変更で直らない場合は、実装を止めて相談する(代替は「外部ブラウザで開く」)。
 - 実際の URL プレビューのカードから、YouTube の再生を確認する(`cargo build` のバイナリと AppImage)。音と全画面表示も確かめる。
+- **AUR と同じ配置**を、独立した項目として確かめる。AppImage を展開し、展開先の `AppRun` から起動して、拡張が読み込まれること(AppImage をそのまま実行する場合と、`resource_dir()` の解決が違う可能性がある)。
 - deb は、展開して `.so` の位置を確かめる(インストールはしない)。
 - ほかの埋め込み(ニコニコ動画など)が変わらないこと、IME の変換中の表示(Issue #10 の対応)が効くこと、二重起動でウィンドウが前面に出ることを確かめる。ウィンドウの作り方を変えるため。
 - `cargo tauri dev` で起動できること。
@@ -82,6 +88,8 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - YouTube には、埋め込み元が tsumugi であること(アプリの ID)が伝わる。動画を見る人の情報は足さない。
 - YouTube 側の要件が変われば、再び再生できなくなる可能性がある。
 - 年齢制限など、埋め込み自体が許可されていない動画は再生できない。
+- Windows と Android で今 YouTube が再生できるかは確かめておらず、本書では変えない。CI のビルドは、これらがビルドできることだけを確かめる。
+- web extension の API は 4.1(GTK3)のもの。将来 WebKitGTK 6.0 に移る場合(Tauri v3 など)は、移植が要る。
 
 ## 文書
 
