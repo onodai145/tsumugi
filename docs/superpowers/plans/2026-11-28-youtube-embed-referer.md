@@ -25,10 +25,10 @@
 
 ## Review Focus
 
-1. **拡張が無い配布物**(壊れたインストール、手で消した)。アプリは起動し、警告ログだけを出すこと → Task 2 の `extension_dir` のテストと Step 8
+1. **拡張が無い配布物**(壊れたインストール、手で消した)。アプリは起動し、警告ログだけを出すこと → Task 2 の `extension_dir` のテストと Task 4 Step 3
 2. **YouTube を装う URL**(`www.youtube.com.example`、パスに URL を含む、`http:`)。Referer を足さないこと → Task 1
 3. **すでに Referer があるリクエスト**(`cargo tauri dev`)。変えないこと → Task 1
-4. **`build.rs` が毎回 `dist/` を書き換えて、ビルドが毎回走り直す**。変更が無ければ再ビルドされないこと → Task 2 の Step 7、Task 4 の `cargo tauri dev`
+4. **`build.rs` が毎回 `dist/` を書き換えて、ビルドが毎回走り直す**。変更が無ければ再ビルドされないこと → Task 4 Step 2 と Step 7
 5. **コードで作るウィンドウが、設定のウィンドウとずれる**(タイトル、大きさ、後から本体の設定だけを変える) → Task 2 のテスト
 
 ## File Structure
@@ -503,6 +503,10 @@ describe("web extension", () => {
       async () => browser.execute(() => (document.getElementById("app")?.children.length ?? 0) > 0),
       { timeout: 30000 },
     );
+    // 開発用のビルド(Vite を読む)を起動していないことを確かめる。違うバイナリでは結果が当てにならない。
+    const origin = await browser.execute(() => location.origin);
+    console.log(`[webext] origin=${origin}`);
+    if (origin !== "tauri://localhost") throw new Error(`埋め込みビルドではない: ${origin}`);
     const mapped = execSync("grep -h libtsumugi_webext /proc/[0-9]*/maps 2>/dev/null | awk '{print $6}' | sort -u || true", {
       encoding: "utf-8",
     }).trim();
@@ -518,29 +522,7 @@ NODE_EXTRA_CA_CERTS=./certs/ca.pem xvfb-run -a pnpm exec wdio run wdio.conf.ts -
 
 期待: 成功し、`mapped=` が `src-tauri/target/debug/webext/libtsumugi_webext.so`。実行前に、ほかの tsumugi が同じ拡張を読み込んでいないことを `grep -l libtsumugi_webext /proc/[0-9]*/maps` で確かめる(出力が無いこと)。
 
-- [ ] **Step 6: 既存の起動が壊れていないことを確かめる**
-
-使い捨ての Misskey を起動し(`docker compose up -d --wait && pnpm seed`)、`xvfb-run -a pnpm e2e` を実行する。期待: すべて成功。
-
-- [ ] **Step 7: 変更が無ければ再ビルドされないことを確かめる**
-
-```bash
-cd src-tauri && for i in 1 2 3; do env CARGO_BUILD_JOBS=4 cargo build --no-default-features --features custom-protocol -v 2>&1 | grep -E "(Fresh|Compiling|Dirty) tsumugi"; done
-```
-
-期待: 3 回目が `Fresh tsumugi`。
-
-- [ ] **Step 8: 拡張が無くても起動することを確かめる**
-
-```bash
-mv src-tauri/target/debug/webext/libtsumugi_webext.so /tmp/webext.so.bak
-cd e2e && NODE_EXTRA_CA_CERTS=./certs/ca.pem xvfb-run -a pnpm exec wdio run wdio.conf.ts --spec ./specs-tmp/loaded.e2e.ts
-mv /tmp/webext.so.bak ../src-tauri/target/debug/webext/libtsumugi_webext.so
-```
-
-期待: 画面は出て(`waitUntil` は通り)、「拡張が読み込まれていない」で失敗する。アプリのログに `web extension not found` が出る。
-
-- [ ] **Step 9: 整形、clippy、コミット**
+- [ ] **Step 6: 整形、clippy、コミット**
 
 ```bash
 cd src-tauri && cargo +stable fmt --all && cargo +stable fmt --all -- --check
@@ -565,8 +547,8 @@ git commit -m "fix(preview): LinuxでYouTubeの埋め込みを再生できるよ
 
 ```bash
 cd src-tauri && systemd-run --user --scope -p MemoryMax=10G -p MemoryHigh=8G env CARGO_BUILD_JOBS=4 \
-  timeout 3600 cargo tauri build --debug --bundles appimage,deb -- --no-default-features
-ls target/debug/bundle/appimage/*.AppImage target/debug/bundle/deb/*.deb
+  timeout 3600 cargo tauri build --debug --bundles appimage,deb,rpm -- --no-default-features --features custom-protocol
+ls target/debug/bundle/appimage/*.AppImage target/debug/bundle/deb/*.deb target/debug/bundle/rpm/*.rpm
 ```
 
 - [ ] **Step 2: 中身を確かめる**
@@ -578,7 +560,7 @@ APPIMAGE=$(ls "$PWD"/target/debug/bundle/appimage/*.AppImage)
 (cd $D/deb && ar x $(ls "$OLDPWD"/target/debug/bundle/deb/*.deb) && tar -tf data.tar.* | grep libtsumugi_webext)
 ```
 
-期待: AppImage は `squashfs-root/usr/lib/tsumugi/webext/libtsumugi_webext.so`、deb は `usr/lib/tsumugi/webext/libtsumugi_webext.so`。
+期待: AppImage は `squashfs-root/usr/lib/tsumugi/webext/libtsumugi_webext.so`、deb は `usr/lib/tsumugi/webext/libtsumugi_webext.so`。rpm は、`rpm` コマンドがあれば `rpm -qlp <rpm> | grep libtsumugi_webext` で確かめる(無ければ、確認していないと記録する)。
 
 - [ ] **Step 3: AppImage で読み込まれることを確かめる**
 
@@ -600,7 +582,12 @@ TSUMUGI_E2E_BINARY="<scratch>/pkg/app/squashfs-root/AppRun" NODE_EXTRA_CA_CERTS=
 
 期待: 成功し、`mapped=` が展開先の `usr/lib/tsumugi/webext/…`。
 
-**Step 3 か 4 が失敗し、拡張や設定の小さな変更で直らない場合は、ここで止めて報告する。**
+失敗した場合は、まず「拡張が読み込まれない」のか「WebDriver が配布物を操作できない」のかを分ける。
+
+- WebDriver が接続できない場合は、同じ隔離環境で直接起動し(`E2E_REUSE_HOME_FILE=<scratch>/home.txt TSUMUGI_E2E_BINARY=… ./scripts/run-app.sh` をバックグラウンドで)、画面が出てから `grep -h libtsumugi_webext /proc/[0-9]*/maps` を見る。`--debug` の配布物なので、デバッグブリッジで `return location.origin` も確かめられる。
+- 展開した `AppRun` では読み込めて AppImage では読み込めない場合は、WebProcess から FUSE のマウント先が見えない(サンドボックスなど)可能性がある。仮説として確かめてから判断する。
+
+**読み込めないことが原因で Step 3 か 4 が失敗し、拡張や設定の小さな変更で直らない場合は、ここで止めて報告する。**
 
 ---
 
@@ -608,7 +595,48 @@ TSUMUGI_E2E_BINARY="<scratch>/pkg/app/squashfs-root/AppRun" NODE_EXTRA_CA_CERTS=
 
 **Files:** コミットするコードは無い。
 
-- [ ] **Step 1: 実際のカードから再生する**
+Task 3 の後は、バイナリを `cargo build --no-default-features --features custom-protocol` で作り直してから始める。
+
+- [ ] **Step 1: 既存の起動が壊れていないことを確かめる**
+
+使い捨ての Misskey を起動し(`cd e2e && docker compose up -d --wait && pnpm seed`)、`xvfb-run -a pnpm e2e` を実行する。期待: すべて成功。
+
+- [ ] **Step 2: 変更が無ければ再ビルドされないことを確かめる**
+
+```bash
+cd src-tauri && for i in 1 2 3; do env CARGO_BUILD_JOBS=4 cargo build --no-default-features --features custom-protocol -v 2>&1 | grep -E "(Fresh|Compiling|Dirty) tsumugi"; done
+```
+
+期待: 3 回目が `Fresh tsumugi`。
+
+- [ ] **Step 3: 拡張が無くても起動することを確かめる**
+
+```bash
+mv src-tauri/target/debug/webext/libtsumugi_webext.so <scratch>/webext.so.bak
+(cd e2e && NODE_EXTRA_CA_CERTS=./certs/ca.pem xvfb-run -a pnpm exec wdio run wdio.conf.ts --spec ./specs-tmp/loaded.e2e.ts)
+mv <scratch>/webext.so.bak src-tauri/target/debug/webext/libtsumugi_webext.so
+```
+
+期待: 画面は出て(`waitUntil` と `origin` の確認は通り)、「拡張が読み込まれていない」で失敗する。アプリのログに `web extension not found` が出る。
+
+- [ ] **Step 4: Android のビルドが、拡張を要求しないことを確かめる**
+
+手元に残った `webext/dist/` があると、CI だけで起きる失敗(Android のターゲットで Linux のリソースを要求する)が隠れる。消してから確かめる。
+
+```bash
+rm -rf src-tauri/webext/dist
+N=$HOME/Android/Sdk/ndk/27.2.12479018; B=$N/toolchains/llvm/prebuilt/linux-x86_64/bin
+(cd src-tauri && systemd-run --user --scope -p MemoryMax=10G -p MemoryHigh=8G env CARGO_BUILD_JOBS=4 \
+  PATH="$B:$PATH" ANDROID_NDK_ROOT=$N ANDROID_NDK_HOME=$N NDK_HOME=$N ANDROID_PLATFORM=android-26 \
+  CC_x86_64_linux_android=$B/x86_64-linux-android26-clang CXX_x86_64_linux_android=$B/x86_64-linux-android26-clang++ \
+  AR_x86_64_linux_android=$B/llvm-ar CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$B/x86_64-linux-android26-clang \
+  cargo check --lib --target x86_64-linux-android --no-default-features --features custom-protocol)
+test ! -e src-tauri/webext/dist && echo "dist は作られていない"
+```
+
+期待: 成功し、`webext/dist` が作られない。確認後、Linux 向けに作り直す(`cargo build --no-default-features --features custom-protocol`)。
+
+- [ ] **Step 5: 実際のカードから再生する**
 
 コミットしない使い捨ての `e2e/specs-tmp/play.e2e.ts`(`<scratch>` は実際の値にする):
 
@@ -657,11 +685,11 @@ describe("youtube card", () => {
 
 cargo のバイナリ、AppImage(`SHOT_TAG=appimage`)、展開した `AppRun`(`SHOT_TAG=aur`)の 3 通りで実行し、画像を Read で見る。期待: エラー 153 ではなく、2 枚の間で映像が進んでいる。カードが出ない場合は、`fetch_url_preview` の結果を調べて報告する。
 
-- [ ] **Step 2: ほかの埋め込みが変わらないことを確かめる**
+- [ ] **Step 6: ほかの埋め込みが変わらないことを確かめる**
 
 同じ方法で、ノートの URL を `https://www.nicovideo.jp/watch/sm9` にして、cargo のバイナリで再生を確かめる。
 
-- [ ] **Step 3: `cargo tauri dev` が起動し、ビルドを繰り返さないことを確かめる**
+- [ ] **Step 7: `cargo tauri dev` が起動し、ビルドを繰り返さないことを確かめる**
 
 `ss -ltn | grep 5173` が空でなければ、実行せずに報告する。
 
@@ -676,7 +704,7 @@ grep -E "Running|web extension" <scratch>/dev.log | head
 
 期待: アプリが起動し、ビルドは 1 回だけ(`timeout` で終わる)。終了後、`grep -az TSUMUGI_E2E_RUN_TOKEN=dev-check /proc/[0-9]*/environ` で残ったプロセスを調べ、あれば正確な PID で終了し、`$H` を消す。
 
-- [ ] **Step 4: E2E をすべて流し、後片付けする**
+- [ ] **Step 8: 残りの E2E を流し、後片付けする**
 
 `xvfb-run -a pnpm e2e:mobile`、`e2e:scheduled`、`e2e:scheduled-restart`、`e2e:persistence`。期待: すべて成功。終わったら `docker compose down -v`、`rm -rf e2e/specs-tmp`、`<scratch>/pkg` を消し、`git status --short` が空であることを確かめる。
 
@@ -700,7 +728,7 @@ Linux 版では、YouTube の埋め込みプレイヤーを再生できるよう
 
 - [ ] **Step 3: spec の末尾に「## 検証結果」を足す**
 
-Task 2〜4 の結果(読み込まれた場所、3 通りの再生、ほかの埋め込み、`cargo tauri dev`、E2E)と、確認していないもの(音、全画面表示、IME の変換中の表示、二重起動、macOS、Windows、Android)を、実測どおりに書く。
+Task 2〜4 の結果(読み込まれた場所、3 通りの再生、ほかの埋め込み、`cargo tauri dev`、E2E、Android の `cargo check`)と、確認していないもの(音、全画面表示、IME の変換中の表示、二重起動、rpm(確かめられなかった場合)、macOS、Windows と Android の実行)を、実測どおりに書く。
 
 - [ ] **Step 4: コミットして報告する**
 
