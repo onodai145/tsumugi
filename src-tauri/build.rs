@@ -1,6 +1,7 @@
 // `llama_target`(cfg `llama_target` を立てる条件)。単体テストのために別ファイルにしてある。
 // `include!` ではなく `mod` で読む: `cargo fmt` は `mod` をたどって対象を集める(Issue #672)。
 mod llama_target;
+mod webext_build;
 
 fn main() {
     println!("cargo:rerun-if-changed=llama_target.rs");
@@ -21,6 +22,13 @@ fn main() {
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=TSUMUGI_GIT_HASH={git_hash}");
+
+    // Linux の web extension は、tauri-build がリソースとして確かめる前に作る。
+    // `cfg!(target_os)` はビルドする側の OS なので使わない(Linux 上の Android のビルドで失敗する)。
+    println!("cargo:rerun-if-changed=webext_build.rs");
+    if os == "linux" {
+        webext_build::build();
+    }
 
     tauri_build::build()
 }

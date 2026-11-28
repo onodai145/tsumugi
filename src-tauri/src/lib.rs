@@ -383,6 +383,11 @@ pub fn run() {
                 )?;
             }
 
+            // Linux はメインウィンドウをここで作る(`main_window`)。ウィンドウを使う処理より前、かつ
+            // 「拡張が無い」の警告が残るようにログの登録より後。
+            #[cfg(target_os = "linux")]
+            main_window::create(app)?;
+
             let cache_conn =
                 db::open_cache(&cache_dir.join("cache.db")).expect("failed to open cache db");
             let configured_backend = settings.load_cache_backend().unwrap_or_default();

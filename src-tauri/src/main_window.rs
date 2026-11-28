@@ -1,9 +1,53 @@
 //! Linux のメインウィンドウと、YouTube の埋め込み用の web extension(設計は
 //! `docs/superpowers/specs/2026-11-28-youtube-embed-referer-design.md`)。
 
+#[cfg(any(target_os = "linux", test))]
+use std::path::{Path, PathBuf};
+
+/// web extension のファイル名。`webext_build.rs`(ビルド)と `tauri.linux.conf.json`(同梱)と同じ名前にする。
+#[cfg(any(target_os = "linux", test))]
+const EXTENSION_FILE: &str = "libtsumugi_webext.so";
+
+/// 拡張を置いたディレクトリ(`<resource_dir>/webext`)。拡張が無ければ `None`。
+/// WebKit はディレクトリ内の拡張をすべて読み込むので、ここには自分の拡張だけを置く。
+#[cfg(any(target_os = "linux", test))]
+fn extension_dir(resource_dir: &Path) -> Option<PathBuf> {
+    let dir = resource_dir.join("webext");
+    dir.join(EXTENSION_FILE).is_file().then_some(dir)
+}
+
+/// Linux はメインウィンドウをコードで作る(`tauri.linux.conf.json` の `create: false`)。web extension の
+/// 置き場所は、WebView を作る前にしか指定できないため。拡張が無くても、ウィンドウは作る。
+#[cfg(target_os = "linux")]
+pub(crate) fn create(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or("設定にメインウィンドウがありません")?;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    match app
+        .path()
+        .resource_dir()
+        .ok()
+        .and_then(|dir| extension_dir(&dir))
+    {
+        Some(dir) => builder = builder.extensions_path(dir),
+        None => log::warn!("web extension not found; YouTube embeds will not play"),
+    }
+    builder.build()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use super::*;
+    use serde_json::{json, Value};
 
     fn config(text: &str) -> Value {
         serde_json::from_str(text).expect("config")
@@ -86,5 +130,35 @@ int main(int argc, char **argv) {
         let got = String::from_utf8(output.stdout).unwrap();
         let want: String = cases.iter().map(|c| if c.2 { '1' } else { '0' }).collect();
         assert_eq!(got, want, "cases: {cases:?}");
+    }
+
+    #[test]
+    fn extension_dir_requires_the_built_library() {
+        let root = std::env::temp_dir().join(format!("tsumugi-webext-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("webext")).unwrap();
+        assert_eq!(extension_dir(&root), None);
+        std::fs::write(root.join("webext").join(EXTENSION_FILE), b"x").unwrap();
+        assert_eq!(extension_dir(&root), Some(root.join("webext")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `tauri.linux.conf.json` の windows は本体の配列を置き換えるので、`create: false` 以外はずらさない。
+    #[test]
+    fn linux_window_config_is_the_base_config_without_auto_creation() {
+        let base = config(include_str!("../tauri.conf.json"));
+        let linux = config(include_str!("../tauri.linux.conf.json"));
+        assert_eq!(base["app"]["windows"].as_array().map(Vec::len), Some(1));
+        let mut expected = base["app"]["windows"][0].clone();
+        expected["create"] = Value::Bool(false);
+        assert_eq!(linux["app"]["windows"], json!([expected]));
+        assert!(linux["app"]["security"].is_null());
+    }
+
+    #[test]
+    fn linux_bundle_contains_only_the_extension() {
+        let linux = config(include_str!("../tauri.linux.conf.json"));
+        let source = format!("webext/dist/{EXTENSION_FILE}");
+        let target = format!("webext/{EXTENSION_FILE}");
+        assert_eq!(linux["bundle"]["resources"], json!({ (source): target }));
     }
 }
