@@ -90,6 +90,7 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - 年齢制限など、埋め込み自体が許可されていない動画は再生できない。
 - Windows と Android で今 YouTube が再生できるかは確かめておらず、本書では変えない。CI のビルドは、これらがビルドできることだけを確かめる。
 - web extension の API は 4.1(GTK3)のもの。将来 WebKitGTK 6.0 に移る場合(Tauri v3 など)は、移植が要る。
+- AppImage と、それを展開する AUR の 2 つのパッケージは、本書の変更を入れても YouTube を再生できない(下の検証結果)。直すのは本書の範囲外。
 
 ## 文書
 
@@ -101,3 +102,38 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - YouTube: https://developers.google.com/youtube/terms/required-minimum-functionality
 - WebKitGTK: https://webkitgtk.org/reference/webkit2gtk-web-extension/stable/signal.WebPage.send-request.html
 - Tauri `extensions_path`: https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindowBuilder.html#method.extensions_path
+
+## 検証結果(2026-11-28、Arch Linux、WebKitGTK 2.54.3)
+
+ローカル翻訳を外した構成(`--no-default-features --features custom-protocol`、開発モードの確認は `--no-default-features`)で、仮想ディスプレイと使い捨ての Misskey を使った。
+
+### 拡張の読み込みと YouTube の再生
+
+| 起動した配置 | 拡張の読み込み | URL プレビューのカードから再生 |
+|---|---|---|
+| `cargo build` のバイナリ | 読み込まれた | 再生できた |
+| deb と同じ配置(リリースビルドを `usr/bin` と `usr/lib/tsumugi/webext` に置いた) | 直接は調べていない(再生できたので、読み込まれている) | 再生できた |
+| リリースの AppImage | 読み込まれた(マウント先の `usr/lib/tsumugi/webext/`) | エラー 153 は出ないが、画面は黒いまま |
+| AppImage を展開した `AppRun`(AUR と同じ) | 読み込まれた | 同上 |
+
+- 止める条件(AppImage で拡張を読み込めない)には当たらなかった。
+- 黒いままなのは本書の変更が原因ではない。公開中の 0.13.1 の AppImage(SHA-256 が PKGBUILD と一致)も、GStreamer のプラグインを 1 つも含まず、H.264・VP9・AAC・Opus のどれも `canPlayType` が空で、MediaSource も非対応だった。システムのプラグインの場所を `GST_PLUGIN_SYSTEM_PATH_1_0` で指定しても変わらなかった。ほかのディストリビューションは確かめていない。
+- Tauri には、AppImage にメディア用のファイルを含める設定 [`bundleMediaFramework`](https://v2.tauri.app/distribute/appimage/) がある(未検証)。
+- deb は、中に `.so` があることを確かめた(インストールはしていない)。
+- `--debug` の AppImage は起動時に panic する(デバッグビルドだけの型の書き出しが、読み取り専用のマウントに書こうとする)。本書の変更とは無関係なので、リリースビルドで確かめた。
+
+### そのほか
+
+- `.so` を外して起動すると、警告ログ(`web extension not found; YouTube embeds will not play`)を出して起動した。
+- ニコニコ動画の埋め込みは、カードから再生できた。
+- `cargo tauri dev`: オリジンは `http://127.0.0.1:5173` のままで、画面が出て、拡張も読み込まれた。ビルドの繰り返しはなかった。
+- E2E: `e2e` 6/6、`e2e:mobile` 6/6、`e2e:scheduled` 1/1、`e2e:scheduled-restart` 2/2、`e2e:persistence` 2/2。
+- 変更の無いビルドを 3 回繰り返して、どれも `Fresh`。
+- `webext/dist/` が無い状態で、Android(x86_64)の `cargo check --lib` が成功し、`dist/` は作られなかった。
+
+### 確かめていないもの
+
+- 音が出ること、全画面表示、IME の変換中の表示(Issue #10)、二重起動で既存のウィンドウが前面に出ること。
+- rpm(バンドルに非常に時間がかかり、中断した)。
+- deb と rpm を実際にインストールした状態、CI(Ubuntu)でビルドした配布物。
+- macOS、Windows と Android の実行(ビルドは CI で確かめる)。
