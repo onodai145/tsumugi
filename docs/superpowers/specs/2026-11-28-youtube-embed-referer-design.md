@@ -45,14 +45,14 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 - ターゲットが Linux のときだけ、`tauri_build::build()` の**前**に、拡張を `src-tauri/webext/dist/libtsumugi_webext.so` にビルドする。`dist/` は git の対象外。
 - 判定には環境変数 `CARGO_CFG_TARGET_OS` を使う。`cfg!(target_os)` はビルドする側の OS を指すので、Linux 上の Android のクロスビルドで拡張をビルドして失敗する。
-- 書き出す前に `dist/` を空にする。古い名前の `.so` が配布物に残らないようにするため(WebKit は中の拡張をすべて読み込む)。
+- 内容が変わらなければ書き換えない(`tauri-build` がこのファイルの変更で `build.rs` を走り直させるため)。
 - `rerun-if-changed`(C のファイル)と `rerun-if-env-changed`(`CC`、`PKG_CONFIG_PATH`)を指定する。
 - コンパイラは `CC`(無ければ `cc`)、フラグは `pkg-config`。失敗したらビルドを失敗にする(拡張の無い配布物を黙って作らない)。
 - ターゲットが Android・macOS・Windows の場合は何もしない。
 
 ### 同梱とウィンドウ(`src-tauri/tauri.linux.conf.json`)
 
-- `bundle.resources` で、`webext/dist/` をリソースの `webext/` に入れる。**このディレクトリには自分の `.so` だけを置く**(WebKit は中の拡張をすべて読み込む)。
+- `bundle.resources` で、`webext/dist/libtsumugi_webext.so` の 1 ファイルだけをリソースの `webext/` に入れる。ディレクトリごとは指定しない。WebKit は置き場所の拡張をすべて読み込むので、古いビルドの `.so` が配布物に混ざらないようにするため。
 - web extension の置き場所は、WebView を作る前に指定する必要がある(wry は WebView の生成前に設定する)。そのため Linux だけ、メインウィンドウを `"create": false` にし、`setup` の先頭で `WebviewWindowBuilder::from_config(...).extensions_path(...)` を使って作る。
 - `tauri.linux.conf.json` の `windows` は本体の配列を置き換えるので、本体の設定に `"create": false` を足しただけの内容にする。ずれはテストで検出する。
 - 置き場所は `resource_dir()/webext` だけを使う。環境変数などでの差し替えはできないようにする。
@@ -66,7 +66,7 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 ## テスト
 
-- **判定**: Rust のテストから `referer_match.c` をコンパイルして実行する(Linux のみ)。一致するのは 2 つの接頭辞だけで、`http:`、`/watch`、`youtube.com`(`www` なし)、`www.youtube.com.example`、`example.com/https://www.youtube.com/embed/` は一致しない。
+- **判定**: Rust のテストから `referer_match.c` をコンパイルして実行する(Linux のみ)。足すのは 2 つの接頭辞で Referer が無い場合だけで、すでにある場合と、`http:`、`/watch`、`youtube.com`(`www` なし)、`www.youtube.com.example`、`example.com/https://www.youtube.com/embed/` は一致しない。
 - **設定のずれ**: `tauri.linux.conf.json` の `windows[0]` が、本体の `windows[0]` に `create: false` を足したものと等しいこと。
 - **E2E**: 既存のスクリプトが、ウィンドウをコードで作る形でも通ること。YouTube の再生は外部のサービスに依存するので、自動テストには入れない。
 
