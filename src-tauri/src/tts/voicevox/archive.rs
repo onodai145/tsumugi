@@ -173,7 +173,8 @@ pub fn extract_zip(
     };
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|_| ExtractError::Format)?;
-        let name = e.name().to_string();
+        // 名前を復号できないエントリは、飛ばさずにアーカイブ全体を拒否する。
+        let name = e.name().map_err(|_| ExtractError::Format)?.into_owned();
         let Some(rel) = relative(Path::new(&name))? else {
             continue;
         };
