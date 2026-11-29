@@ -40,23 +40,24 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - Referer が**無いときだけ** `https://com.onodai.tsumugi` を足す。ある場合は変えない(`cargo tauri dev` では何も起きない)。
 - ほかのリクエストには触れず、ログも出さない(URL を残さないため)。
 - 判定は別ファイル(`referer_match.c` / `.h`)にして、テストできるようにする。
+- 信頼できない内容を描画するプロセスに読み込むので、公開するシンボルは入口だけ(`-fvisibility=hidden`)、遅延解決はしない(`BIND_NOW`)、使わないライブラリはリンクしない(`--as-needed`)。テストで公開シンボルと `BIND_NOW` を確かめる。
 
 ### ビルド(`src-tauri/build.rs`)
 
 - ターゲットが Linux のときだけ、`tauri_build::build()` の**前**に、拡張を `src-tauri/webext/dist/libtsumugi_webext.so` にビルドする。`dist/` は git の対象外。
 - 判定には環境変数 `CARGO_CFG_TARGET_OS` を使う。`cfg!(target_os)` はビルドする側の OS を指すので、Linux 上の Android のクロスビルドで拡張をビルドして失敗する。
-- 内容が変わらなければ書き換えない(`tauri-build` がこのファイルの変更で `build.rs` を走り直させるため)。
-- `rerun-if-changed`(C のファイル)と `rerun-if-env-changed`(`CC`、`PKG_CONFIG_PATH`)を指定する。
-- コンパイラは `CC`(無ければ `cc`)、フラグは `pkg-config`。失敗したらビルドを失敗にする(拡張の無い配布物を黙って作らない)。
+- 内容が変わらなければ書き換えない(`tauri-build` がこのファイルの変更で `build.rs` を走り直させるため)。書き換えるときは、一時ファイルから rename し、時刻を C のソースにそろえる(ビルド中の時刻のままだと、次のビルドがもう 1 回走る)。
+- `rerun-if-changed`(C のファイル)と `rerun-if-env-changed`(`CC`、`CFLAGS` とそのターゲット別の名前、`LDFLAGS`、`PKG_CONFIG`、`PKG_CONFIG_PATH`)を指定する。
+- コンパイラと `CFLAGS` は `cc` クレートに決めさせ(`CC_<target>` や配布側の強化オプションを拾う。最適化とデバッグ情報は固定)、`LDFLAGS` も渡す。依存のフラグは `pkg-config`。失敗したらビルドを失敗にする(拡張の無い配布物を黙って作らない)。
 - ターゲットが Android・macOS・Windows の場合は何もしない。
 
 ### 同梱とウィンドウ(`src-tauri/tauri.linux.conf.json`)
 
 - `bundle.resources` で、`webext/dist/libtsumugi_webext.so` の 1 ファイルだけをリソースの `webext/` に入れる。ディレクトリごとは指定しない。WebKit は置き場所の拡張をすべて読み込むので、古いビルドの `.so` が配布物に混ざらないようにするため。
-- web extension の置き場所は、WebView を作る前に指定する必要がある(wry は WebView の生成前に設定する)。そのため Linux だけ、メインウィンドウを `"create": false` にし、`setup` の先頭で `WebviewWindowBuilder::from_config(...).extensions_path(...)` を使って作る。
+- web extension の置き場所は、WebView を作る前に指定する必要がある(wry は WebView の生成前に設定する)。そのため Linux だけ、メインウィンドウを `"create": false` にし、`setup` の中(ログの登録の直後)で `WebviewWindowBuilder::from_config(...).extensions_path(...)` を使って作る。
 - `tauri.linux.conf.json` の `windows` は本体の配列を置き換えるので、本体の設定に `"create": false` を足しただけの内容にする。ずれはテストで検出する。
 - 置き場所は `resource_dir()/webext` だけを使う。環境変数などでの差し替えはできないようにする。
-- `.so` が無い場合は、警告をログに出し、拡張なしでウィンドウを作る(起動は止めない。YouTube は今と同じくエラーになる)。
+- `.so` が無い場合は、警告をログに出し(ロガーが無いリリースビルドでは stderr に出し)、拡張なしでウィンドウを作る(起動は止めない。YouTube は今と同じくエラーになる)。
 
 ### 配布
 
@@ -124,7 +125,7 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 ### そのほか
 
-- `.so` を外して起動すると、警告ログ(`web extension not found; YouTube embeds will not play`)を出して起動した。
+- `.so` を外して起動すると、警告(`web extension not found; YouTube embeds will not play`)を出して起動した。デバッグビルドはログに、ファイルログを有効にしていないリリースビルドは stderr に出る。
 - ニコニコ動画の埋め込みは、カードから再生できた。
 - `cargo tauri dev`: オリジンは `http://127.0.0.1:5173` のままで、画面が出て、拡張も読み込まれた。ビルドの繰り返しはなかった。
 - E2E: `e2e` 6/6、`e2e:mobile` 6/6、`e2e:scheduled` 1/1、`e2e:scheduled-restart` 2/2、`e2e:persistence` 2/2。
@@ -137,3 +138,13 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - rpm(バンドルに非常に時間がかかり、中断した)。
 - deb と rpm を実際にインストールした状態、CI(Ubuntu)でビルドした配布物。
 - macOS、Windows と Android の実行(ビルドは CI で確かめる)。
+
+### レビュー後の修正(2026-11-29)
+
+拡張のコンパイル(`cc` クレート、公開シンボルの制限、`BIND_NOW`、`--as-needed`)と `dist/` への置き方を直した。上の表と E2E の結果は、直す前の拡張で確かめたもの。直した後に確かめたのは次のとおり。
+
+- Rust のテスト 1445 件成功(93 件はスキップ)。clippy は翻訳を外した構成で、`dead_code` と `unused_imports` を除いて指摘なし。整形、Android(x86_64)の `cargo check` も成功。
+- リリースビルドで、URL プレビューのカードから YouTube を再生できた。
+- `LDFLAGS` と `CFLAGS` が反映される。`dist/` を消した後と、C のソースを変えた後の 2 回目のビルドが `Fresh`。
+- AppImage と、それを展開した配置での読み込みは、直した後には確かめていない。
+
