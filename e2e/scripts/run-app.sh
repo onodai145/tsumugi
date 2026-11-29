@@ -4,7 +4,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BINARY="$REPO_ROOT/src-tauri/target/debug/tsumugi"
+# TSUMUGI_E2E_BINARY で、配布物(AppImage など)を同じ隔離環境で起動できる。
+BINARY="${TSUMUGI_E2E_BINARY:-$REPO_ROOT/src-tauri/target/debug/tsumugi}"
 
 # E2E_REUSE_HOME_FILE が指定されている場合、そのファイルに書かれたディレクトリを
 # TMP_HOME として再利用する(無ければ新規作成してパスを書き込む)。

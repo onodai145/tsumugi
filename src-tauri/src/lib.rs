@@ -13,6 +13,7 @@ mod error;
 mod events;
 mod fence;
 mod filter;
+mod main_window;
 mod mcp;
 mod mml;
 mod mobile_intent;
@@ -383,6 +384,11 @@ pub fn run() {
                         .build(),
                 )?;
             }
+
+            // Linux はメインウィンドウをここで作る(`main_window`)。ウィンドウを使う処理より前、かつ
+            // 「拡張が無い」の警告が残るようにログの登録より後。
+            #[cfg(target_os = "linux")]
+            main_window::create(app)?;
 
             let cache_conn =
                 db::open_cache(&cache_dir.join("cache.db")).expect("failed to open cache db");
