@@ -90,7 +90,7 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 - 年齢制限など、埋め込み自体が許可されていない動画は再生できない。
 - Windows と Android で今 YouTube が再生できるかは確かめておらず、本書では変えない。CI のビルドは、これらがビルドできることだけを確かめる。
 - web extension の API は 4.1(GTK3)のもの。将来 WebKitGTK 6.0 に移る場合(Tauri v3 など)は、移植が要る。
-- AppImage と、それを展開する AUR の 2 つのパッケージは、本書の変更を入れても YouTube を再生できない(下の検証結果)。直すのは本書の範囲外。
+- AppImage と、それを展開する AUR の 2 つのパッケージは、本書の変更を入れても YouTube を再生できない(Arch Linux で確認。下の検証結果)。直すのは本書の範囲外。
 
 ## 文書
 
