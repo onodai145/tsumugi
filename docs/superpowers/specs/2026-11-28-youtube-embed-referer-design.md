@@ -141,10 +141,18 @@ WebKitGTK の web extension(WebProcess に読み込むライブラリ)で、YouT
 
 ### レビュー後の修正(2026-11-29)
 
-拡張のコンパイル(`cc` クレート、公開シンボルの制限、`BIND_NOW`、`--as-needed`)と `dist/` への置き方を直した。上の表と E2E の結果は、直す前の拡張で確かめたもの。直した後に確かめたのは次のとおり。
+拡張のコンパイル(`cc` クレート、公開シンボルの制限、`BIND_NOW`、`--as-needed`)と `dist/` への置き方を直した。上の表と E2E の結果は、直す前の拡張で確かめたもの(E2E は、下の「`main` の取り込み後」で、直した後の拡張でも流した)。直した直後に確かめたのは次のとおり。
 
 - Rust のテスト 1445 件成功(93 件はスキップ)。clippy は翻訳を外した構成で、`dead_code` と `unused_imports` を除いて指摘なし。整形、Android(x86_64)の `cargo check` も成功。
 - リリースビルドで、URL プレビューのカードから YouTube を再生できた。
 - `LDFLAGS` と `CFLAGS` が反映される。`dist/` を消した後と、C のソースを変えた後の 2 回目のビルドが `Fresh`。
 - AppImage と、それを展開した配置での読み込みは、直した後には確かめていない。
+
+### `main` の取り込み後(2026-11-29)
+
+CSP の設定(Issue #612、PR #722)を含む `main` を取り込んだ状態で確かめた。
+
+- Rust のテスト 1454 件成功(93 件はスキップ)。clippy(上と同じ構成)と整形は指摘なし。
+- リリースビルドで、URL プレビューのカードから YouTube を再生できた。画面のオリジンは `tauri://localhost`、CSP の違反は 0 件。同じビルドで、CSP が適用されている(インラインスクリプトが実行されない)ことも確かめた。
+- E2E(`--no-default-features --features custom-protocol` のデバッグビルド): `e2e` 7/7、`e2e:mobile` 6/6、`e2e:scheduled` 1/1、`e2e:scheduled-restart` 2/2、`e2e:persistence` 2/2、`e2e:column-edit` 1/1、`e2e:ng-restart` 2/2、`e2e:server-mute-restart` 3/3。
 
