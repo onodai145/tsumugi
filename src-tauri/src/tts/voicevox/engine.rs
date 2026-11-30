@@ -281,6 +281,10 @@ impl SpeechEngine for CoreEngine {
             let query = backend.audio_query(&text, style).map_err(core_err)?;
             let query = apply_params(&query, &p)?;
             let (sample_rate, channels) = pcm_format(&query)?;
+            // 読み込みとクエリ作成の間に打ち切られていたら、中間表現も断片も作らない。
+            if sink.is_closed() {
+                return Ok(());
+            }
             backend
                 .render_stream(&query, style, CHUNK_FRAMES, &mut |c: RenderedChunk| {
                     sink.send(SpeechChunk {
@@ -323,6 +327,8 @@ mod tests {
         /// `audio_query` の出力の周波数とステレオ(0 は既定の 24000)。
         rate: AtomicUsize,
         stereo: AtomicBool,
+        /// `audio_query` の中で呼ぶ。
+        during_query: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     impl CoreBackend for Fake {
@@ -336,6 +342,9 @@ mod tests {
                 r => r,
             };
             let stereo = self.stereo.load(Ordering::SeqCst);
+            if let Some(f) = self.during_query.lock().unwrap().as_ref() {
+                f();
+            }
             Ok(format!(
                 r#"{{"speedScale":1.0,"volumeScale":1.0,"outputSamplingRate":{rate},"outputStereo":{stereo},"text":"{text}","style":{style_id}}}"#
             ))
@@ -713,6 +722,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.fake.rendered.load(Ordering::SeqCst), 1, "残りは作らない");
+    }
+
+    #[tokio::test]
+    async fn stopping_while_the_query_is_being_made_renders_nothing() {
+        let s = setup(true);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let rx = Mutex::new(Some(rx));
+        // モデルの読み込み・クエリ作成の間に、受け手がいなくなる。
+        *s.fake.during_query.lock().unwrap() = Some(Box::new(move || {
+            rx.lock().unwrap().take();
+        }));
+        s.engine
+            .synthesize_stream("a", "3", &params(), tx)
+            .await
+            .unwrap();
+        assert!(
+            s.fake.queries.lock().unwrap().is_empty(),
+            "中間表現を作らない"
+        );
+        assert_eq!(s.fake.rendered.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
