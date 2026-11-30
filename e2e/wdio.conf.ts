@@ -1,6 +1,4 @@
-import type { Options } from "@wdio/types";
-
-export const config: Options.Testrunner = {
+export const config: WebdriverIO.Config = {
   runner: "local",
   // settings-persistence-restart.part1/2.e2e.ts は専用の "pnpm e2e:persistence"
   // (E2E_REUSE_HOME_FILEを設定した上でpart1→part2をこの順で--spec指定する)経由でのみ
