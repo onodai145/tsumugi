@@ -92,6 +92,16 @@ describe("SpeechSection", () => {
     );
   });
 
+  it("batchSynthesis の無い設定(古い形)を読み込んだ画面で保存すると、false を送る", async () => {
+    const old = { enabled: false, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1 };
+    const spy = vi.spyOn(commands, "setSpeechSettings").mockResolvedValue(ok(old) as never);
+    await app.setSpeechSettings({ ...app.speech }); // 古い形の応答を読み込ませる
+    spy.mockClear();
+    const { getByText } = render(SpeechSection);
+    await fireEvent.click(getByText("保存"));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ batchSynthesis: false })));
+  });
+
   it("保存が拒否されたら、理由を表示する", async () => {
     vi.spyOn(app, "setSpeechSettings").mockRejectedValue(new Error("URL の形式が正しくありません"));
     const { getByTestId, getByText, findByText } = render(SpeechSection);
