@@ -2,7 +2,7 @@
 //! 「取り出す → 合成 → 再生 → 完了待ち → 次へ」を繰り返すループ。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::{wav_duration, SpeechEngine};
+use super::engine::{wav_duration, SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
 use crate::domain::SpeechSettings;
 use crate::error::Result;
@@ -20,6 +20,63 @@ pub const FAIL_THRESHOLD: u32 = 3;
 pub const PLAYBACK_MARGIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// WAV の長さが読めなかったときの、再生の待ち時間の上限。
 pub const FALLBACK_PLAYBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// 生成の速さの見積もりに掛ける安全係数。実機の確認で調整する。
+pub const START_SAFETY: f64 = 1.2;
+
+/// 1 発話の生成の進み具合。再生を始める時点と、再生の打ち切りの長さを決める。
+#[derive(Debug, Default)]
+struct Progress {
+    chunks: usize,
+    /// ここまでの音声の長さの合計。
+    buffered: std::time::Duration,
+    /// ここまでの生成時間の合計。
+    render_time: std::time::Duration,
+    total: Option<std::time::Duration>,
+    /// 長さの分からない断片があった。
+    unknown_length: bool,
+    /// 生成時間の分からない断片があった。
+    unmeasured: bool,
+}
+
+impl Progress {
+    fn add(&mut self, c: &SpeechChunk) {
+        self.chunks += 1;
+        match c.duration {
+            Some(d) => self.buffered += d,
+            None => self.unknown_length = true,
+        }
+        match c.render_time {
+            Some(t) => self.render_time += t,
+            None => self.unmeasured = true,
+        }
+        self.total = c.total.or(self.total);
+    }
+
+    fn has_audio(&self) -> bool {
+        self.chunks > 0
+    }
+
+    /// 生成の途中で再生を始めてよいか。残りの生成が再生に追いつく量が溜まったら `true`。
+    /// `r` = 生成時間 ÷ 音声の長さ × 安全係数、`B` = 溜まった長さ、`R` = 残り。`B >= (r - 1) × R`。
+    fn ready(&self) -> bool {
+        let Some(total) = self.total else {
+            return false;
+        };
+        if self.unknown_length || self.unmeasured || self.buffered.is_zero() {
+            return false;
+        }
+        let r = self.render_time.as_secs_f64() / self.buffered.as_secs_f64() * START_SAFETY;
+        let remaining = total.saturating_sub(self.buffered).as_secs_f64();
+        self.buffered.as_secs_f64() >= (r - 1.0) * remaining
+    }
+
+    /// 発話全体の長さ。分からなければ `None`。
+    fn total(&self) -> Option<std::time::Duration> {
+        self.total
+            .or_else(|| (self.has_audio() && !self.unknown_length).then_some(self.buffered))
+    }
+}
 
 /// 読み上げの状態(設定画面に見せる)。状態が変わったときだけ `SpeechStatusChanged` で通知する。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -304,7 +361,7 @@ mod tests {
     use super::*;
     use crate::domain::SpeechSettings;
     use crate::error::Error;
-    use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
+    use crate::tts::engine::{AudioData, SpeechChunk, SpeechEngine, SynthParams, Voice};
     use crate::tts::queue::SpeechItem;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -589,6 +646,63 @@ mod tests {
         v.extend_from_slice(&(data.len() as u32).to_le_bytes());
         v.extend_from_slice(&data);
         v
+    }
+
+    fn chunk(tag: &str, dur_ms: u64, total_ms: u64, render_ms: Option<u64>) -> SpeechChunk {
+        SpeechChunk {
+            audio: AudioData::Wav(tag.as_bytes().to_vec()),
+            duration: Some(Duration::from_millis(dur_ms)),
+            total: Some(Duration::from_millis(total_ms)),
+            render_time: render_ms.map(Duration::from_millis),
+        }
+    }
+
+    /// 20 秒の発話を 1 秒ずつ作るとき、何断片目で再生を始めるか。
+    fn chunks_before_start(render_ms: u64) -> usize {
+        let mut p = Progress::default();
+        for n in 1..=20 {
+            p.add(&chunk("x", 1_000, 20_000, Some(render_ms)));
+            if p.ready() {
+                return n;
+            }
+        }
+        panic!("never ready");
+    }
+
+    #[test]
+    fn playback_starts_on_the_first_chunk_when_generation_is_faster_than_playback() {
+        assert_eq!(chunks_before_start(600), 1);
+        assert_eq!(chunks_before_start(830), 1, "0.83 × 1.2 < 1");
+    }
+
+    #[test]
+    fn playback_waits_for_enough_audio_when_generation_is_slower_than_playback() {
+        // r = 1.7 × 1.2 = 2.04。B >= 1.04 × (20 - B) → B >= 10.2。
+        assert_eq!(chunks_before_start(1_700), 11);
+        // r = 1.0 × 1.2。B >= 0.2 × (20 - B) → B >= 3.34。
+        assert_eq!(chunks_before_start(1_000), 4);
+    }
+
+    #[test]
+    fn without_a_measurement_playback_waits_for_the_end_of_generation() {
+        let mut p = Progress::default();
+        assert!(!p.ready() && !p.has_audio());
+        p.add(&chunk("x", 1_000, 1_000, None));
+        assert!(p.has_audio());
+        assert!(!p.ready());
+        assert_eq!(p.total(), Some(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn the_total_falls_back_to_the_sum_and_is_unknown_for_unreadable_audio() {
+        let mut p = Progress::default();
+        let mut c = chunk("x", 500, 0, None);
+        c.total = None;
+        p.add(&c);
+        assert_eq!(p.total(), Some(Duration::from_millis(500)));
+        c.duration = None;
+        p.add(&c);
+        assert_eq!(p.total(), None);
     }
 
     #[test]
