@@ -26,21 +26,31 @@
 //!
 //! 読み上げ(Issue #625)は、同じ再生スレッドの中に `SpeechLane`(`speech_lane.rs`)を持つ。
 //! 通知音(`Cmd::Play`)とは別の `rodio::Player` で逐次再生し、完了・停止を `speak()` の戻り値で返す。
+//! 音声は断片で受け取り、発話ごとの `StreamingSource`(`speech_source.rs`)に流す(Issue #703)。
 //! 通知音側の挙動(`play` の即時復帰・Mixer への重畳)は変えない。
 
 use crate::speech_lane::{DoneTx, SpeakOutcome, SpeechLane};
+use crate::speech_source::{streaming_source, StreamingSource};
+use crate::tts::engine::AudioData;
 use rodio::buffer::SamplesBuffer;
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+use rodio::{
+    ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source,
+};
 use std::io::Cursor;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// 再生スレッドへの命令。`Play` は従来どおりの投げっぱなしの通知音、`Speak` / `StopSpeech` は読み上げレーン(Issue #625)。
 enum Cmd {
     Play(Vec<u8>),
-    Speak { wav: Vec<u8>, done: DoneTx },
+    Speak {
+        source: StreamingSource,
+        done: DoneTx,
+    },
     StopSpeech,
 }
 
@@ -91,6 +101,38 @@ fn decode_fully(bytes: Vec<u8>) -> DecodeOutcome {
             Err(e) => DecodeOutcome::Invalid(e.to_string()),
         }
     })
+}
+
+type Samples = (ChannelCount, SampleRate, Vec<f32>);
+
+/// 断片をサンプル列にする。WAV のデコードは、ここ(音声コールバックの外)で済ませる。
+fn to_samples(audio: AudioData) -> Result<Samples, String> {
+    match audio {
+        AudioData::Pcm {
+            sample_rate,
+            channels,
+            samples,
+        } => {
+            let channels = NonZeroU16::new(channels).ok_or("チャンネル数が 0 です")?;
+            let rate = NonZeroU32::new(sample_rate).ok_or("周波数が 0 です")?;
+            let samples = samples.into_iter().map(|s| s as f32 / 32768.0).collect();
+            Ok((channels, rate, samples))
+        }
+        AudioData::Wav(bytes) => match decode_fully(bytes) {
+            DecodeOutcome::Ready(buf) => {
+                let (channels, rate) = (buf.channels(), buf.sample_rate());
+                Ok((channels, rate, buf.collect()))
+            }
+            DecodeOutcome::Invalid(e) => Err(format!("デコードに失敗: {e}")),
+            DecodeOutcome::Panicked => Err("デコード処理がパニックしました".into()),
+        },
+    }
+}
+
+async fn decode_chunk(audio: AudioData) -> Result<Samples, String> {
+    tokio::task::spawn_blocking(move || to_samples(audio))
+        .await
+        .unwrap_or_else(|_| Err("デコード処理が中断しました".into()))
 }
 
 /// ogg(Vorbis)が Android の触覚チャンネル入りかを判定する(Issue #592)。
@@ -310,19 +352,9 @@ impl SoundPlayer {
                             log::warn!("通知音: デコード処理がパニックしました(不正なファイルの可能性)。この音声はスキップします");
                         }
                     },
-                    Cmd::Speak { wav, done } => match decode_fully(wav) {
-                        DecodeOutcome::Ready(buf) => {
-                            lane.start(Player::connect_new(handle.mixer()), buf, done);
-                        }
-                        DecodeOutcome::Invalid(e) => {
-                            let _ = done.send(SpeakOutcome::Failed(format!("デコードに失敗: {e}")));
-                        }
-                        DecodeOutcome::Panicked => {
-                            let _ = done.send(SpeakOutcome::Failed(
-                                "デコード処理がパニックしました".into(),
-                            ));
-                        }
-                    },
+                    Cmd::Speak { source, done } => {
+                        lane.start(Player::connect_new(handle.mixer()), source, done);
+                    }
                     Cmd::StopSpeech => lane.stop(),
                 }
             }
@@ -337,15 +369,44 @@ impl SoundPlayer {
         }
     }
 
-    /// 読み上げの音声(WAV)を、読み上げレーンで再生し、終わる(または止められる・失敗する)まで待つ(Issue #625)。
-    /// 通知音(`play`)とは Mixer 上でミックスされる。
-    pub async fn speak(&self, wav: Vec<u8>) -> SpeakOutcome {
-        let (done, rx) = tokio::sync::oneshot::channel();
-        if self.tx.send(Cmd::Speak { wav, done }).is_err() {
+    /// 読み上げの音声を断片で受け取りながら、読み上げレーンで再生し、終わる(または止められる・失敗する)まで
+    /// 待つ(Issue #625・#703)。`input` が閉じられると、残りを出し切って終わる。通知音(`play`)とは Mixer 上で
+    /// ミックスされる。途中でこの future を捨てる場合は、`stop_speech` も呼ぶ。
+    pub async fn speak(&self, mut input: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        let Some(first) = input.recv().await else {
+            return SpeakOutcome::Finished;
+        };
+        let (channels, rate, samples) = match decode_chunk(first).await {
+            Ok(s) => s,
+            Err(e) => return SpeakOutcome::Failed(e),
+        };
+        let (feeder, source) = streaming_source(channels, rate);
+        feeder.push(samples);
+        let (done, mut done_rx) = tokio::sync::oneshot::channel();
+        if self.tx.send(Cmd::Speak { source, done }).is_err() {
             return SpeakOutcome::Failed("再生スレッドが終了しているため再生できません".into());
         }
-        rx.await
-            .unwrap_or_else(|_| SpeakOutcome::Failed("再生スレッドが終了しました".into()))
+        let ended = || SpeakOutcome::Failed("再生スレッドが終了しました".into());
+        loop {
+            let next = tokio::select! {
+                biased;
+                r = &mut done_rx => return r.unwrap_or_else(|_| ended()),
+                next = input.recv() => next,
+            };
+            let Some(audio) = next else { break };
+            let failed = match decode_chunk(audio).await {
+                Ok((c, r, samples)) if c == channels && r == rate => {
+                    feeder.push(samples);
+                    continue;
+                }
+                Ok(_) => "断片の形式が途中で変わりました".to_string(),
+                Err(e) => e,
+            };
+            self.stop_speech();
+            return SpeakOutcome::Failed(failed);
+        }
+        drop(feeder);
+        done_rx.await.unwrap_or_else(|_| ended())
     }
 
     /// 再生中の読み上げを止める(待っている `speak` は `Stopped` で返る)。
@@ -702,12 +763,32 @@ mod tests {
     #[tokio::test]
     async fn speak_on_a_player_without_a_thread_fails_instead_of_hanging() {
         let p = SoundPlayer::new_for_test();
-        let r =
-            tokio::time::timeout(std::time::Duration::from_secs(2), p.speak(vec![0, 1, 2])).await;
-        assert!(
-            matches!(r, Ok(crate::speech_lane::SpeakOutcome::Failed(_))),
-            "{r:?}"
-        );
+        let pcm = AudioData::Pcm {
+            sample_rate: 24_000,
+            channels: 1,
+            samples: vec![0; 10],
+        };
+        // 壊れた WAV と、正しい PCM(再生スレッドが無い)の両方。
+        for audio in [AudioData::Wav(vec![0, 1, 2]), pcm] {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(audio).unwrap();
+            let r = tokio::time::timeout(std::time::Duration::from_secs(2), p.speak(rx)).await;
+            assert!(
+                matches!(r, Ok(crate::speech_lane::SpeakOutcome::Failed(_))),
+                "{r:?}"
+            );
+        }
         p.stop_speech(); // 受信側がいなくても panic しない
+    }
+
+    #[tokio::test]
+    async fn speaking_an_empty_input_finishes_at_once() {
+        let p = SoundPlayer::new_for_test();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(tx);
+        assert_eq!(
+            p.speak(rx).await,
+            crate::speech_lane::SpeakOutcome::Finished
+        );
     }
 }

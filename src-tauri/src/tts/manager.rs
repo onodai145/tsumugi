@@ -1,18 +1,23 @@
 //! 読み上げのワーカー(Issue #625)。キューと状態を持つ `SpeechManager` と、
-//! 「取り出す → 合成 → 再生 → 完了待ち → 次へ」を繰り返すループ。
+//! 「取り出す → 断片を生成しながら再生 → 完了待ち → 次へ」を繰り返すループ(Issue #703)。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::{wav_duration, SpeechChunk, SpeechEngine};
+use super::engine::{AudioData, SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
-use crate::domain::SpeechSettings;
+use crate::domain::{SpeechEngineKind, SpeechSettings};
 use crate::error::Result;
 use crate::speech_lane::SpeakOutcome;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 /// 連続でこの回数、合成に失敗したら、エンジンに繋がらない状態(`Error`)とみなして待ち項目を捨てる。
 pub const FAIL_THRESHOLD: u32 = 3;
@@ -93,16 +98,16 @@ pub enum SpeechStatus {
 /// 合成した音声の出力先。本番は `SoundPlayer` の読み上げレーン。
 #[async_trait]
 pub trait SpeechOutput: Send + Sync {
-    /// 再生して、終わる(または止められる・失敗する)まで待つ。
-    async fn speak(&self, wav: Vec<u8>) -> SpeakOutcome;
+    /// 断片を受け取りながら再生して、終わる(または止められる・失敗する)まで待つ。
+    async fn speak(&self, audio: UnboundedReceiver<AudioData>) -> SpeakOutcome;
     /// 再生中の読み上げを止める。
     fn stop(&self);
 }
 
 #[async_trait]
 impl SpeechOutput for crate::sound::SoundPlayer {
-    async fn speak(&self, wav: Vec<u8>) -> SpeakOutcome {
-        crate::sound::SoundPlayer::speak(self, wav).await
+    async fn speak(&self, audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        crate::sound::SoundPlayer::speak(self, audio).await
     }
     fn stop(&self) {
         self.stop_speech();
@@ -163,9 +168,9 @@ impl SpeechManager {
         self
     }
 
-    /// 再生の完了を待つ上限。音声の長さ + 余白。長さが読めなければ既定の上限。
-    fn playback_timeout(&self, wav: &[u8]) -> std::time::Duration {
-        match wav_duration(wav) {
+    /// 再生の完了を待つ上限。音声の長さ + 余白。長さが分からなければ既定の上限。
+    fn playback_timeout(&self, total: Option<std::time::Duration>) -> std::time::Duration {
+        match total {
             Some(d) => d + self.playback_margin,
             None => FALLBACK_PLAYBACK_TIMEOUT,
         }
@@ -262,6 +267,77 @@ impl SpeechManager {
     }
 }
 
+/// エンジンの設定のうち、生成結果が変わるもの。
+type EngineKey = (SpeechEngineKind, String);
+
+fn engine_key(s: &SpeechSettings) -> EngineKey {
+    (s.engine, s.external_url.clone())
+}
+
+/// 走っている(または終わった)生成。drop すると打ち切る。
+pub(crate) struct Generation {
+    item: SpeechItem,
+    engine_key: EngineKey,
+    rx: UnboundedReceiver<SpeechChunk>,
+    task: JoinHandle<Result<()>>,
+}
+
+impl Drop for Generation {
+    fn drop(&mut self) {
+        // 外部エンジンはリクエストが中断する。内蔵は `rx` が閉じるので、次の断片の境目でやめる。
+        self.task.abort();
+    }
+}
+
+impl Generation {
+    fn start(ctx: &dyn WorkerContext, settings: &SpeechSettings, item: SpeechItem) -> Result<Self> {
+        let engine = ctx.engine(settings)?;
+        let (sink, rx) = mpsc::unbounded_channel();
+        let job = item.clone();
+        let task = tokio::spawn(async move {
+            engine
+                .synthesize_stream(&job.text, &job.voice_id, &job.params, sink)
+                .await
+        });
+        Ok(Self {
+            item,
+            engine_key: engine_key(settings),
+            rx,
+            task,
+        })
+    }
+}
+
+type Playback<'a> = Pin<Box<dyn Future<Output = SpeakOutcome> + Send + 'a>>;
+
+async fn playback_end(p: &mut Option<Playback<'_>>) -> SpeakOutcome {
+    match p {
+        Some(f) => f.await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn deadline_passed(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn fail(mgr: &SpeechManager, ctx: &dyn WorkerContext, e: String) {
+    log::warn!("読み上げ: 合成に失敗しました: {e}");
+    if let Some(st) = mgr.record_failure(e) {
+        ctx.emit_status(st);
+    }
+}
+
+enum Event {
+    Stopped,
+    Chunk(Option<SpeechChunk>),
+    Played(SpeakOutcome),
+    TimedOut,
+}
+
 /// 1件を処理する。失敗してもパニックも早期リターンもせず、状態に反映するだけ(ノートの受信を妨げない)。
 pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, item: SpeechItem) {
     let epoch = mgr.epoch();
@@ -269,55 +345,94 @@ pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, it
     // `remove_column`)に処理済み。ここで `enabled` を見ないのは、設定画面の「試し聞き」を、
     // 全体スイッチがオフでも鳴らすため。
     let settings = ctx.settings();
-    let engine = match ctx.engine(&settings) {
-        Ok(e) => e,
+    let mut generation = match Generation::start(ctx, &settings, item) {
+        Ok(g) => g,
         Err(e) => {
-            log::warn!("読み上げ: エンジンを用意できません: {e}");
-            if let Some(st) = mgr.record_failure(e.to_string()) {
-                ctx.emit_status(st);
-            }
+            fail(mgr, ctx, e.to_string());
             return;
         }
     };
-    let wav = match engine
-        .synthesize(&item.text, &item.voice_id, &item.params)
-        .await
-    {
-        Ok(w) => w,
-        Err(e) => {
-            log::warn!("読み上げ: 合成に失敗しました: {e}");
-            if let Some(st) = mgr.record_failure(e.to_string()) {
-                ctx.emit_status(st);
-            }
-            return;
-        }
-    };
-    // 合成が成功した = エンジンは生きている。
-    if let Some(st) = mgr.record_success() {
-        ctx.emit_status(st);
-    }
-    if mgr.epoch() != epoch {
-        // 合成している間に停止された。できあがった音声は鳴らさない。
-        return;
-    }
-    let timeout = mgr.playback_timeout(&wav);
+
     let output = ctx.output();
-    // 再生の完了と、「停止された(世代が進んだ)」を競わせる。`stop_all` と `stop_speech` が、`Speak` が再生スレッドに
-    // 届く直前に割り込むと、`StopSpeech` が先に処理されて空振りし、音声が最後まで鳴ってしまう。世代が進んだことを
-    // ここで見つけたら、`Speak` を送ったあとで、もう一度 `stop()` を送る。
-    tokio::select! {
-        r = tokio::time::timeout(timeout, output.speak(wav)) => match r {
-            Ok(SpeakOutcome::Finished | SpeakOutcome::Stopped) => {}
-            // 出力の失敗はエンジンの失敗ではない。状態には反映せず、ログに残して次へ進む。
-            Ok(SpeakOutcome::Failed(m)) => log::warn!("読み上げ: 再生に失敗しました: {m}"),
+    // 再生側へのチャネルが、そのまま「再生前の溜め」になる。
+    let (audio_tx, audio_rx) = mpsc::unbounded_channel();
+    let mut audio_tx = Some(audio_tx);
+    let mut audio_rx = Some(audio_rx);
+    let mut playing: Option<Playback<'_>> = None;
+    let mut deadline: Option<Instant> = None;
+    let mut progress = Progress::default();
+
+    loop {
+        let generating = audio_tx.is_some();
+        let event = tokio::select! {
+            biased;
+            _ = mgr.wait_stopped(epoch) => Event::Stopped,
+            c = generation.rx.recv(), if generating => Event::Chunk(c),
+            r = playback_end(&mut playing) => Event::Played(r),
+            _ = deadline_passed(deadline) => Event::TimedOut,
+        };
+        match event {
+            // 停止された。生成は `Generation` の drop で打ち切る。`stop_all` と `stop_speech` が、`Speak` が
+            // 再生スレッドに届く直前に割り込むと空振りするので、再生を始めていたら、もう一度 `stop()` を送る。
+            Event::Stopped => {
+                if playing.is_some() {
+                    output.stop();
+                }
+                return;
+            }
+            Event::Chunk(Some(chunk)) => {
+                progress.add(&chunk);
+                if let Some(tx) = &audio_tx {
+                    let _ = tx.send(chunk.audio);
+                }
+            }
+            Event::Chunk(None) => {
+                // 生成が終わった。再生側の入力を閉じる。
+                audio_tx = None;
+                match (&mut generation.task).await {
+                    Ok(Ok(())) => {
+                        if let Some(st) = mgr.record_success() {
+                            ctx.emit_status(st);
+                        }
+                    }
+                    Ok(Err(e)) => fail(mgr, ctx, e.to_string()),
+                    Err(_) => fail(mgr, ctx, crate::tts::ERR_ENGINE_LOAD.to_string()),
+                }
+            }
+            // 出力の失敗はエンジンの失敗ではない。状態には反映せず、ログに残して次へ進む。生成の途中なら打ち切る。
+            Event::Played(outcome) => {
+                if let SpeakOutcome::Failed(m) = outcome {
+                    log::warn!("読み上げ: 再生に失敗しました: {m}");
+                }
+                return;
+            }
             // 出力デバイスが壊れる・切断されると、再生が終わらないまま戻らない。ワーカーが無期限に止まらないよう、
             // 音声の長さ + 余白で打ち切って、出力を止める(再生スレッドは、次の命令でデバイスを開き直す)。
-            Err(_) => {
-                log::warn!("読み上げ: 再生が終わらないため中断しました(出力デバイスの異常の可能性)");
+            Event::TimedOut => {
+                log::warn!(
+                    "読み上げ: 再生が終わらないため中断しました(出力デバイスの異常の可能性)"
+                );
                 output.stop();
+                return;
             }
-        },
-        _ = mgr.wait_stopped(epoch) => output.stop(),
+        }
+
+        let generating = audio_tx.is_some();
+        if playing.is_none() && progress.has_audio() && (!generating || progress.ready()) {
+            if let Some(rx) = audio_rx.take() {
+                playing = Some(output.speak(rx));
+            }
+        }
+        if !generating {
+            if playing.is_none() {
+                // 何も鳴らすものがない(最初の断片より前の失敗など)。
+                return;
+            }
+            // 打ち切りの時計は、生成の完了と再生の開始の、遅い方から始める。
+            if deadline.is_none() {
+                deadline = Some(Instant::now() + mgr.playback_timeout(progress.total()));
+            }
+        }
     }
 }
 
@@ -361,12 +476,15 @@ mod tests {
     use super::*;
     use crate::domain::SpeechSettings;
     use crate::error::Error;
-    use crate::tts::engine::{AudioData, SpeechChunk, SpeechEngine, SynthParams, Voice};
+    use crate::tts::engine::wav_duration;
+    use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
     use crate::tts::queue::SpeechItem;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
     use std::time::Duration;
+    use tokio::sync::mpsc::{self, UnboundedReceiver};
+    use tokio::sync::oneshot;
 
     fn item(note: &str, col: &str) -> SpeechItem {
         SpeechItem {
@@ -433,8 +551,15 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for FakeOutput {
-        async fn speak(&self, wav: Vec<u8>) -> SpeakOutcome {
-            self.played.lock().unwrap().push(wav);
+        async fn speak(&self, mut audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+            let mut bytes = vec![];
+            while let Some(a) = audio.recv().await {
+                match a {
+                    AudioData::Wav(w) => bytes.extend(w),
+                    AudioData::Pcm { .. } => unreachable!("偽のエンジンは WAV だけ"),
+                }
+            }
+            self.played.lock().unwrap().push(bytes);
             SpeakOutcome::Finished
         }
         fn stop(&self) {
@@ -621,7 +746,7 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for HangingOutput {
-        async fn speak(&self, _wav: Vec<u8>) -> SpeakOutcome {
+        async fn speak(&self, _audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
             std::future::pending().await
         }
         fn stop(&self) {
@@ -732,13 +857,13 @@ mod tests {
     fn the_playback_timeout_is_the_audio_length_plus_a_margin_and_has_a_fallback() {
         let mgr = SpeechManager::new().with_playback_margin(Duration::from_millis(250));
         assert_eq!(
-            mgr.playback_timeout(&wav_of_one_second()),
+            mgr.playback_timeout(Some(Duration::from_secs(1))),
             Duration::from_millis(1250)
         );
         assert_eq!(
-            mgr.playback_timeout(b"RIFF:not a wav"),
+            mgr.playback_timeout(None),
             FALLBACK_PLAYBACK_TIMEOUT,
-            "長さが読めなければ既定の上限"
+            "長さが分からなければ既定の上限"
         );
     }
 
@@ -804,7 +929,7 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for RaceOutput {
-        async fn speak(&self, _wav: Vec<u8>) -> SpeakOutcome {
+        async fn speak(&self, _audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
             self.mgr.stop_all(); // 世代が進む(本番では、この直後に `stop_speech` が走り、`Speak` より先に届く)
             self.started.store(true, Ordering::SeqCst);
             self.stopped_after_start.notified().await;
@@ -947,5 +1072,325 @@ mod tests {
             matches!(&st[..], [SpeechStatus::Error { message }] if message.contains(crate::tts::ERR_NOT_CONFIGURED)),
             "{st:?}"
         );
+    }
+
+    /// テストが手で進める生成。
+    struct Job {
+        text: String,
+        sink: ChunkSink,
+        finish: oneshot::Sender<crate::error::Result<()>>,
+    }
+    impl Job {
+        fn send(&self, tag: &str, render_ms: Option<u64>, total_ms: u64) {
+            let _ = self.sink.send(chunk(tag, 1_000, total_ms, render_ms));
+        }
+        /// 送り先を閉じて、生成を終える。
+        fn done(self, r: crate::error::Result<()>) {
+            let Job { sink, finish, .. } = self;
+            drop(sink);
+            let _ = finish.send(r);
+        }
+        /// ワーカーが生成を捨てるまで待つ。
+        async fn cancelled(&self) {
+            within(self.sink.closed()).await;
+        }
+    }
+
+    struct ScriptEngine(mpsc::UnboundedSender<Job>);
+    #[async_trait]
+    impl SpeechEngine for ScriptEngine {
+        async fn voices(&self) -> crate::error::Result<Vec<Voice>> {
+            Ok(vec![])
+        }
+        async fn synthesize(
+            &self,
+            _t: &str,
+            _v: &str,
+            _p: &SynthParams,
+        ) -> crate::error::Result<Vec<u8>> {
+            unreachable!("ワーカーは synthesize_stream だけを呼ぶ")
+        }
+        async fn synthesize_stream(
+            &self,
+            text: &str,
+            _v: &str,
+            _p: &SynthParams,
+            sink: ChunkSink,
+        ) -> crate::error::Result<()> {
+            let (finish, done) = oneshot::channel();
+            let _ = self.0.send(Job {
+                text: text.into(),
+                sink,
+                finish,
+            });
+            done.await
+                .expect("テストが終え方を指定する(捨てると panic = ネイティブの異常の再現)")
+        }
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Out {
+        Start,
+        Audio(String),
+        End,
+    }
+
+    /// 出力のできごとを順に流す偽の出力。`gate` に許可を足すと、再生が終わる。
+    struct ScriptOutput {
+        events: mpsc::UnboundedSender<Out>,
+        gate: tokio::sync::Semaphore,
+        fail: std::sync::atomic::AtomicBool,
+        stops: AtomicUsize,
+    }
+    #[async_trait]
+    impl SpeechOutput for ScriptOutput {
+        async fn speak(&self, mut audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+            let _ = self.events.send(Out::Start);
+            if self.fail.load(Ordering::SeqCst) {
+                return SpeakOutcome::Failed("device".into());
+            }
+            while let Some(a) = audio.recv().await {
+                if let AudioData::Wav(w) = a {
+                    let _ = self
+                        .events
+                        .send(Out::Audio(String::from_utf8_lossy(&w).into_owned()));
+                }
+            }
+            self.gate.acquire().await.unwrap().forget();
+            let _ = self.events.send(Out::End);
+            SpeakOutcome::Finished
+        }
+        fn stop(&self) {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct ScriptCtx {
+        settings: Mutex<SpeechSettings>,
+        engine: Arc<ScriptEngine>,
+        output: Arc<ScriptOutput>,
+        statuses: Mutex<Vec<SpeechStatus>>,
+    }
+    impl WorkerContext for ScriptCtx {
+        fn settings(&self) -> SpeechSettings {
+            self.settings.lock().unwrap().clone()
+        }
+        fn engine(&self, _s: &SpeechSettings) -> crate::error::Result<Arc<dyn SpeechEngine>> {
+            Ok(self.engine.clone())
+        }
+        fn output(&self) -> Arc<dyn SpeechOutput> {
+            self.output.clone()
+        }
+        fn emit_status(&self, s: SpeechStatus) {
+            self.statuses.lock().unwrap().push(s);
+        }
+    }
+
+    struct Script {
+        mgr: Arc<SpeechManager>,
+        ctx: Arc<ScriptCtx>,
+        jobs: UnboundedReceiver<Job>,
+        out: UnboundedReceiver<Out>,
+    }
+
+    async fn within<T>(f: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(3), f)
+            .await
+            .expect("timeout")
+    }
+
+    impl Script {
+        fn new() -> Self {
+            let (jobs_tx, jobs) = mpsc::unbounded_channel();
+            let (out_tx, out) = mpsc::unbounded_channel();
+            let ctx = Arc::new(ScriptCtx {
+                settings: Mutex::new(SpeechSettings {
+                    enabled: true,
+                    external_url: "http://x".into(),
+                    ..Default::default()
+                }),
+                engine: Arc::new(ScriptEngine(jobs_tx)),
+                output: Arc::new(ScriptOutput {
+                    events: out_tx,
+                    gate: tokio::sync::Semaphore::new(0),
+                    fail: Default::default(),
+                    stops: Default::default(),
+                }),
+                statuses: Default::default(),
+            });
+            Self {
+                mgr: Arc::new(SpeechManager::new()),
+                ctx,
+                jobs,
+                out,
+            }
+        }
+        /// `run_loop` を動かす。
+        fn run(&self) -> tokio::task::JoinHandle<()> {
+            tokio::spawn(run_loop(self.mgr.clone(), self.ctx.clone()))
+        }
+        fn enqueue(&self, note: &str) {
+            self.mgr.enqueue(item(note, "a"), 20);
+        }
+        async fn job(&mut self) -> Job {
+            within(self.jobs.recv()).await.unwrap()
+        }
+        async fn out(&mut self) -> Out {
+            within(self.out.recv()).await.unwrap()
+        }
+        /// 少し待っても、出力にも生成にも何も起きないこと。
+        async fn quiet(&mut self) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(self.out.try_recv().is_err(), "出力にできごとがある");
+            assert!(self.jobs.try_recv().is_err(), "生成が始まっている");
+        }
+        fn finish_playback(&self) {
+            self.ctx.output.gate.add_permits(1);
+        }
+        fn statuses(&self) -> Vec<SpeechStatus> {
+            self.ctx.statuses.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn fast_generation_starts_playing_on_the_first_chunk() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("c1".into()));
+        job.send("c2", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Audio("c2".into()));
+        job.done(Ok(()));
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        assert_eq!(s.statuses(), vec![SpeechStatus::Ok]);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn slow_generation_holds_playback_until_enough_is_buffered() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        // 全体 4 秒、1 秒の生成に 1 秒: r = 1.2 → B >= 0.2 × (4 - B) → 1 秒で足りる。
+        // 1 秒の生成に 3 秒: r = 3.6 → B >= 2.6 × (4 - B) → B >= 2.9 → 3 断片。
+        job.send("c1", Some(3_000), 4_000);
+        job.send("c2", Some(3_000), 4_000);
+        s.quiet().await;
+        job.send("c3", Some(3_000), 4_000);
+        assert_eq!(s.out().await, Out::Start);
+        for tag in ["c1", "c2", "c3"] {
+            assert_eq!(s.out().await, Out::Audio(tag.into()));
+        }
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stopping_while_buffering_plays_nothing_and_cancels_generation() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(5_000), 20_000);
+        s.quiet().await;
+        s.mgr.stop_all();
+        job.cancelled().await;
+        s.quiet().await;
+        assert!(s.statuses().is_empty(), "打ち切りは数えない");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stopping_during_playback_stops_the_output_and_cancels_generation() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Start);
+        s.mgr.stop_all();
+        job.cancelled().await;
+        assert_eq!(s.ctx.output.stops.load(Ordering::SeqCst), 1);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_some_audio_still_plays_it_and_counts_once() {
+        let mut s = Script::new();
+        let w = s.run();
+        for n in 0..FAIL_THRESHOLD {
+            s.enqueue(&format!("n{n}"));
+        }
+        for n in 0..FAIL_THRESHOLD {
+            let job = s.job().await;
+            assert_eq!(job.text, format!("text-n{n}"));
+            // 遅いので溜めている。失敗したら、受け取った分を鳴らす。
+            job.send("c1", Some(5_000), 20_000);
+            job.done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+            assert_eq!(s.out().await, Out::Start);
+            assert_eq!(s.out().await, Out::Audio("c1".into()));
+            s.finish_playback();
+            assert_eq!(s.out().await, Out::End);
+        }
+        assert!(
+            matches!(&s.statuses()[..], [SpeechStatus::Error { .. }]),
+            "{:?}",
+            s.statuses()
+        );
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_generation_without_any_chunk_moves_on_to_the_next_item() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        s.job().await.done(Ok(()));
+        let job = s.job().await;
+        assert_eq!(job.text, "text-n2");
+        s.quiet().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_panicking_generation_is_a_failure_and_the_worker_continues() {
+        let mut s = Script::new();
+        let w = s.run();
+        for n in 0..=FAIL_THRESHOLD {
+            s.enqueue(&format!("n{n}"));
+        }
+        for _ in 0..FAIL_THRESHOLD {
+            // `finish` を使わずに捨てると、偽のエンジンが panic する。
+            drop(s.job().await);
+        }
+        within(async {
+            while s.statuses().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        assert!(matches!(&s.statuses()[..], [SpeechStatus::Error { .. }]));
+        s.enqueue("after");
+        assert_eq!(s.job().await.text, "text-after");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn an_output_failure_cancels_generation_without_counting() {
+        let mut s = Script::new();
+        s.ctx.output.fail.store(true, Ordering::SeqCst);
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Start);
+        job.cancelled().await;
+        assert!(s.statuses().is_empty());
+        w.abort();
     }
 }
