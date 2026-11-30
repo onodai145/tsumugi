@@ -188,7 +188,12 @@ impl SpeechManager {
 
     /// 指定カラムの待ち項目を消す。再生中・合成中の1件は止めない。
     pub fn remove_column(&self, column_id: &str) -> usize {
-        self.state.lock().unwrap().queue.remove_column(column_id)
+        let removed = self.state.lock().unwrap().queue.remove_column(column_id);
+        if removed > 0 {
+            // 先読みした項目が消えていないかを、ワーカーに確かめさせる。
+            self.wake.notify_one();
+        }
+        removed
     }
 
     /// 待ち項目をすべて消し、合成中の項目の音声を捨てさせる(世代を進める)。再生中の音声は、呼び出し側が
@@ -397,8 +402,8 @@ pub(crate) async fn handle_item_with(
             c = generation.rx.recv(), if generating => Event::Chunk(c),
             r = playback_end(&mut playing) => Event::Played(r),
             _ = deadline_passed(deadline) => Event::TimedOut,
-            // 再生中に積まれた項目を、先読みする。
-            _ = mgr.wake.notified(), if !generating && prefetch.is_none() => Event::Wake,
+            // 再生中に待ち行列が変わった(積まれた・消えた)ので、先読みを見直す。
+            _ = mgr.wake.notified(), if !generating => Event::Wake,
         };
         match event {
             Event::Wake => {}
@@ -459,11 +464,15 @@ pub(crate) async fn handle_item_with(
             }
         }
         if !generating {
-            if prefetch.is_none() {
-                if let Some(next) = mgr.peek() {
-                    // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。
-                    *prefetch = Generation::start(ctx, &ctx.settings(), next).ok();
-                }
+            // 先読みは、次の項目と一致するものだけを残す(消えた・設定が変わった項目の生成を続けない)。
+            let next = mgr.peek();
+            let settings = ctx.settings();
+            let key = engine_key(&settings);
+            if !matches!((&*prefetch, &next), (Some(g), Some(n)) if g.matches(n, &key)) {
+                // 古い先読みを捨ててから、次の生成を始める。
+                *prefetch = None;
+                // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。
+                *prefetch = next.and_then(|n| Generation::start(ctx, &settings, n).ok());
             }
             if playing.is_none() {
                 // 何も鳴らすものがない(最初の断片より前の失敗など)。
@@ -1577,6 +1586,37 @@ mod tests {
         assert_eq!(s.out().await, Out::End);
         second.cancelled().await;
         s.quiet().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_removed_prefetch_is_discarded_at_once_and_the_new_front_is_prefetched() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.mgr.enqueue(item("n2", "b"), 20);
+        s.mgr.enqueue(item("n3", "a"), 20);
+        play_first(&mut s).await;
+        let second = s.job().await;
+        assert_eq!(second.text, "text-n2");
+        s.mgr.remove_column("b"); // 再生は終わらせないまま
+        second.cancelled().await;
+        assert_eq!(s.job().await.text, "text-n3");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_prefetch_pushed_out_by_the_column_limit_is_replaced_at_once() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        play_first(&mut s).await;
+        s.mgr.enqueue(item("n2", "a"), 1);
+        let second = s.job().await;
+        assert_eq!(second.text, "text-n2");
+        s.mgr.enqueue(item("n3", "a"), 1); // 上限 1 なので n2 は捨てられる
+        second.cancelled().await;
+        assert_eq!(s.job().await.text, "text-n3");
         w.abort();
     }
 
