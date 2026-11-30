@@ -1420,6 +1420,29 @@ mod tests {
         w.abort();
     }
 
+    /// 打ち切りの時計は、再生の開始ではなく、生成の完了と再生の開始の遅い方から始める。
+    #[tokio::test]
+    async fn the_playback_deadline_does_not_run_while_generation_is_still_going() {
+        let mut s = Script::new();
+        s.mgr = Arc::new(SpeechManager::new().with_playback_margin(Duration::from_millis(50)));
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        // 全体 100ms と余白 50ms。再生の開始から数えると、150ms で打ち切られる。
+        let _ = job.sink.send(chunk("c1", 50, 100, Some(10)));
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("c1".into()));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let _ = job.sink.send(chunk("c2", 50, 100, Some(10)));
+        assert_eq!(s.out().await, Out::Audio("c2".into()));
+        assert_eq!(s.ctx.output.stops.load(Ordering::SeqCst), 0);
+        s.finish_playback();
+        job.done(Ok(()));
+        assert_eq!(s.out().await, Out::End);
+        assert_eq!(s.ctx.output.stops.load(Ordering::SeqCst), 0);
+        w.abort();
+    }
+
     #[tokio::test]
     async fn an_output_failure_cancels_generation_without_counting() {
         let mut s = Script::new();
