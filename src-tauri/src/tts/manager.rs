@@ -225,6 +225,11 @@ impl SpeechManager {
         self.state.lock().unwrap().queue.pop()
     }
 
+    /// 次に取り出す項目の写し(取り出さない)。
+    fn peek(&self) -> Option<SpeechItem> {
+        self.state.lock().unwrap().queue.peek().cloned()
+    }
+
     #[cfg(test)]
     fn pop_for_test(&self) -> Option<SpeechItem> {
         self.pop()
@@ -306,6 +311,10 @@ impl Generation {
             task,
         })
     }
+
+    fn matches(&self, item: &SpeechItem, key: &EngineKey) -> bool {
+        self.item == *item && self.engine_key == *key
+    }
 }
 
 type Playback<'a> = Pin<Box<dyn Future<Output = SpeakOutcome> + Send + 'a>>;
@@ -336,21 +345,39 @@ enum Event {
     Chunk(Option<SpeechChunk>),
     Played(SpeakOutcome),
     TimedOut,
+    Wake,
+}
+
+/// 先読みを持ち越さない `handle_item_with`(テスト用)。
+#[cfg(test)]
+pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, item: SpeechItem) {
+    handle_item_with(mgr, ctx, item, &mut None).await;
 }
 
 /// 1件を処理する。失敗してもパニックも早期リターンもせず、状態に反映するだけ(ノートの受信を妨げない)。
-pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, item: SpeechItem) {
+/// 今の項目の生成が終わったら、次の項目の生成を `prefetch` に始めておく。
+pub(crate) async fn handle_item_with(
+    mgr: &SpeechManager,
+    ctx: &dyn WorkerContext,
+    item: SpeechItem,
+    prefetch: &mut Option<Generation>,
+) {
     let epoch = mgr.epoch();
     // 全体・カラムのオン・オフは、積む前(`enqueue_note_core`)と、オフにしたとき(`stop_all` /
     // `remove_column`)に処理済み。ここで `enabled` を見ないのは、設定画面の「試し聞き」を、
     // 全体スイッチがオフでも鳴らすため。
     let settings = ctx.settings();
-    let mut generation = match Generation::start(ctx, &settings, item) {
-        Ok(g) => g,
-        Err(e) => {
-            fail(mgr, ctx, e.to_string());
-            return;
-        }
+    let key = engine_key(&settings);
+    let ready = prefetch.take().filter(|g| g.matches(&item, &key));
+    let mut generation = match ready {
+        Some(g) => g,
+        None => match Generation::start(ctx, &settings, item) {
+            Ok(g) => g,
+            Err(e) => {
+                fail(mgr, ctx, e.to_string());
+                return;
+            }
+        },
     };
 
     let output = ctx.output();
@@ -370,11 +397,15 @@ pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, it
             c = generation.rx.recv(), if generating => Event::Chunk(c),
             r = playback_end(&mut playing) => Event::Played(r),
             _ = deadline_passed(deadline) => Event::TimedOut,
+            // 再生中に積まれた項目を、先読みする。
+            _ = mgr.wake.notified(), if !generating && prefetch.is_none() => Event::Wake,
         };
         match event {
+            Event::Wake => {}
             // 停止された。生成は `Generation` の drop で打ち切る。`stop_all` と `stop_speech` が、`Speak` が
             // 再生スレッドに届く直前に割り込むと空振りするので、再生を始めていたら、もう一度 `stop()` を送る。
             Event::Stopped => {
+                *prefetch = None;
                 if playing.is_some() {
                     output.stop();
                 }
@@ -424,6 +455,12 @@ pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, it
             }
         }
         if !generating {
+            if prefetch.is_none() {
+                if let Some(next) = mgr.peek() {
+                    // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。
+                    *prefetch = Generation::start(ctx, &ctx.settings(), next).ok();
+                }
+            }
             if playing.is_none() {
                 // 何も鳴らすものがない(最初の断片より前の失敗など)。
                 return;
@@ -458,16 +495,19 @@ pub async fn run_supervised(
     }
 }
 
-/// ワーカーのループ。待ち行列から1件ずつ取り出して `handle_item` する。呼び出し側が spawn する。
+/// ワーカーのループ。待ち行列から1件ずつ取り出して処理する。呼び出し側が spawn する。
 pub async fn run_loop(mgr: Arc<SpeechManager>, ctx: Arc<dyn WorkerContext>) {
+    let mut prefetch = None;
     loop {
         let item = loop {
             if let Some(i) = mgr.pop() {
                 break i;
             }
+            // 待ち行列が空なら、先読みした項目は消えている(カラムのオフ・停止)ので捨てる。
+            prefetch = None;
             mgr.wake.notified().await;
         };
-        handle_item(&mgr, ctx.as_ref(), item).await;
+        handle_item_with(&mgr, ctx.as_ref(), item, &mut prefetch).await;
     }
 }
 
@@ -1391,6 +1431,172 @@ mod tests {
         assert_eq!(s.out().await, Out::Start);
         job.cancelled().await;
         assert!(s.statuses().is_empty());
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn the_next_item_is_generated_during_playback_and_reused() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        let first = s.job().await;
+        first.send("a1", Some(500), 2_000);
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("a1".into()));
+        s.quiet().await; // 今の項目を作っている間は、先読みしない
+        first.done(Ok(()));
+        let second = s.job().await;
+        assert_eq!(second.text, "text-n2");
+        second.send("b1", Some(500), 1_000);
+        second.done(Ok(()));
+        s.quiet().await; // 1 件目の再生が終わるまで、2 件目は鳴らさない
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("b1".into()));
+        s.quiet().await; // 作り直さない
+        w.abort();
+    }
+
+    /// 1 件目の生成を終えて再生中にする。
+    async fn play_first(s: &mut Script) {
+        let first = s.job().await;
+        first.send("a1", Some(500), 1_000);
+        first.done(Ok(()));
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("a1".into()));
+    }
+
+    #[tokio::test]
+    async fn an_item_queued_during_playback_is_prefetched() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        play_first(&mut s).await;
+        s.enqueue("n2");
+        assert_eq!(s.job().await.text, "text-n2");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn only_one_item_is_prefetched() {
+        let mut s = Script::new();
+        let w = s.run();
+        for n in ["n1", "n2", "n3"] {
+            s.enqueue(n);
+        }
+        play_first(&mut s).await;
+        let second = s.job().await;
+        second.send("b1", Some(500), 1_000);
+        second.done(Ok(()));
+        s.quiet().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn the_prefetch_of_a_removed_column_is_discarded() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        play_first(&mut s).await;
+        let second = s.job().await;
+        s.mgr.remove_column("a");
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        second.cancelled().await;
+        s.quiet().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stop_all_discards_the_prefetch_at_once() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        play_first(&mut s).await;
+        let second = s.job().await;
+        s.mgr.stop_all();
+        second.cancelled().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_changed_engine_setting_discards_the_prefetch() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        play_first(&mut s).await;
+        let stale = s.job().await;
+        s.ctx.settings.lock().unwrap().external_url = "http://y".into();
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        stale.cancelled().await;
+        assert_eq!(s.job().await.text, "text-n2", "作り直す");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_prefetch_is_not_used_for_a_different_item_with_the_same_note_id() {
+        let mut s = Script::new();
+        // `handle_item_with` を直接呼ぶ(キューの重複排除を避けて、中身だけ違う項目を渡す)。
+        s.mgr.enqueue(item("n2", "a"), 5);
+        let mut prefetch = None;
+        let (mgr, ctx) = (s.mgr.clone(), s.ctx.clone());
+        let first = tokio::spawn(async move {
+            handle_item_with(&mgr, ctx.as_ref(), item("n1", "a"), &mut prefetch).await;
+            prefetch
+        });
+        s.job().await.done(Ok(()));
+        let stale = s.job().await;
+        let prefetch = within(first).await.unwrap();
+        assert!(prefetch.is_some());
+        let mut changed = item("n2", "a");
+        changed.params.speed_scale = 2.0;
+        let (mgr, ctx) = (s.mgr.clone(), s.ctx.clone());
+        s.mgr.pop_for_test();
+        let second = tokio::spawn(async move {
+            let mut prefetch = prefetch;
+            handle_item_with(&mgr, ctx.as_ref(), changed, &mut prefetch).await;
+        });
+        stale.cancelled().await;
+        s.job().await.done(Ok(()));
+        within(second).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_prefetch_failure_counts_only_when_the_item_is_consumed() {
+        let mut s = Script::new();
+        let w = s.run();
+        // 先に 2 回失敗させる。
+        for n in ["f1", "f2"] {
+            s.enqueue(n);
+            s.job()
+                .await
+                .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+        }
+        s.mgr.enqueue(item("n1", "a"), 20);
+        s.mgr.enqueue(item("n2", "b"), 20);
+        play_first(&mut s).await; // 成功。失敗の数は 0 に戻る
+        s.job()
+            .await
+            .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+        s.mgr.remove_column("b"); // 取り出される前に消えた
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        for n in ["g1", "g2"] {
+            s.enqueue(n);
+            s.job()
+                .await
+                .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+        }
+        s.enqueue("g3");
+        let third = s.job().await;
+        assert_eq!(s.statuses(), vec![SpeechStatus::Ok], "捨てた失敗は数えない");
+        drop(third);
         w.abort();
     }
 }
