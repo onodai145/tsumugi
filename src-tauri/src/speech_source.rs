@@ -16,9 +16,17 @@ impl SourceFeeder {
     }
 }
 
+/// `spent` を最初に確保しておく数(1 断片 ≒ 1 秒なので、これを超える発話はまれ)。
+const SPENT_CAPACITY: usize = 256;
+
 pub struct StreamingSource {
     rx: mpsc::Receiver<Vec<f32>>,
-    current: std::vec::IntoIter<f32>,
+    current: Vec<f32>,
+    /// `current` の、次に出す位置。
+    pos: usize,
+    /// 出し終えた断片。音声コールバックの中で解放しないよう、音源を捨てるまで持っておく
+    /// (合計は発話 1 つぶんで、全体を 1 つのバッファで持つのと同じ)。
+    spent: Vec<Vec<f32>>,
     /// 出しかけの無音フレームの残り。ステレオで、左右がずれないようにする。
     silence_left: u16,
     channels: ChannelCount,
@@ -34,7 +42,9 @@ pub fn streaming_source(
         SourceFeeder(tx),
         StreamingSource {
             rx,
-            current: Vec::new().into_iter(),
+            current: Vec::new(),
+            pos: 0,
+            spent: Vec::with_capacity(SPENT_CAPACITY),
             silence_left: 0,
             channels,
             sample_rate,
@@ -52,11 +62,16 @@ impl Iterator for StreamingSource {
             return Some(0.0);
         }
         loop {
-            if let Some(s) = self.current.next() {
+            if let Some(&s) = self.current.get(self.pos) {
+                self.pos += 1;
                 return Some(s);
             }
             match self.rx.try_recv() {
-                Ok(chunk) => self.current = chunk.into_iter(),
+                Ok(chunk) => {
+                    let done = std::mem::replace(&mut self.current, chunk);
+                    self.spent.push(done);
+                    self.pos = 0;
+                }
                 Err(TryRecvError::Empty) => {
                     self.silence_left = self.channels.get() - 1;
                     return Some(0.0);
@@ -122,6 +137,20 @@ mod tests {
         assert_eq!(s.next(), Some(0.0)); // 無音フレームの右を先に出し切る
         assert_eq!(s.next(), Some(0.5));
         assert_eq!(s.next(), Some(-0.5));
+    }
+
+    /// 音声コールバックの中で解放しないよう、出し終えた断片は音源を捨てるまで持っておく。
+    #[test]
+    fn finished_chunks_are_kept_until_the_source_is_dropped() {
+        let (feeder, mut s) = streaming_source(mono(), rate(24_000));
+        for v in [0.1, 0.2, 0.3] {
+            feeder.push(vec![v; 3]);
+        }
+        for _ in 0..9 {
+            s.next();
+        }
+        let kept: usize = s.spent.iter().map(Vec::len).sum();
+        assert_eq!(kept, 6, "出し終えた 2 断片を、まだ解放していない");
     }
 
     #[test]
