@@ -1,0 +1,167 @@
+//! 読み上げの 1 発話ぶんの音源(Issue #703)。断片を後から足せる。次の断片が未着の間は無音を出して終わらず、
+//! 入力(`SourceFeeder`)が閉じられて残りを出し切ったら終わる。
+
+use rodio::{ChannelCount, SampleRate, Source};
+use std::sync::mpsc::{self, TryRecvError};
+use std::time::Duration;
+
+/// 断片の入れ口。drop すると入力が閉じる。
+pub struct SourceFeeder(mpsc::Sender<Vec<f32>>);
+
+impl SourceFeeder {
+    /// `samples` の長さは、チャンネル数の倍数。
+    pub fn push(&self, samples: Vec<f32>) {
+        // 再生側が先に捨てられていても構わない(停止されたとき)。
+        let _ = self.0.send(samples);
+    }
+}
+
+pub struct StreamingSource {
+    rx: mpsc::Receiver<Vec<f32>>,
+    current: std::vec::IntoIter<f32>,
+    /// 出しかけの無音フレームの残り。ステレオで、左右がずれないようにする。
+    silence_left: u16,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+}
+
+pub fn streaming_source(
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+) -> (SourceFeeder, StreamingSource) {
+    let (tx, rx) = mpsc::channel();
+    (
+        SourceFeeder(tx),
+        StreamingSource {
+            rx,
+            current: Vec::new().into_iter(),
+            silence_left: 0,
+            channels,
+            sample_rate,
+        },
+    )
+}
+
+/// 音声コールバックの中で呼ばれるので、待たない(`try_recv`)。
+impl Iterator for StreamingSource {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.silence_left > 0 {
+            self.silence_left -= 1;
+            return Some(0.0);
+        }
+        loop {
+            if let Some(s) = self.current.next() {
+                return Some(s);
+            }
+            match self.rx.try_recv() {
+                Ok(chunk) => self.current = chunk.into_iter(),
+                Err(TryRecvError::Empty) => {
+                    self.silence_left = self.channels.get() - 1;
+                    return Some(0.0);
+                }
+                Err(TryRecvError::Disconnected) => return None,
+            }
+        }
+    }
+}
+
+impl Source for StreamingSource {
+    /// `None` は「終わるまで 1 つの区間」。再サンプリングが断片の境目で切れない。
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.sample_rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rodio::Player;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    fn mono() -> ChannelCount {
+        NonZeroU16::new(1).unwrap()
+    }
+    fn stereo() -> ChannelCount {
+        NonZeroU16::new(2).unwrap()
+    }
+    fn rate(r: u32) -> SampleRate {
+        NonZeroU32::new(r).unwrap()
+    }
+
+    #[test]
+    fn it_yields_silence_while_waiting_and_ends_only_after_the_input_closes() {
+        let (feeder, mut s) = streaming_source(mono(), rate(24_000));
+        assert_eq!(s.next(), Some(0.0), "未着なら無音で、終わらない");
+        feeder.push(vec![0.1, 0.2]);
+        assert_eq!(s.next(), Some(0.1));
+        assert_eq!(s.next(), Some(0.2));
+        assert_eq!(s.next(), Some(0.0));
+        feeder.push(vec![0.3]);
+        drop(feeder);
+        assert_eq!(s.next(), Some(0.3), "閉じても、残りは出し切る");
+        assert_eq!(s.next(), None);
+        assert_eq!(s.current_span_len(), None);
+    }
+
+    #[test]
+    fn silence_is_inserted_in_whole_frames_so_stereo_channels_do_not_swap() {
+        let (feeder, mut s) = streaming_source(stereo(), rate(24_000));
+        assert_eq!(s.next(), Some(0.0)); // 無音フレームの左
+        feeder.push(vec![0.5, -0.5]); // 左フレームの途中で届いても、
+        assert_eq!(s.next(), Some(0.0)); // 無音フレームの右を先に出し切る
+        assert_eq!(s.next(), Some(0.5));
+        assert_eq!(s.next(), Some(-0.5));
+    }
+
+    #[test]
+    fn a_player_is_not_empty_until_the_input_closes_and_everything_has_played() {
+        let (player, mut out) = Player::new();
+        let (feeder, source) = streaming_source(mono(), rate(8_000));
+        player.append(source);
+        feeder.push(vec![0.1; 100]);
+        for _ in 0..5_000 {
+            out.next();
+        }
+        assert!(!player.empty(), "入力が開いている間は終わらない");
+        feeder.push(vec![0.1; 100]);
+        drop(feeder);
+        for _ in 0..5_000 {
+            out.next();
+        }
+        assert!(player.empty());
+    }
+
+    /// ミキサー(再サンプリングする)を通しても、断片の分け方で出力が変わらない。
+    #[test]
+    fn splitting_the_input_into_chunks_does_not_change_the_resampled_output() {
+        let samples: Vec<f32> = (0..4_800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let render = |parts: usize| -> Vec<f32> {
+            let (mixer, mut out) = rodio::mixer::mixer(mono(), rate(48_000));
+            let player = Player::connect_new(&mixer);
+            let (feeder, source) = streaming_source(mono(), rate(24_000));
+            for part in samples.chunks(samples.len() / parts) {
+                feeder.push(part.to_vec());
+            }
+            drop(feeder);
+            player.append(source);
+            (0..9_000).filter_map(|_| out.next()).collect()
+        };
+        let whole = render(1);
+        assert!(
+            whole.iter().filter(|s| s.abs() > 0.01).count() > 8_000,
+            "実際に音が出ている(空どうしの一致ではない)"
+        );
+        assert_eq!(whole, render(8));
+    }
+}

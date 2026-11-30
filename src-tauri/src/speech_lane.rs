@@ -2,8 +2,7 @@
 //! rodio の `Player`(`stop()` / `empty()` を持つ)を1発話ごとに作り、逐次再生・停止・完了通知を行う。
 //! デバイスに触れないので、`Player::new()` が返すキューの出力を手で読み進めることで単体テストできる。
 
-use rodio::buffer::SamplesBuffer;
-use rodio::Player;
+use rodio::{Player, Source};
 use tokio::sync::oneshot;
 
 /// 1発話の結果。
@@ -35,9 +34,9 @@ impl SpeechLane {
     }
 
     /// 発話を始める。再生中の発話があれば、先に `Stopped` で終わらせる。
-    pub fn start(&mut self, player: Player, buf: SamplesBuffer, done: DoneTx) {
+    pub fn start<S: Source + Send + 'static>(&mut self, player: Player, source: S, done: DoneTx) {
         self.finish(SpeakOutcome::Stopped);
-        player.append(buf);
+        player.append(source);
         self.active = Some((player, done));
     }
 
