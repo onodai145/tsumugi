@@ -142,6 +142,8 @@ pub struct SpeechManager {
     playback_margin: std::time::Duration,
     /// `stop_all` で、再生を待っているワーカーを起こす(`wait_stopped`)。
     stopped: Notify,
+    /// 一括合成は途中で打ち切れないので、同時に 1 件だけ始める(順番待ちの間に捨てた項目は、合成しない)。
+    batch_slot: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Default for SpeechManager {
@@ -162,6 +164,7 @@ impl SpeechManager {
             epoch: AtomicU64::new(0),
             playback_margin: PLAYBACK_MARGIN,
             stopped: Notify::new(),
+            batch_slot: Default::default(),
         }
     }
 
@@ -302,23 +305,37 @@ pub(crate) struct Generation {
 
 impl Drop for Generation {
     fn drop(&mut self) {
-        // 外部エンジンはリクエストが中断する。内蔵は `rx` が閉じるので、次の断片の境目でやめる。
+        // 外部エンジンはリクエストが中断する。内蔵の逐次は `rx` が閉じるので、次の断片の境目でやめる。
+        // 内蔵の一括は、始めた合成は最後まで走り、順番待ちのものは始めない。
         self.task.abort();
     }
 }
 
 impl Generation {
-    fn start(ctx: &dyn WorkerContext, settings: &SpeechSettings, item: SpeechItem) -> Result<Self> {
+    fn start(
+        mgr: &SpeechManager,
+        ctx: &dyn WorkerContext,
+        settings: &SpeechSettings,
+        item: SpeechItem,
+    ) -> Result<Self> {
         let engine = ctx.engine(settings)?;
         let (sink, rx) = mpsc::unbounded_channel();
         let job = item.clone();
         let batch = batch_mode(settings);
+        let slot = mgr.batch_slot.clone();
         let task = tokio::spawn(async move {
             if batch {
-                // CORE の一括合成は途中で打ち切れない。停止しても、合成は最後まで走る。
-                let wav = engine
-                    .synthesize(&job.text, &job.voice_id, &job.params)
-                    .await?;
+                // 順番を待つ間に打ち切られたら(この task の abort)、合成を始めない。
+                let permit = slot.lock_owned().await;
+                // CORE の一括合成は途中で打ち切れない。別の task で走らせ、打ち切っても、終わるまで順番を返さない。
+                let whole = tokio::spawn(async move {
+                    let _permit = permit;
+                    engine
+                        .synthesize(&job.text, &job.voice_id, &job.params)
+                        .await
+                });
+                // 合成の中の panic は、逐次と同じく、この生成の task の panic にする。
+                let wav = whole.await.expect("一括合成の task が異常終了した")?;
                 send_whole(wav, &sink);
                 Ok(())
             } else {
@@ -394,7 +411,7 @@ pub(crate) async fn handle_item_with(
     let ready = prefetch.take().filter(|g| g.matches(&item, &key));
     let mut generation = match ready {
         Some(g) => g,
-        None => match Generation::start(ctx, &settings, item) {
+        None => match Generation::start(mgr, ctx, &settings, item) {
             Ok(g) => g,
             Err(e) => {
                 fail(mgr, ctx, e.to_string());
@@ -490,7 +507,7 @@ pub(crate) async fn handle_item_with(
                 // 古い先読みを捨ててから、次の生成を始める。
                 *prefetch = None;
                 // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。
-                *prefetch = next.and_then(|n| Generation::start(ctx, &settings, n).ok());
+                *prefetch = next.and_then(|n| Generation::start(mgr, ctx, &settings, n).ok());
             }
             if playing.is_none() {
                 // 何も鳴らすものがない(最初の断片より前の失敗など)。
@@ -1755,9 +1772,57 @@ mod tests {
         s.enqueue("n1");
         let job = s.job().await;
         s.mgr.stop_all();
-        job.cancelled().await;
+        s.quiet().await;
+        // 合成は走り続けて、後から終わる。
+        job.done(Ok(()));
         s.quiet().await;
         assert!(s.statuses().is_empty());
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn discarded_batch_syntheses_that_have_not_started_never_run() {
+        let mut s = Script::new();
+        s.use_core(true);
+        let w = s.run();
+        s.enqueue("n1");
+        let running = s.job().await;
+        s.mgr.stop_all();
+        // 走っている合成が終わるまで、次の合成は始めない。
+        s.enqueue("n2");
+        s.quiet().await;
+        // 順番待ちの間に捨てた項目は、合成しない。
+        s.mgr.stop_all();
+        s.enqueue("n3");
+        s.quiet().await;
+        running.done(Ok(()));
+        let next = s.job().await;
+        assert_eq!(next.text, "text-n3", "捨てた n2 は合成しない");
+        next.done(Ok(()));
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("whole".into()));
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_batch_synthesis_is_counted_as_a_failure() {
+        let mut s = Script::new();
+        s.use_core(true);
+        let w = s.run();
+        for n in ["n1", "n2", "n3"] {
+            s.enqueue(n);
+        }
+        for _ in 0..3 {
+            // 終え方を指定せずに捨てると、偽エンジンが panic する。
+            drop(s.job().await);
+        }
+        s.quiet().await;
+        assert_eq!(
+            s.statuses(),
+            vec![SpeechStatus::Error {
+                message: crate::tts::ERR_ENGINE_LOAD.to_string()
+            }]
+        );
         w.abort();
     }
 
