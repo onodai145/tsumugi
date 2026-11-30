@@ -2,7 +2,7 @@
 //! 「取り出す → 合成 → 再生 → 完了待ち → 次へ」を繰り返すループ。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::SpeechEngine;
+use super::engine::{wav_duration, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
 use crate::domain::SpeechSettings;
 use crate::error::Result;
@@ -20,36 +20,6 @@ pub const FAIL_THRESHOLD: u32 = 3;
 pub const PLAYBACK_MARGIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// WAV の長さが読めなかったときの、再生の待ち時間の上限。
 pub const FALLBACK_PLAYBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// WAV(PCM)の再生時間をヘッダから読む。読めなければ `None`。`data` チャンクのサイズが実際のバイト数より
-/// 大きい(ストリーミングの WAV は 0xFFFFFFFF を入れることがある)ときは、残りのバイト数で数える。
-pub(crate) fn wav_duration(wav: &[u8]) -> Option<std::time::Duration> {
-    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
-        return None;
-    }
-    let u32_at = |at: usize| -> Option<u32> {
-        Some(u32::from_le_bytes(wav.get(at..at + 4)?.try_into().ok()?))
-    };
-    let mut byte_rate: Option<u32> = None;
-    let mut pos = 12usize;
-    while pos + 8 <= wav.len() {
-        let id = &wav[pos..pos + 4];
-        let size = u32_at(pos + 4)? as usize;
-        let body = pos + 8;
-        if id == b"fmt " {
-            if size < 16 || body + 16 > wav.len() {
-                return None;
-            }
-            byte_rate = Some(u32_at(body + 8)?);
-        } else if id == b"data" {
-            let rate = byte_rate.filter(|r| *r > 0)?;
-            let len = size.min(wav.len() - body);
-            return Some(std::time::Duration::from_secs_f64(len as f64 / rate as f64));
-        }
-        pos = body.checked_add(size)?.checked_add(size & 1)?;
-    }
-    None
-}
 
 /// 読み上げの状態(設定画面に見せる)。状態が変わったときだけ `SpeechStatusChanged` で通知する。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
