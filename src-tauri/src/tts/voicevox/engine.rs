@@ -10,6 +10,7 @@ use crate::tts::{
     invalid, ERR_BAD_RESPONSE, ERR_ENGINE_LOAD, ERR_NOT_READY, ERR_NO_VOICE, ERR_UNSUPPORTED,
 };
 use async_trait::async_trait;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -82,6 +83,13 @@ impl Drop for InFlight<'_> {
 }
 
 impl Inner {
+    /// ロード済みのバックエンドを外す。次の合成で作り直す。
+    fn discard_backend(&self) {
+        let b = lock(&self.backend).take();
+        // スロットのロックを離してから解放する(ネイティブの解放の間、他を待たせない)。
+        drop(b);
+    }
+
     /// ロード済みのバックエンドを返す。なければ作る。失敗は覚えない(次の呼び出しで再試行する)。
     fn backend(&self) -> Result<Arc<dyn CoreBackend>> {
         let mut slot = lock(&self.backend);
@@ -159,24 +167,21 @@ impl CoreEngine {
         let inner = self.inner.clone();
         let joined = tokio::task::spawn_blocking(move || {
             let _busy = InFlight::new(&inner);
-            f(&inner)
+            // ネイティブ側の panic。アプリを落とさず、失敗として扱う(次の合成で、バックエンドを作り直す)。
+            // 待つ側は打ち切られていることがある(停止)ので、合成のスレッドの中で受けて、バックエンドを外す。
+            std::panic::catch_unwind(AssertUnwindSafe(|| f(&inner))).unwrap_or_else(|_| {
+                inner.discard_backend();
+                Err(invalid(ERR_ENGINE_LOAD))
+            })
         })
         .await;
-        match joined {
-            Ok(r) => r,
-            // ネイティブ側の panic。アプリを落とさず、失敗として扱う(次の合成で、バックエンドを作り直す)。
-            Err(_) => {
-                self.unload();
-                Err(invalid(ERR_ENGINE_LOAD))
-            }
-        }
+        joined.unwrap_or_else(|_| Err(invalid(ERR_ENGINE_LOAD)))
     }
 
     /// ロード済みのモデルを解放する。ファイルを消す前に呼ぶ(Windows は使用中のファイルを消せない)。
     /// 合成の最中なら、その合成が終わったときに解放される(バックエンドの最後の参照が落ちるとき)。
     pub fn unload(&self) {
-        let b = lock(&self.inner.backend).take();
-        drop(b);
+        self.inner.discard_backend();
     }
 
     /// `idle` 以上使われていなければ解放する。合成の最中は解放しない。解放したら `true`。
@@ -759,6 +764,43 @@ mod tests {
         r.unwrap();
         assert_eq!(chunks.len(), 3);
         assert_eq!(unloaded.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_panic_after_the_waiter_is_gone_still_discards_the_backend() {
+        let s = setup(true);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        *s.fake.during_render.lock().unwrap() = Some(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.lock().unwrap().recv().unwrap();
+            panic!("boom after the waiter is gone");
+        }));
+        let engine = s.engine.clone();
+        let (sink, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let task =
+            tokio::spawn(async move { engine.synthesize_stream("a", "3", &params(), sink).await });
+        tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(5)).unwrap())
+            .await
+            .unwrap();
+        // 停止: 待つ側を打ち切る。合成のスレッドは走り続けて、後から異常終了する。
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        for _ in 0..500 {
+            if s.engine.inner.in_flight.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(s.engine.inner.in_flight.load(Ordering::SeqCst), 0);
+        s.engine.synthesize("a", "3", &params()).await.unwrap();
+        assert_eq!(
+            s.factory_calls.load(Ordering::SeqCst),
+            2,
+            "壊れたかもしれないバックエンドは作り直す"
+        );
     }
 
     #[tokio::test]
