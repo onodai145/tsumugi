@@ -63,7 +63,8 @@ impl Progress {
     }
 
     /// 生成の途中で再生を始めてよいか。残りの生成が再生に追いつく量が溜まったら `true`。
-    /// `r` = 生成時間 ÷ 音声の長さ × 安全係数、`B` = 溜まった長さ、`R` = 残り。`B >= (r - 1) × R`。
+    /// `r` = 生成時間 ÷ 音声の長さ × 安全係数、`B` = 溜まった長さ、`R` = 残り、`d` = 1 断片の長さ(受け取った断片の平均)。
+    /// `B >= max(r - 1, 0) × R + d`。`d` は、断片が、再生がその断片の先頭に届く前にできていないといけないぶん。
     fn ready(&self) -> bool {
         let Some(total) = self.total else {
             return false;
@@ -73,7 +74,9 @@ impl Progress {
         }
         let r = self.render_time.as_secs_f64() / self.buffered.as_secs_f64() * START_SAFETY;
         let remaining = total.saturating_sub(self.buffered).as_secs_f64();
-        self.buffered.as_secs_f64() >= (r - 1.0) * remaining
+        let buffered = self.buffered.as_secs_f64();
+        let chunk = buffered / self.chunks as f64;
+        buffered >= (r - 1.0).max(0.0) * remaining + chunk
     }
 
     /// 発話全体の長さ。分からなければ `None`。
@@ -857,8 +860,27 @@ mod tests {
     fn playback_waits_for_enough_audio_when_generation_is_slower_than_playback() {
         // r = 1.7 × 1.2 = 2.04。B >= 1.04 × (20 - B) → B >= 10.2。
         assert_eq!(chunks_before_start(1_700), 11);
-        // r = 1.0 × 1.2。B >= 0.2 × (20 - B) → B >= 3.34。
-        assert_eq!(chunks_before_start(1_000), 4);
+        // r = 1.0 × 1.2。B >= 0.2 × (20 - B) + 1(1断片ぶん) → B >= 4.17。
+        assert_eq!(chunks_before_start(1_000), 5);
+    }
+
+    #[test]
+    fn playback_does_not_run_dry_when_generation_slows_by_the_safety_factor_after_the_start() {
+        // 1 秒の断片を 20 個。開始後は、生成が安全係数ぶん遅くなるとする。
+        for render_ms in [600, 850, 1_000, 1_100, 1_700] {
+            let n = chunks_before_start(render_ms);
+            let slowed = render_ms as f64 / 1_000.0 * START_SAFETY;
+            for i in n + 1..=20 {
+                // 再生開始から数えて、i 番目の断片ができる時刻と、再生がそこに届く時刻。
+                let arrives = (i - n) as f64 * slowed;
+                let needed = (i - 1) as f64;
+                assert!(
+                    arrives <= needed + 1e-9,
+                    "render_ms={render_ms}: {n} 断片で開始すると、{i} 番目が {:.2} 秒間に合わない",
+                    arrives - needed
+                );
+            }
+        }
     }
 
     #[test]
@@ -1329,14 +1351,15 @@ mod tests {
         let w = s.run();
         s.enqueue("n1");
         let job = s.job().await;
-        // 全体 4 秒、1 秒の生成に 1 秒: r = 1.2 → B >= 0.2 × (4 - B) → 1 秒で足りる。
-        // 1 秒の生成に 3 秒: r = 3.6 → B >= 2.6 × (4 - B) → B >= 2.9 → 3 断片。
-        job.send("c1", Some(3_000), 4_000);
-        job.send("c2", Some(3_000), 4_000);
-        s.quiet().await;
-        job.send("c3", Some(3_000), 4_000);
-        assert_eq!(s.out().await, Out::Start);
+        // 全体 5 秒、1 秒の生成に 3 秒: r = 3.6 → B >= 2.6 × (5 - B) + 1 → B >= 3.9 → 4 断片
+        // (5 個目を作り終える前に鳴り始める)。
         for tag in ["c1", "c2", "c3"] {
+            job.send(tag, Some(3_000), 5_000);
+        }
+        s.quiet().await;
+        job.send("c4", Some(3_000), 5_000);
+        assert_eq!(s.out().await, Out::Start);
+        for tag in ["c1", "c2", "c3", "c4"] {
             assert_eq!(s.out().await, Out::Audio(tag.into()));
         }
         w.abort();
