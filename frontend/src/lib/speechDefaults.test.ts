@@ -41,7 +41,7 @@ describe("withSpeechSettingsDefaults", () => {
 
   it("既知の項目だけを拾い、想定外のキー(IPC の応答の包みなど)は混ぜない", () => {
     const got = withSpeechSettingsDefaults({ enabled: true, status: "ok", data: null } as never);
-    expect(Object.keys(got).sort()).toEqual(["defaultVoiceId", "enabled", "engine", "externalUrl", "speedScale", "volume"]);
+    expect(Object.keys(got).sort()).toEqual(["batchSynthesis", "defaultVoiceId", "enabled", "engine", "externalUrl", "speedScale", "volume"]);
     expect(got.enabled).toBe(true);
     const col = withColumnSpeechDefaults({ enabled: true, extra: 1 } as never);
     expect(Object.keys(col).sort()).toEqual(["enabled", "queueLimit", "speakAuthor", "voiceId"]);
@@ -55,6 +55,7 @@ describe("withSpeechSettingsDefaults", () => {
       defaultVoiceId: "",
       speedScale: 1,
       volume: 1,
+      batchSynthesis: false,
     });
   });
 });

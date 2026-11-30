@@ -28,7 +28,7 @@ describe("読み上げの設定(store)", () => {
   });
 
   it("setSpeechSettings は保存した結果(Rust が整えた値)を app.speech に反映する", async () => {
-    const saved = { enabled: true, engine: "external" as const, externalUrl: "http://h:1", defaultVoiceId: "3", speedScale: 1.2, volume: 1 };
+    const saved = { enabled: true, engine: "external" as const, externalUrl: "http://h:1", defaultVoiceId: "3", speedScale: 1.2, volume: 1, batchSynthesis: false };
     invokeMock.mockResolvedValueOnce(saved);
     await app.setSpeechSettings({ ...saved, externalUrl: "http://h:1/" });
     expect(invokeMock).toHaveBeenCalledWith("set_speech_settings", { settings: { ...saved, externalUrl: "http://h:1/" } });
@@ -38,7 +38,7 @@ describe("読み上げの設定(store)", () => {
   it("返ってきた設定に欠けた項目があっても、既定値で補う", async () => {
     invokeMock.mockResolvedValueOnce({ enabled: true, speedScale: null });
     await app.setSpeechSettings({ ...app.speech, enabled: true });
-    expect(app.speech).toEqual({ enabled: true, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1 });
+    expect(app.speech).toEqual({ enabled: true, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1, batchSynthesis: false });
   });
 
   it("setSpeechSettings が拒否されたら、app.speech は変えず、エラーを投げる", async () => {

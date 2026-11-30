@@ -20,7 +20,7 @@ const ok = <T,>(data: T) => ({ status: "ok" as const, data });
 const err = (message: string) => ({ status: "error" as const, error: { kind: "invalid" as const, message } });
 
 beforeEach(() => {
-  app.speech = { enabled: false, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1 };
+  app.speech = { enabled: false, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1, batchSynthesis: false };
   app.speechStatus = { type: "unknown" };
 });
 afterEach(() => {
@@ -87,6 +87,7 @@ describe("SpeechSection", () => {
         defaultVoiceId: "",
         speedScale: 1.5,
         volume: 1,
+        batchSynthesis: false,
       }),
     );
   });
@@ -140,6 +141,25 @@ describe("SpeechSection", () => {
 
     beforeEach(() => {
       vi.spyOn(events.speechCoreStatusChanged, "listen").mockResolvedValue((() => {}) as never);
+    });
+
+    it("一括生成のチェックは、内蔵を選んだときだけ出て、保存する値に入る", async () => {
+      vi.spyOn(commands, "getSpeechCoreInfo").mockResolvedValue(ok(coreInfo()) as never);
+      const spy = vi.spyOn(app, "setSpeechSettings").mockResolvedValue(undefined);
+      const { getByTestId, queryByTestId, getByText } = render(SpeechSection);
+      expect(queryByTestId("speech-batch")).toBeNull();
+      await fireEvent.click(getByTestId("speech-engine-core"));
+      await fireEvent.click(getByTestId("speech-batch"));
+      await fireEvent.click(getByText("保存"));
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ engine: "voicevoxCore", batchSynthesis: true })));
+    });
+
+    it("外部エンジンに切り替えて保存しても、一括生成の値は保持する", async () => {
+      app.speech = { ...app.speech, batchSynthesis: true };
+      const spy = vi.spyOn(app, "setSpeechSettings").mockResolvedValue(undefined);
+      const { getByText } = render(SpeechSection);
+      await fireEvent.click(getByText("保存"));
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ engine: "external", batchSynthesis: true })));
     });
 
     it("保存前にラジオを内蔵へ切り替えても、外部エンジンの古い状態を内蔵の状態として出さない", async () => {

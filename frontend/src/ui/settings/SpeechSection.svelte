@@ -31,6 +31,7 @@
   let defaultVoiceId = $state(app.speech.defaultVoiceId);
   let speedScale = $state(app.speech.speedScale);
   let volume = $state(app.speech.volume);
+  let batchSynthesis = $state(app.speech.batchSynthesis);
 
   let voices = $state<Voice[]>([]);
   let connecting = $state(false);
@@ -96,6 +97,7 @@
         defaultVoiceId,
         speedScale: Number(speedScale),
         volume: Number(volume),
+        batchSynthesis,
       });
       // Rust が整えた値(末尾のスラッシュ除去など)を入力欄に戻す。
       externalUrl = app.speech.externalUrl;
@@ -197,6 +199,12 @@
   <span class="text-muted-foreground">音量({volume})</span>
   <input type="range" min="0.1" max="2" step="0.1" data-testid="speech-volume" bind:value={volume} />
 </label>
+{#if engine === "voicevoxCore"}
+  <label class="mb-1 flex items-center gap-2 text-sm">
+    <input type="checkbox" data-testid="speech-batch" bind:checked={batchSynthesis} /> 一括生成にする(比較用の一時的な設定)
+  </label>
+  <p class="my-1 mb-3 text-xs text-muted-foreground">全部できてから鳴ります。停止した直後の次の読み上げは、作りかけが終わるまで待ちます。</p>
+{/if}
 
 <div class="mb-2 flex items-center gap-2 text-sm">
   <Button variant="outline" onclick={trySpeak} data-testid="speech-try">試し聞き</Button>

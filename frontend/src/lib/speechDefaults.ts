@@ -25,6 +25,7 @@ export const DEFAULT_SPEECH_SETTINGS: SpeechSettingsValue = {
   defaultVoiceId: "",
   speedScale: 1,
   volume: 1,
+  batchSynthesis: false,
 };
 
 /// 欠けた項目を既定値で補う。常に新しいオブジェクトを返す(既定値を共有しない)。
@@ -47,5 +48,6 @@ export function withSpeechSettingsDefaults(s: SpeechSettings | null | undefined)
     defaultVoiceId: s?.defaultVoiceId ?? DEFAULT_SPEECH_SETTINGS.defaultVoiceId,
     speedScale: s?.speedScale ?? DEFAULT_SPEECH_SETTINGS.speedScale,
     volume: s?.volume ?? DEFAULT_SPEECH_SETTINGS.volume,
+    batchSynthesis: s?.batchSynthesis ?? DEFAULT_SPEECH_SETTINGS.batchSynthesis,
   };
 }
