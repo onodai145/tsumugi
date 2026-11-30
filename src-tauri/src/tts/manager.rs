@@ -858,7 +858,7 @@ mod tests {
 
     #[test]
     fn playback_waits_for_enough_audio_when_generation_is_slower_than_playback() {
-        // r = 1.7 × 1.2 = 2.04。B >= 1.04 × (20 - B) → B >= 10.2。
+        // r = 1.7 × 1.2 = 2.04。B >= 1.04 × (20 - B) + 1 → B >= 10.7。
         assert_eq!(chunks_before_start(1_700), 11);
         // r = 1.0 × 1.2。B >= 0.2 × (20 - B) + 1(1断片ぶん) → B >= 4.17。
         assert_eq!(chunks_before_start(1_000), 5);
