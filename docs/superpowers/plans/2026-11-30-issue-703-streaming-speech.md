@@ -1781,7 +1781,7 @@ impl SpeechOutput for crate::sound::SoundPlayer {
 type EngineKey = (SpeechEngineKind, String);
 
 fn engine_key(s: &SpeechSettings) -> EngineKey {
-    (s.engine.clone(), s.external_url.clone())
+    (s.engine, s.external_url.clone())
 }
 
 /// 走っている(または終わった)生成。drop すると打ち切る。
