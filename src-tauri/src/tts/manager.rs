@@ -430,13 +430,17 @@ pub(crate) async fn handle_item_with(
                     Err(_) => fail(mgr, ctx, crate::tts::ERR_ENGINE_LOAD.to_string()),
                 }
             }
-            // 出力の失敗はエンジンの失敗ではない。状態には反映せず、ログに残して次へ進む。生成の途中なら打ち切る。
-            Event::Played(outcome) => {
-                if let SpeakOutcome::Failed(m) = outcome {
-                    log::warn!("読み上げ: 再生に失敗しました: {m}");
+            // 出力の失敗はエンジンの失敗ではない。ログに残し、生成の途中なら、鳴らさずに最後まで進めて成否を数える
+            // (打ち切ると、出力が壊れている間、エンジンの成否がまったく記録されない)。
+            Event::Played(SpeakOutcome::Failed(m)) => {
+                log::warn!("読み上げ: 再生に失敗しました: {m}");
+                if !generating {
+                    return;
                 }
-                return;
+                playing = None;
             }
+            // 再生し終えた・止められた。生成の途中なら打ち切る。
+            Event::Played(SpeakOutcome::Finished | SpeakOutcome::Stopped) => return,
             // 出力デバイスが壊れる・切断されると、再生が終わらないまま戻らない。ワーカーが無期限に止まらないよう、
             // 音声の長さ + 余白で打ち切って、出力を止める(再生スレッドは、次の命令でデバイスを開き直す)。
             Event::TimedOut => {
@@ -1443,8 +1447,9 @@ mod tests {
         w.abort();
     }
 
+    /// 出力の失敗はエンジンの失敗ではないので、生成は最後まで進めて、成否を数える。
     #[tokio::test]
-    async fn an_output_failure_cancels_generation_without_counting() {
+    async fn an_output_failure_lets_generation_finish_and_counts_it() {
         let mut s = Script::new();
         s.ctx.output.fail.store(true, Ordering::SeqCst);
         let w = s.run();
@@ -1452,8 +1457,50 @@ mod tests {
         let job = s.job().await;
         job.send("c1", Some(500), 3_000);
         assert_eq!(s.out().await, Out::Start);
+        s.quiet().await; // 打ち切らない。鳴らし直しもしない。
+        assert!(!job.sink.is_closed(), "生成は続いている");
+        job.send("c2", Some(500), 3_000);
+        job.done(Ok(()));
+        s.enqueue("n2");
+        assert_eq!(s.job().await.text, "text-n2", "次へ進む");
+        assert_eq!(s.statuses(), vec![SpeechStatus::Ok]);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn engine_failures_are_counted_even_when_the_output_is_broken() {
+        let mut s = Script::new();
+        s.ctx.output.fail.store(true, Ordering::SeqCst);
+        let w = s.run();
+        for n in 0..FAIL_THRESHOLD {
+            s.enqueue(&format!("n{n}"));
+            let job = s.job().await;
+            job.send("c1", Some(500), 3_000);
+            assert_eq!(s.out().await, Out::Start);
+            job.done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+        }
+        within(async {
+            while s.statuses().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        assert!(matches!(&s.statuses()[..], [SpeechStatus::Error { .. }]));
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stopping_after_an_output_failure_still_cancels_generation() {
+        let mut s = Script::new();
+        s.ctx.output.fail.store(true, Ordering::SeqCst);
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Start);
+        s.mgr.stop_all();
         job.cancelled().await;
-        assert!(s.statuses().is_empty());
+        assert!(s.statuses().is_empty(), "打ち切りは数えない");
         w.abort();
     }
 
