@@ -423,6 +423,13 @@ impl SoundPlayer {
         let (tx, _rx) = mpsc::channel::<Cmd>();
         Self { tx }
     }
+
+    /// テスト用: 再生スレッドの代わりに、命令をテストが受け取る `SoundPlayer`。
+    #[cfg(test)]
+    fn new_with_commands_for_test() -> (Self, mpsc::Receiver<Cmd>) {
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        (Self { tx }, rx)
+    }
 }
 
 #[cfg(test)]
@@ -779,6 +786,34 @@ mod tests {
             );
         }
         p.stop_speech(); // 受信側がいなくても panic しない
+    }
+
+    /// 2 個目以降の断片が使えないときは、再生を止めて失敗にする。
+    #[tokio::test]
+    async fn a_bad_later_chunk_stops_the_speech_and_fails() {
+        let pcm = |sample_rate| AudioData::Pcm {
+            sample_rate,
+            channels: 1,
+            samples: vec![0; 10],
+        };
+        // 形式が途中で変わる場合と、壊れた WAV の場合。
+        for bad in [pcm(48_000), AudioData::Wav(vec![0, 1, 2])] {
+            // `cmds` を持っている間は、`Speak` の完了の送り口も生きている(再生中のまま)。
+            let (p, cmds) = SoundPlayer::new_with_commands_for_test();
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(pcm(24_000)).unwrap();
+            tx.send(bad).unwrap();
+            let r = tokio::time::timeout(std::time::Duration::from_secs(2), p.speak(rx)).await;
+            assert!(
+                matches!(r, Ok(crate::speech_lane::SpeakOutcome::Failed(_))),
+                "{r:?}"
+            );
+            assert!(matches!(cmds.try_recv(), Ok(Cmd::Speak { .. })));
+            assert!(
+                matches!(cmds.try_recv(), Ok(Cmd::StopSpeech)),
+                "鳴り始めた分を止める"
+            );
+        }
     }
 
     #[tokio::test]
