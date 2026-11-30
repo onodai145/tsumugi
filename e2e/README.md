@@ -12,7 +12,7 @@ tsumugi本体(Tauri v2アプリ)を実機(tauri-driver経由のWebKitGTK)で起�
 Linux(WebKitGTK)前提。以下が必要:
 
 - Docker / Docker Compose(テスト用Misskeyインスタンス一式の起動)
-- Node.js 22 + pnpm
+- Node.js 22.18 以上 + pnpm(`pnpm seed` が TypeScript を `node` で直接実行するため)
 - `gcc` / `build-essential`(DNS解決用LD_PRELOADシムのビルド)
 - `webkit2gtk-driver`(tauri-driverが叩くWebKitWebDriver)
 - `xvfb` + `x11-utils`(仮想ディスプレイ、`xdpyinfo`によるレディネス確認)

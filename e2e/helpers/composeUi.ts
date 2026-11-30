@@ -161,7 +161,7 @@ export async function postNote(text: string): Promise<void> {
  * `*=text` セレクタ + `waitForDisplayed` は、DOM にあるのに `false` のままになることがあったため、
  * `note-text` の本文を直接ポーリングする。
  */
-export async function waitForNoteText(text: string, scope?: WebdriverIO.Element, timeout = 20000): Promise<void> {
+export async function waitForNoteText(text: string, scope?: Pick<WebdriverIO.Element, "$$">, timeout = 20000): Promise<void> {
   try {
     await browser.waitUntil(
       async () => {
