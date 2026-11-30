@@ -2,7 +2,7 @@
 //! 「取り出す → 断片を生成しながら再生 → 完了待ち → 次へ」を繰り返すループ(Issue #703)。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::{AudioData, SpeechChunk, SpeechEngine};
+use super::engine::{send_whole, AudioData, SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
 use crate::domain::{SpeechEngineKind, SpeechSettings};
 use crate::error::Result;
@@ -280,11 +280,16 @@ impl SpeechManager {
     }
 }
 
-/// エンジンの設定のうち、生成結果が変わるもの。
-type EngineKey = (SpeechEngineKind, String);
+/// エンジンの設定のうち、生成結果や生成の方式が変わるもの。
+type EngineKey = (SpeechEngineKind, String, bool);
+
+/// 内蔵エンジンを一括合成で使うか。
+fn batch_mode(s: &SpeechSettings) -> bool {
+    s.engine == SpeechEngineKind::VoicevoxCore && s.batch_synthesis
+}
 
 fn engine_key(s: &SpeechSettings) -> EngineKey {
-    (s.engine, s.external_url.clone())
+    (s.engine, s.external_url.clone(), batch_mode(s))
 }
 
 /// 走っている(または終わった)生成。drop すると打ち切る。
@@ -307,10 +312,20 @@ impl Generation {
         let engine = ctx.engine(settings)?;
         let (sink, rx) = mpsc::unbounded_channel();
         let job = item.clone();
+        let batch = batch_mode(settings);
         let task = tokio::spawn(async move {
-            engine
-                .synthesize_stream(&job.text, &job.voice_id, &job.params, sink)
-                .await
+            if batch {
+                // CORE の一括合成は途中で打ち切れない。停止しても、合成は最後まで走る。
+                let wav = engine
+                    .synthesize(&job.text, &job.voice_id, &job.params)
+                    .await?;
+                send_whole(wav, &sink);
+                Ok(())
+            } else {
+                engine
+                    .synthesize_stream(&job.text, &job.voice_id, &job.params, sink)
+                    .await
+            }
         });
         Ok(Self {
             item,
@@ -1152,6 +1167,8 @@ mod tests {
     /// テストが手で進める生成。
     struct Job {
         text: String,
+        /// `synthesize`(一括)で呼ばれた。
+        batch: bool,
         sink: ChunkSink,
         finish: oneshot::Sender<crate::error::Result<()>>,
     }
@@ -1179,11 +1196,22 @@ mod tests {
         }
         async fn synthesize(
             &self,
-            _t: &str,
+            text: &str,
             _v: &str,
             _p: &SynthParams,
         ) -> crate::error::Result<Vec<u8>> {
-            unreachable!("ワーカーは synthesize_stream だけを呼ぶ")
+            let (finish, done) = oneshot::channel();
+            // 一括は送り先を使わない。打ち切りを見張れるように、使わない送り先を持たせる。
+            let (sink, _unused) = mpsc::unbounded_channel();
+            let _ = self.0.send(Job {
+                text: text.into(),
+                batch: true,
+                sink,
+                finish,
+            });
+            done.await
+                .expect("テストが終え方を指定する")
+                .map(|()| b"whole".to_vec())
         }
         async fn synthesize_stream(
             &self,
@@ -1195,6 +1223,7 @@ mod tests {
             let (finish, done) = oneshot::channel();
             let _ = self.0.send(Job {
                 text: text.into(),
+                batch: false,
                 sink,
                 finish,
             });
@@ -1299,6 +1328,11 @@ mod tests {
                 jobs,
                 out,
             }
+        }
+        fn use_core(&self, batch: bool) {
+            let mut s = self.ctx.settings.lock().unwrap();
+            s.engine = crate::domain::SpeechEngineKind::VoicevoxCore;
+            s.batch_synthesis = batch;
         }
         /// `run_loop` を動かす。
         fn run(&self) -> tokio::task::JoinHandle<()> {
@@ -1653,6 +1687,97 @@ mod tests {
         let second = s.job().await;
         s.mgr.stop_all();
         second.cancelled().await;
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn batch_mode_synthesizes_the_whole_utterance_and_plays_after_it_finishes() {
+        let mut s = Script::new();
+        s.use_core(true);
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        assert!(job.batch, "一括は synthesize を呼ぶ");
+        s.quiet().await;
+        job.done(Ok(()));
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("whole".into()));
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        assert_eq!(s.statuses(), vec![SpeechStatus::Ok]);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn the_core_engine_streams_unless_batch_mode_is_on() {
+        let mut s = Script::new();
+        s.use_core(false);
+        let w = s.run();
+        s.enqueue("n1");
+        assert!(!s.job().await.batch);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn the_external_engine_ignores_batch_mode() {
+        let mut s = Script::new();
+        s.ctx.settings.lock().unwrap().batch_synthesis = true;
+        let w = s.run();
+        s.enqueue("n1");
+        assert!(!s.job().await.batch);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_batch_failure_is_counted_and_plays_nothing() {
+        let mut s = Script::new();
+        s.use_core(true);
+        let w = s.run();
+        for n in ["n1", "n2", "n3"] {
+            s.enqueue(n);
+        }
+        for _ in 0..3 {
+            s.job().await.done(Err(Error::Invalid("boom".into())));
+        }
+        s.quiet().await;
+        assert!(matches!(
+            s.statuses().as_slice(),
+            [SpeechStatus::Error { .. }]
+        ));
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stopping_during_batch_synthesis_plays_and_counts_nothing() {
+        let mut s = Script::new();
+        s.use_core(true);
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        s.mgr.stop_all();
+        job.cancelled().await;
+        s.quiet().await;
+        assert!(s.statuses().is_empty());
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn switching_the_mode_discards_the_prefetch_made_the_other_way() {
+        let mut s = Script::new();
+        s.use_core(false);
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        play_first(&mut s).await;
+        let stale = s.job().await;
+        assert!(!stale.batch);
+        s.use_core(true);
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        stale.cancelled().await;
+        let again = s.job().await;
+        assert_eq!(again.text, "text-n2");
+        assert!(again.batch, "新しい方式で作り直す");
         w.abort();
     }
 

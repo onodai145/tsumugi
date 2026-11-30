@@ -66,16 +66,21 @@ pub trait SpeechEngine: Send + Sync + 'static {
         sink: ChunkSink,
     ) -> Result<()> {
         let wav = self.synthesize(text, voice_id, p).await?;
-        let duration = wav_duration(&wav);
-        // 受け手がいないのは打ち切りで、エンジンの失敗ではない。
-        let _ = sink.send(SpeechChunk {
-            audio: AudioData::Wav(wav),
-            duration,
-            total: duration,
-            render_time: None,
-        });
+        send_whole(wav, &sink);
         Ok(())
     }
+}
+
+/// 一括で作った WAV を、断片 1 個として送る。
+pub(crate) fn send_whole(wav: Vec<u8>, sink: &ChunkSink) {
+    let duration = wav_duration(&wav);
+    // 受け手がいないのは打ち切りで、エンジンの失敗ではない。
+    let _ = sink.send(SpeechChunk {
+        audio: AudioData::Wav(wav),
+        duration,
+        total: duration,
+        render_time: None,
+    });
 }
 
 /// WAV(PCM)の再生時間をヘッダから読む。読めなければ `None`。`data` チャンクのサイズが実際のバイト数より

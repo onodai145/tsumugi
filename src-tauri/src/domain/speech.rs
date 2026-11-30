@@ -106,6 +106,9 @@ pub struct SpeechSettings {
     pub speed_scale: f32,
     #[serde(default = "default_one")]
     pub volume: f32,
+    /// 内蔵エンジンで一括合成にする(逐次生成と比べるための一時的な設定)。
+    #[serde(default)]
+    pub batch_synthesis: bool,
 }
 
 impl Default for SpeechSettings {
@@ -117,6 +120,7 @@ impl Default for SpeechSettings {
             default_voice_id: String::new(),
             speed_scale: 1.0,
             volume: 1.0,
+            batch_synthesis: false,
         }
     }
 }
@@ -243,6 +247,13 @@ mod tests {
     fn speech_settings_missing_fields_fall_back_to_defaults() {
         let s: SpeechSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, SpeechSettings::default());
+    }
+
+    #[test]
+    fn batch_synthesis_defaults_to_off_for_settings_saved_without_it() {
+        let s: SpeechSettings = serde_json::from_str("{}").unwrap();
+        assert!(!s.batch_synthesis);
+        assert!(!SpeechSettings::default().batch_synthesis);
     }
 
     #[test]

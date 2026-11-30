@@ -1362,6 +1362,8 @@ export type SpeechSettings = {
 	defaultVoiceId?: string,
 	speedScale?: number | null,
 	volume?: number | null,
+	/**  内蔵エンジンで一括合成にする(逐次生成と比べるための一時的な設定)。 */
+	batchSynthesis?: boolean,
 };
 
 /**  読み上げの状態(設定画面に見せる)。状態が変わったときだけ `SpeechStatusChanged` で通知する。 */
