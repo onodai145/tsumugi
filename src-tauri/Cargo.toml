@@ -83,6 +83,8 @@ tauri-plugin-fs = "2"
 tauri-plugin-haptics = { path = "plugins/tauri-plugin-haptics" }
 infer = "0.22.0"
 rodio = "0.22"
+# 読み上げが追いつかないときの引き伸ばし(Issue #703)。版を固定する。上げるときは差分を読む。
+wsola = "=0.3.0"
 async-trait = "0.1.92"
 sqlx = { version = "0.9.0", default-features = false, features = ["mysql", "postgres", "runtime-tokio", "tls-rustls"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-mysql", "backend-postgres", "derive"] }
@@ -150,3 +152,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 wiremock = "0.6"
 # stream/connection.rs の再接続テストで tauri::test::mock_app() を使う
 tauri = { version = "2.12.7", features = ["test"] }
+
+# wsola は最適化しないと、デバッグ版で引き伸ばしが音声 1 秒あたり 100ms 以上かかる(最適化すると約 12ms、PC)。
+[profile.dev.package.wsola]
+opt-level = 3

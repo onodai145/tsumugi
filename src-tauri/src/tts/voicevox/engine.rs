@@ -2,14 +2,15 @@
 //! 必要なものだけをロードして合成する。ネイティブの呼び出しは `CoreBackend`(`ffi.rs`)の背後。
 
 use super::catalog::{catalog, EngineAssets};
-use super::ffi::{CoreBackend, CoreError};
+use super::ffi::{CoreBackend, CoreError, RenderedChunk, FRAME_RATE};
 use super::store::Store;
 use crate::error::Result;
-use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
+use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
 use crate::tts::{
     invalid, ERR_BAD_RESPONSE, ERR_ENGINE_LOAD, ERR_NOT_READY, ERR_NO_VOICE, ERR_UNSUPPORTED,
 };
 use async_trait::async_trait;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,6 +22,27 @@ pub const IDLE_UNLOAD: Duration = Duration::from_secs(180);
 #[cfg(not(target_os = "android"))]
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(600);
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+/// 1 断片のフレーム数(約 1 秒)。
+pub const CHUNK_FRAMES: usize = 94;
+
+/// AudioQuery が指定する PCM の周波数とチャンネル数。
+fn pcm_format(query_json: &str) -> Result<(u32, u16)> {
+    let q: serde_json::Value =
+        serde_json::from_str(query_json).map_err(|_| invalid(ERR_BAD_RESPONSE))?;
+    let rate = q["outputSamplingRate"]
+        .as_u64()
+        .and_then(|r| u32::try_from(r).ok())
+        .filter(|r| *r > 0)
+        .ok_or_else(|| invalid(ERR_BAD_RESPONSE))?;
+    let stereo = q["outputStereo"]
+        .as_bool()
+        .ok_or_else(|| invalid(ERR_BAD_RESPONSE))?;
+    Ok((rate, if stereo { 2 } else { 1 }))
+}
+
+fn frames_duration(frames: usize) -> Duration {
+    Duration::from_secs_f64(frames as f64 / FRAME_RATE)
+}
 
 /// 汚染された Mutex(別のスレッドが panic した)でも、中身を使い続ける。解放・Drop の途中で再び panic しないため。
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -61,6 +83,13 @@ impl Drop for InFlight<'_> {
 }
 
 impl Inner {
+    /// ロード済みのバックエンドを外す。次の合成で作り直す。
+    fn discard_backend(&self) {
+        let b = lock(&self.backend).take();
+        // スロットのロックを離してから解放する(ネイティブの解放の間、他を待たせない)。
+        drop(b);
+    }
+
     /// ロード済みのバックエンドを返す。なければ作る。失敗は覚えない(次の呼び出しで再試行する)。
     fn backend(&self) -> Result<Arc<dyn CoreBackend>> {
         let mut slot = lock(&self.backend);
@@ -108,11 +137,51 @@ impl CoreEngine {
         lock(&self.inner.backend).is_some()
     }
 
+    /// 声と取得状態を確かめて、スタイル ID と VVM のパスを返す。
+    fn prepare(&self, voice_id: &str) -> Result<(u32, std::path::PathBuf)> {
+        // 声の ID は、スタイル ID の数値。空・数値でない・カタログにない ID は、ロードより前に弾く。
+        let style: u32 = voice_id.trim().parse().map_err(|_| invalid(ERR_NO_VOICE))?;
+        let (vvm, _, _) = catalog()
+            .voice(style)
+            .ok_or_else(|| invalid(ERR_NO_VOICE))?;
+        let assets = self
+            .inner
+            .assets
+            .as_ref()
+            .ok_or_else(|| invalid(ERR_UNSUPPORTED))?;
+        if self.inner.paused.load(Ordering::SeqCst)
+            || !self.inner.store.engine_ready(assets)
+            || !self.inner.store.vvm_ready(vvm)
+        {
+            return Err(invalid(ERR_NOT_READY));
+        }
+        Ok((style, self.inner.store.vvm_path(&vvm.id)))
+    }
+
+    /// CPU を使う同期処理(ロード・合成)を、ランタイムを止めないよう専用のスレッドで動かす。
+    /// その間は、モデルを解放しない。
+    async fn blocking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Inner) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let inner = self.inner.clone();
+        let joined = tokio::task::spawn_blocking(move || {
+            let _busy = InFlight::new(&inner);
+            // ネイティブ側の panic。アプリを落とさず、失敗として扱う(次の合成で、バックエンドを作り直す)。
+            // 待つ側は打ち切られていることがある(停止)ので、合成のスレッドの中で受けて、バックエンドを外す。
+            std::panic::catch_unwind(AssertUnwindSafe(|| f(&inner))).unwrap_or_else(|_| {
+                inner.discard_backend();
+                Err(invalid(ERR_ENGINE_LOAD))
+            })
+        })
+        .await;
+        joined.unwrap_or_else(|_| Err(invalid(ERR_ENGINE_LOAD)))
+    }
+
     /// ロード済みのモデルを解放する。ファイルを消す前に呼ぶ(Windows は使用中のファイルを消せない)。
     /// 合成の最中なら、その合成が終わったときに解放される(バックエンドの最後の参照が落ちるとき)。
     pub fn unload(&self) {
-        let b = lock(&self.inner.backend).take();
-        drop(b);
+        self.inner.discard_backend();
     }
 
     /// `idle` 以上使われていなければ解放する。合成の最中は解放しない。解放したら `true`。
@@ -186,43 +255,58 @@ impl SpeechEngine for CoreEngine {
     }
 
     async fn synthesize(&self, text: &str, voice_id: &str, p: &SynthParams) -> Result<Vec<u8>> {
-        // 声の ID は、スタイル ID の数値。空・数値でない・カタログにない ID は、ロードより前に弾く。
-        let style: u32 = voice_id.trim().parse().map_err(|_| invalid(ERR_NO_VOICE))?;
-        let (vvm, _, _) = catalog()
-            .voice(style)
-            .ok_or_else(|| invalid(ERR_NO_VOICE))?;
-        let assets = self
-            .inner
-            .assets
-            .as_ref()
-            .ok_or_else(|| invalid(ERR_UNSUPPORTED))?;
-        if self.inner.paused.load(Ordering::SeqCst)
-            || !self.inner.store.engine_ready(assets)
-            || !self.inner.store.vvm_ready(vvm)
-        {
-            return Err(invalid(ERR_NOT_READY));
-        }
-        let vvm_path = self.inner.store.vvm_path(&vvm.id);
-        let inner = self.inner.clone();
+        let (style, vvm_path) = self.prepare(voice_id)?;
         let (text, p) = (text.to_string(), *p);
-        // ロードも合成も CPU を使う同期処理なので、ランタイムを止めないよう、専用のスレッドで行う。
-        let joined = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-            let _busy = InFlight::new(&inner);
+        self.blocking(move |inner| {
             let backend = inner.backend()?;
             backend.load_voice_model(&vvm_path).map_err(core_err)?;
             let query = backend.audio_query(&text, style).map_err(core_err)?;
             let query = apply_params(&query, &p)?;
             backend.synthesis(&query, style).map_err(core_err)
         })
-        .await;
-        match joined {
-            Ok(r) => r,
-            // ネイティブ側の panic。アプリを落とさず、失敗として扱う(次の合成で、バックエンドを作り直す)。
-            Err(_) => {
-                self.unload();
-                Err(invalid(ERR_ENGINE_LOAD))
+        .await
+    }
+
+    async fn synthesize_stream(
+        &self,
+        text: &str,
+        voice_id: &str,
+        p: &SynthParams,
+        sink: ChunkSink,
+    ) -> Result<()> {
+        let (style, vvm_path) = self.prepare(voice_id)?;
+        let (text, p) = (text.to_string(), *p);
+        self.blocking(move |inner| {
+            // 始まる前に打ち切られていたら、何もロードしない。
+            if sink.is_closed() {
+                return Ok(());
             }
-        }
+            let backend = inner.backend()?;
+            backend.load_voice_model(&vvm_path).map_err(core_err)?;
+            let query = backend.audio_query(&text, style).map_err(core_err)?;
+            let query = apply_params(&query, &p)?;
+            let (sample_rate, channels) = pcm_format(&query)?;
+            // 読み込みとクエリ作成の間に打ち切られていたら、中間表現も断片も作らない。
+            if sink.is_closed() {
+                return Ok(());
+            }
+            backend
+                .render_stream(&query, style, CHUNK_FRAMES, &mut |c: RenderedChunk| {
+                    sink.send(SpeechChunk {
+                        audio: AudioData::Pcm {
+                            sample_rate,
+                            channels,
+                            samples: c.pcm,
+                        },
+                        duration: Some(frames_duration(c.frames)),
+                        total: Some(frames_duration(c.total_frames)),
+                        render_time: Some(c.render_time),
+                    })
+                    .is_ok()
+                })
+                .map_err(core_err)
+        })
+        .await
     }
 }
 
@@ -241,6 +325,15 @@ mod tests {
         queries: Mutex<Vec<String>>,
         fail_synthesis: AtomicBool,
         panic_in_synthesis: AtomicBool,
+        /// `render_stream` が `on_chunk` を呼んだ回数。
+        rendered: AtomicUsize,
+        /// 各断片を送る直前に呼ぶ。
+        during_render: Mutex<Option<Box<dyn Fn() + Send>>>,
+        /// `audio_query` の出力の周波数とステレオ(0 は既定の 24000)。
+        rate: AtomicUsize,
+        stereo: AtomicBool,
+        /// `audio_query` の中で呼ぶ。
+        during_query: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     impl CoreBackend for Fake {
@@ -249,9 +342,54 @@ mod tests {
             Ok(())
         }
         fn audio_query(&self, text: &str, style_id: u32) -> std::result::Result<String, CoreError> {
+            let rate = match self.rate.load(Ordering::SeqCst) {
+                0 => 24_000,
+                r => r,
+            };
+            let stereo = self.stereo.load(Ordering::SeqCst);
+            if let Some(f) = self.during_query.lock().unwrap().as_ref() {
+                f();
+            }
             Ok(format!(
-                r#"{{"speedScale":1.0,"volumeScale":1.0,"text":"{text}","style":{style_id}}}"#
+                r#"{{"speedScale":1.0,"volumeScale":1.0,"outputSamplingRate":{rate},"outputStereo":{stereo},"text":"{text}","style":{style_id}}}"#
             ))
+        }
+        /// 3 断片(94・94・12 フレーム = 全体 200 フレーム)。
+        fn render_stream(
+            &self,
+            query_json: &str,
+            _style_id: u32,
+            chunk_frames: usize,
+            on_chunk: &mut dyn FnMut(RenderedChunk) -> bool,
+        ) -> std::result::Result<(), CoreError> {
+            if self.panic_in_synthesis.load(Ordering::SeqCst) {
+                panic!("boom");
+            }
+            if self.fail_synthesis.load(Ordering::SeqCst) {
+                return Err(CoreError::Synthesis("fake".into()));
+            }
+            self.queries.lock().unwrap().push(query_json.to_string());
+            let total = 200usize;
+            let mut start = 0;
+            let mut index = 0i16;
+            while start < total {
+                let frames = chunk_frames.min(total - start);
+                if let Some(f) = self.during_render.lock().unwrap().as_ref() {
+                    f();
+                }
+                self.rendered.fetch_add(1, Ordering::SeqCst);
+                index += 1;
+                if !on_chunk(RenderedChunk {
+                    pcm: vec![index; 4],
+                    frames,
+                    total_frames: total,
+                    render_time: Duration::from_millis(10),
+                }) {
+                    break;
+                }
+                start += frames;
+            }
+            Ok(())
         }
         fn synthesis(
             &self,
@@ -514,6 +652,170 @@ mod tests {
         );
         s.engine.unload();
         assert!(!s.engine.is_loaded());
+    }
+
+    async fn collect(engine: &CoreEngine, voice: &str) -> (Result<()>, Vec<SpeechChunk>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let r = engine
+            .synthesize_stream("こんにちは", voice, &params(), tx)
+            .await;
+        let mut out = vec![];
+        while let Some(c) = rx.recv().await {
+            out.push(c);
+        }
+        (r, out)
+    }
+
+    fn seconds(frames: usize) -> Duration {
+        Duration::from_secs_f64(frames as f64 / FRAME_RATE)
+    }
+
+    #[tokio::test]
+    async fn it_streams_pcm_chunks_in_order_with_their_lengths() {
+        let s = setup(true);
+        let (r, chunks) = collect(&s.engine, "3").await;
+        r.unwrap();
+        assert_eq!(chunks.len(), 3);
+        for (i, c) in chunks.iter().enumerate() {
+            assert_eq!(
+                c.audio,
+                AudioData::Pcm {
+                    sample_rate: 24_000,
+                    channels: 1,
+                    samples: vec![i as i16 + 1; 4]
+                }
+            );
+            assert_eq!(c.total, Some(seconds(200)));
+            assert_eq!(c.render_time, Some(Duration::from_millis(10)));
+        }
+        assert_eq!(chunks[0].duration, Some(seconds(94)));
+        assert_eq!(chunks[2].duration, Some(seconds(12)));
+        let q: serde_json::Value =
+            serde_json::from_str(&s.fake.queries.lock().unwrap()[0]).unwrap();
+        assert_eq!(q["speedScale"].as_f64().unwrap(), 1.5);
+        assert!((q["volumeScale"].as_f64().unwrap() - 0.8).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn the_pcm_format_follows_the_audio_query() {
+        let s = setup(true);
+        s.fake.rate.store(48_000, Ordering::SeqCst);
+        s.fake.stereo.store(true, Ordering::SeqCst);
+        let (r, chunks) = collect(&s.engine, "3").await;
+        r.unwrap();
+        assert!(matches!(
+            chunks[0].audio,
+            AudioData::Pcm {
+                sample_rate: 48_000,
+                channels: 2,
+                ..
+            }
+        ));
+    }
+
+    #[tokio::test]
+    async fn rendering_stops_when_nobody_listens() {
+        let s = setup(true);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let rx = Mutex::new(Some(rx));
+        // 最初の断片を作っている間に、受け手がいなくなる。
+        *s.fake.during_render.lock().unwrap() = Some(Box::new(move || {
+            rx.lock().unwrap().take();
+        }));
+        s.engine
+            .synthesize_stream("a", "3", &params(), tx)
+            .await
+            .unwrap();
+        assert_eq!(s.fake.rendered.load(Ordering::SeqCst), 1, "残りは作らない");
+    }
+
+    #[tokio::test]
+    async fn stopping_while_the_query_is_being_made_renders_nothing() {
+        let s = setup(true);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let rx = Mutex::new(Some(rx));
+        // モデルの読み込み・クエリ作成の間に、受け手がいなくなる。
+        *s.fake.during_query.lock().unwrap() = Some(Box::new(move || {
+            rx.lock().unwrap().take();
+        }));
+        s.engine
+            .synthesize_stream("a", "3", &params(), tx)
+            .await
+            .unwrap();
+        assert!(
+            s.fake.queries.lock().unwrap().is_empty(),
+            "中間表現を作らない"
+        );
+        assert_eq!(s.fake.rendered.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn the_backend_stays_loaded_for_the_whole_stream() {
+        let s = setup(true);
+        let engine = s.engine.clone();
+        let unloaded = Arc::new(AtomicUsize::new(0));
+        let u = unloaded.clone();
+        *s.fake.during_render.lock().unwrap() = Some(Box::new(move || {
+            if engine.unload_if_idle(Instant::now() + IDLE_UNLOAD * 2, IDLE_UNLOAD) {
+                u.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+        let (r, chunks) = collect(&s.engine, "3").await;
+        r.unwrap();
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(unloaded.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_panic_after_the_waiter_is_gone_still_discards_the_backend() {
+        let s = setup(true);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        *s.fake.during_render.lock().unwrap() = Some(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.lock().unwrap().recv().unwrap();
+            panic!("boom after the waiter is gone");
+        }));
+        let engine = s.engine.clone();
+        let (sink, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let task =
+            tokio::spawn(async move { engine.synthesize_stream("a", "3", &params(), sink).await });
+        tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(5)).unwrap())
+            .await
+            .unwrap();
+        // 停止: 待つ側を打ち切る。合成のスレッドは走り続けて、後から異常終了する。
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        for _ in 0..500 {
+            if s.engine.inner.in_flight.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(s.engine.inner.in_flight.load(Ordering::SeqCst), 0);
+        s.engine.synthesize("a", "3", &params()).await.unwrap();
+        assert_eq!(
+            s.factory_calls.load(Ordering::SeqCst),
+            2,
+            "壊れたかもしれないバックエンドは作り直す"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_streaming_failure_and_a_panic_become_errors() {
+        let s = setup(true);
+        s.fake.fail_synthesis.store(true, Ordering::SeqCst);
+        let (r, chunks) = collect(&s.engine, "3").await;
+        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_BAD_RESPONSE));
+        assert!(chunks.is_empty());
+        s.fake.fail_synthesis.store(false, Ordering::SeqCst);
+        s.fake.panic_in_synthesis.store(true, Ordering::SeqCst);
+        let (r, _) = collect(&s.engine, "3").await;
+        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_ENGINE_LOAD));
+        let (r, _) = collect(&s.engine, "abc").await;
+        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_NO_VOICE));
     }
 
     #[cfg(target_os = "android")]

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 /// 重複排除のために覚えておく、直近のノート ID の数。
 pub const RECENT_IDS_MAX: usize = 256;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SpeechItem {
     pub note_id: String,
     pub column_id: String,
@@ -76,6 +76,11 @@ impl SpeechQueue {
 
     pub fn pop(&mut self) -> Option<SpeechItem> {
         self.items.pop_front()
+    }
+
+    /// 次に取り出す項目(取り出さない)。先読み用。
+    pub fn peek(&self) -> Option<&SpeechItem> {
+        self.items.front()
     }
 
     /// 指定カラムの待ち項目を消し、消した件数を返す。
@@ -201,6 +206,17 @@ mod tests {
         assert_eq!(q.remove_column("a"), 2);
         assert_eq!(ids(&mut q), ["b1"]);
         assert_eq!(q.remove_column("nope"), 0);
+    }
+
+    #[test]
+    fn peek_shows_the_front_without_taking_it() {
+        let mut q = SpeechQueue::new();
+        assert!(q.peek().is_none());
+        q.push(item("n1", "a"), 5);
+        q.push(item("n2", "a"), 5);
+        assert_eq!(q.peek().unwrap().note_id, "n1");
+        assert_eq!(q.len(), 2);
+        assert_eq!(q.pop().unwrap().note_id, "n1");
     }
 
     #[test]

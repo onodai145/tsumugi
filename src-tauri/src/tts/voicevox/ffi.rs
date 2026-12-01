@@ -4,6 +4,7 @@
 //! 関数の宣言は、公式ヘッダ `voicevox_core.h`(0.17.1)に合わせてある。
 
 use std::path::Path;
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreError {
@@ -11,6 +12,22 @@ pub enum CoreError {
     Load(String),
     /// クエリ作成・合成の失敗。
     Synthesis(String),
+}
+
+/// CORE のフレームレート(`VOICEVOX_FRAME_RATE`)。秒数 = フレーム数 ÷ これ。
+pub const FRAME_RATE: f64 = 93.75;
+
+/// `render_stream` が 1 回ごとに渡すもの。
+#[derive(Debug, Clone)]
+pub struct RenderedChunk {
+    /// 16bit PCM。周波数とチャンネル数は AudioQuery の指定どおり。
+    pub pcm: Vec<i16>,
+    /// この断片のフレーム数。
+    pub frames: usize,
+    /// 発話全体のフレーム数。
+    pub total_frames: usize,
+    /// `render` にかかった時間。
+    pub render_time: Duration,
 }
 
 /// CORE の `Synthesizer` を包む。全メソッドは同期で、`spawn_blocking` から呼ぶ。
@@ -21,6 +38,15 @@ pub trait CoreBackend: Send + Sync + 'static {
     fn audio_query(&self, text: &str, style_id: u32) -> Result<String, CoreError>;
     /// AudioQuery(JSON)から WAV のバイト列を作る。
     fn synthesis(&self, query_json: &str, style_id: u32) -> Result<Vec<u8>, CoreError>;
+    /// AudioQuery から中間表現を作り、`chunk_frames` ずつ PCM にして `on_chunk` に渡す。
+    /// `on_chunk` が `false` を返したら、残りは作らない(`Ok`)。
+    fn render_stream(
+        &self,
+        query_json: &str,
+        style_id: u32,
+        chunk_frames: usize,
+        on_chunk: &mut dyn FnMut(RenderedChunk) -> bool,
+    ) -> Result<(), CoreError>;
     /// ロード済みの VVM をすべて外す。
     fn unload_all(&self);
 }
@@ -38,7 +64,7 @@ pub use native::NativeCore;
 
 #[cfg(not(target_os = "ios"))]
 mod native {
-    use super::{CoreBackend, CoreError};
+    use super::{CoreBackend, CoreError, RenderedChunk};
     use libloading::Library;
     use std::collections::HashMap;
     use std::ffi::{c_char, c_void, CStr, CString};
@@ -64,6 +90,16 @@ mod native {
     #[derive(Clone, Copy)]
     struct SynthesisOptions {
         enable_interrogative_upspeak: bool,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct AudioFeatureSlice {
+        audio_feature: *const c_void,
+        start_offset: usize,
+        end: usize,
+        end_is_inclusive: bool,
+        clamp: bool,
+        allow_start_exceeds_end: bool,
     }
 
     type Code = i32;
@@ -106,6 +142,30 @@ mod native {
         ) -> Code,
         string_free: unsafe extern "C" fn(*mut c_char),
         bytes_free: unsafe extern "C" fn(*mut u8),
+        synthesizer_create_audio_feature: unsafe extern "C" fn(
+            *const c_void,
+            *const c_char,
+            u32,
+            SynthesisOptions,
+            *mut *mut c_void,
+        ) -> Code,
+        audio_feature_len: unsafe extern "C" fn(*const c_void) -> usize,
+        audio_feature_slice: unsafe extern "C" fn(
+            *const c_void,
+            usize,
+            usize,
+            bool,
+            bool,
+            bool,
+            *mut AudioFeatureSlice,
+        ) -> Code,
+        synthesizer_render: unsafe extern "C" fn(
+            *const c_void,
+            AudioFeatureSlice,
+            *mut usize,
+            *mut *mut u8,
+        ) -> Code,
+        audio_feature_delete: unsafe extern "C" fn(*mut c_void),
     }
 
     /// プロセスで 1 回だけロードする。失敗は覚えない(次の呼び出しで再試行する)。
@@ -148,6 +208,11 @@ mod native {
             synthesizer_synthesis: sym!("voicevox_synthesizer_synthesis"),
             string_free: sym!("voicevox_string_free"),
             bytes_free: sym!("voicevox_bytes_free"),
+            synthesizer_create_audio_feature: sym!("voicevox_synthesizer_create_audio_feature"),
+            audio_feature_len: sym!("voicevox_audio_feature_len"),
+            audio_feature_slice: sym!("voicevox_audio_feature_slice"),
+            synthesizer_render: sym!("voicevox_synthesizer_render"),
+            audio_feature_delete: sym!("voicevox_audio_feature_delete"),
         };
         let api: &'static Api = Box::leak(Box::new(api));
         *slot = Some(api);
@@ -180,6 +245,19 @@ mod native {
         p.to_str()
             .and_then(|s| CString::new(s).ok())
             .ok_or_else(|| CoreError::Load("path is not valid UTF-8 or contains NUL".into()))
+    }
+
+    /// 中間表現。途中で抜けても(エラー・打ち切り・panic)、必ず解放する。
+    struct Feature {
+        api: &'static Api,
+        ptr: *mut c_void,
+    }
+
+    impl Drop for Feature {
+        fn drop(&mut self) {
+            // SAFETY: `ptr` は `create_audio_feature` が返した有効なポインタで、ここで 1 度だけ解放する。
+            unsafe { (self.api.audio_feature_delete)(self.ptr) };
+        }
     }
 
     /// ロード済みの `Synthesizer`。**全メソッドは `state` の Mutex で直列化する**(下の `Send` / `Sync` の根拠)。
@@ -324,6 +402,94 @@ mod native {
             Ok(bytes)
         }
 
+        fn render_stream(
+            &self,
+            query_json: &str,
+            style_id: u32,
+            chunk_frames: usize,
+            on_chunk: &mut dyn FnMut(RenderedChunk) -> bool,
+        ) -> Result<(), CoreError> {
+            // 発話の生成が終わるまで持ち続ける(途中で VVM が外されないようにする)。
+            let _serial = self.lock_state();
+            let q = CString::new(query_json)
+                .map_err(|_| CoreError::Synthesis("query contains NUL".into()))?;
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            // SAFETY: `q` は呼び出しの間生きている。`ptr` は出力先。
+            let code = unsafe {
+                (self.api.synthesizer_create_audio_feature)(
+                    self.synthesizer,
+                    q.as_ptr(),
+                    style_id,
+                    (self.api.make_default_synthesis_options)(),
+                    &mut ptr,
+                )
+            };
+            check(self.api, code, "audio feature", CoreError::Synthesis)?;
+            let feature = Feature { api: self.api, ptr };
+            // SAFETY: `feature.ptr` は有効。
+            let total = unsafe { (self.api.audio_feature_len)(feature.ptr) };
+            let step = chunk_frames.max(1);
+            let mut start = 0;
+            while start < total {
+                let end = start.saturating_add(step).min(total);
+                let mut slice = AudioFeatureSlice {
+                    audio_feature: std::ptr::null(),
+                    start_offset: 0,
+                    end: 0,
+                    end_is_inclusive: false,
+                    clamp: false,
+                    allow_start_exceeds_end: false,
+                };
+                // SAFETY: `feature.ptr` は有効で、`slice` は出力先。
+                let code = unsafe {
+                    (self.api.audio_feature_slice)(
+                        feature.ptr,
+                        start,
+                        end,
+                        false,
+                        false,
+                        false,
+                        &mut slice,
+                    )
+                };
+                check(self.api, code, "audio slice", CoreError::Synthesis)?;
+                let began = std::time::Instant::now();
+                let mut len: usize = 0;
+                let mut out: *mut u8 = std::ptr::null_mut();
+                // SAFETY: `slice` は、生きている `feature` を指す。
+                let code = unsafe {
+                    (self.api.synthesizer_render)(self.synthesizer, slice, &mut len, &mut out)
+                };
+                check(self.api, code, "render", CoreError::Synthesis)?;
+                let render_time = began.elapsed();
+                let pcm = if len == 0 {
+                    // 長さ 0 のときの出力は CORE の静的な領域なので、解放しない。
+                    Vec::new()
+                } else {
+                    // SAFETY: 成功時の `out` は、CORE が確保した `len` バイト。コピーしてから解放する。
+                    let bytes = unsafe { std::slice::from_raw_parts(out, len) };
+                    let pcm = bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| i16::from_le_bytes(*c))
+                        .collect();
+                    unsafe { (self.api.bytes_free)(out) };
+                    pcm
+                };
+                if !on_chunk(RenderedChunk {
+                    pcm,
+                    frames: end - start,
+                    total_frames: total,
+                    render_time,
+                }) {
+                    break;
+                }
+                start = end;
+            }
+            Ok(())
+        }
+
         fn unload_all(&self) {
             let mut loaded = self.lock_state();
             for (_, id) in loaded.drain() {
@@ -421,5 +587,66 @@ mod real_tests {
         // 存在しない VVM・NUL を含む文でも、落ちずに Err を返す。
         assert!(core.load_voice_model(&p.join("missing.vvm")).is_err());
         assert!(core.audio_query("a\0b", 3).is_err());
+    }
+
+    #[test]
+    #[ignore]
+    fn the_streamed_pcm_matches_the_whole_synthesis() {
+        let p = PathBuf::from(
+            std::env::var("TSUMUGI_TEST_PROBE").expect("TSUMUGI_TEST_PROBE を設定してください"),
+        );
+        let core = NativeCore::load(
+            &p.join("core/voicevox_core-linux-x64-0.17.1/lib/libvoicevox_core.so"),
+            &p.join(
+                "ort/voicevox_onnxruntime-linux-x64-1.17.3/lib/libvoicevox_onnxruntime.so.1.17.3",
+            ),
+            &p.join("dict/open_jtalk_dic_utf_8-1.11"),
+            default_cpu_threads(),
+        )
+        .expect("load");
+        core.load_voice_model(&p.join("0.vvm")).expect("load vvm");
+        let base = core
+            .audio_query(
+                "この音声は、ボイスボックスを使用して、出力されています。",
+                3,
+            )
+            .expect("audio_query");
+        for (speed, volume) in [(1.0, 1.0), (1.3, 0.5)] {
+            let mut q: serde_json::Value = serde_json::from_str(&base).unwrap();
+            q["speedScale"] = serde_json::json!(speed);
+            q["volumeScale"] = serde_json::json!(volume);
+            let q = q.to_string();
+            let whole: Vec<i16> = core.synthesis(&q, 3).expect("synthesis")[44..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| i16::from_le_bytes(*c))
+                .collect();
+            let mut streamed = vec![];
+            let mut chunks = 0;
+            core.render_stream(&q, 3, 94, &mut |c| {
+                chunks += 1;
+                streamed.extend(c.pcm);
+                true
+            })
+            .expect("render_stream");
+            assert!(chunks > 1, "{chunks}");
+            assert_eq!(streamed.len(), whole.len());
+            let max = streamed
+                .iter()
+                .zip(&whole)
+                .map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs())
+                .max()
+                .unwrap();
+            assert!(max <= 1, "speed {speed} volume {volume}: {max}");
+        }
+        // 打ち切れる。
+        let mut chunks = 0;
+        core.render_stream(&base, 3, 94, &mut |_| {
+            chunks += 1;
+            false
+        })
+        .expect("cancel");
+        assert_eq!(chunks, 1);
     }
 }
