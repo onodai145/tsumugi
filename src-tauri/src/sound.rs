@@ -141,7 +141,13 @@ async fn prepare_piece(
         if !pcm {
             return Ok(((channels, rate, samples), stretcher));
         }
-        let factor = piece.pace.map_or(1.0, |p| stretch_factor(&p, ahead));
+        // `ahead` は先に渡した分。今渡す断片も、鳴らせる溜めに数える。
+        let current = std::time::Duration::from_secs_f64(
+            samples.len() as f64 / (f64::from(rate.get()) * f64::from(channels.get())),
+        );
+        let factor = piece
+            .pace
+            .map_or(1.0, |p| stretch_factor(&p, ahead + current));
         let mut s = match stretcher.take() {
             Some(s) => s,
             None => Stretcher::new(channels, rate)?,
@@ -831,7 +837,17 @@ mod tests {
             remaining: Duration::from_secs(1_000),
             chunk: Duration::from_secs(2),
         };
-        for (second, expect) in [(None, 96_000usize), (Some(behind), 98_400)] {
+        // 生成が再生と同じ速さでも、今渡す断片と先の溜めで足りるなら、遅くしない。
+        let keeping_up = Pace {
+            ratio: 1.0,
+            remaining: Duration::from_secs(10),
+            chunk: Duration::from_secs(2),
+        };
+        for (second, expect) in [
+            (None, 96_000usize),
+            (Some(behind), 98_400),
+            (Some(keeping_up), 96_000),
+        ] {
             let (p, cmds) = SoundPlayer::new_with_commands_for_test();
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             tx.send(piece(None)).unwrap();
@@ -844,6 +860,8 @@ mod tests {
                 else {
                     panic!("Speak が届かない");
                 };
+                // 2 個目の倍率は、`Speak` を送った直後の溜めで決まる。読み始めを遅らせて、先に減らないようにする。
+                std::thread::sleep(std::time::Duration::from_millis(200));
                 // 未着の間の無音(0)は数えない。
                 (source.filter(|s| *s != 0.0).count(), done)
             })

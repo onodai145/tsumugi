@@ -15,7 +15,7 @@ const PACE_MARGIN: f64 = 1.05;
 pub struct Pace {
     /// 直近の断片の、生成時間 ÷ 音声の長さ。
     pub ratio: f64,
-    /// まだ作っていない音声の長さ。
+    /// ワーカーがまだ受け取っていない音声の長さ(先読みした項目では、生成済みでも残りに数える)。
     pub remaining: Duration,
     /// 1 断片の長さ。
     pub chunk: Duration,
@@ -29,7 +29,7 @@ pub struct SpeechPiece {
     pub pace: Option<Pace>,
 }
 
-/// 次の断片の長さを何倍にするか。`ahead` は、再生に渡してまだ鳴っていない長さ。
+/// 次の断片の長さを何倍にするか。`ahead` は、まだ鳴っていない長さ(今渡す断片を含む)。
 pub fn stretch_factor(pace: &Pace, ahead: Duration) -> f32 {
     let remaining = pace.remaining.as_secs_f64();
     if remaining <= 0.0 {
