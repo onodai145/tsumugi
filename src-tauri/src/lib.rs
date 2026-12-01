@@ -25,6 +25,7 @@ mod session;
 mod sound;
 mod speech_lane;
 mod speech_source;
+mod speech_stretch;
 mod state;
 mod store;
 mod stream;
