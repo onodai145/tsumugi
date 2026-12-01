@@ -66,6 +66,11 @@ tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 # 0.29.0のsrc/tls.rsも同様にRootCertStoreへwebpki-roots→native-certsの順でextend/addし、
 # 両feature併用時はどちらか一方が勝つのではなく加算される)。
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+# TLS の検証を OS に任せる(Issue #539)。reqwest(0.13 以降)と WebSocket が同じ検証器を使う。
+# 暗号プロバイダは ring だけ(aws-lc-sys の C ビルドを増やさない)。reqwest は rustls-no-provider で
+# 使うので、起動時に tls::install_crypto_provider() で ring を導入する。
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 futures-util = { version = "0.3.32", default-features = false, features = ["sink", "std"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "alloc"] }
 tauri-plugin-opener = "2.5.4"
@@ -150,6 +155,9 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 wiremock = "0.6"
+# rustls-no-provider の reqwest は、暗号プロバイダを導入する前に Client を作るとパニックする。
+# reqwest::Client::new() を使うテストが多いので、テストのバイナリが始まる前に導入する(tls.rs)。
+ctor = "1"
 # stream/connection.rs の再接続テストで tauri::test::mock_app() を使う
 tauri = { version = "2.12.7", features = ["test"] }
 

@@ -29,6 +29,7 @@ mod speech_stretch;
 mod state;
 mod store;
 mod stream;
+mod tls;
 mod translate;
 mod tts;
 
@@ -224,6 +225,9 @@ fn ts_config() -> specta_typescript::Typescript {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // reqwest 0.13(rustls-no-provider)の Client を作る前に暗号プロバイダを導入する(Issue #539)。
+    tls::install_crypto_provider();
+
     let builder = specta_builder();
 
     // 開発ビルド時のみ、Rust→TS 型・invoke ラッパをフロントへ生成（二重管理回避）。
