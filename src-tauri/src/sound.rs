@@ -845,7 +845,7 @@ mod tests {
         };
         for (second, expect) in [
             (None, 96_000usize),
-            (Some(behind), 98_400),
+            (Some(behind), 100_800),
             (Some(keeping_up), 96_000),
         ] {
             let (p, cmds) = SoundPlayer::new_with_commands_for_test();

@@ -991,7 +991,7 @@ mod tests {
         let mgr = SpeechManager::new().with_playback_margin(Duration::from_millis(250));
         assert_eq!(
             mgr.playback_timeout(Some(Duration::from_secs(1))),
-            Duration::from_millis(1300)
+            Duration::from_millis(1350)
         );
         assert_eq!(
             mgr.playback_timeout(None),

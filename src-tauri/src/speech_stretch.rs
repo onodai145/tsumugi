@@ -5,8 +5,8 @@ use rodio::{ChannelCount, SampleRate};
 use std::time::Duration;
 use wsola::TimeStretch;
 
-/// 遅くする上限(長さの倍率)。
-pub const MAX_STRETCH: f64 = 1.05;
+/// 遅くする上限(長さの倍率)。聞き比べで 10% は気にならず、実機で途切れた回は 10% で足りる計算だった。
+pub const MAX_STRETCH: f64 = 1.10;
 /// 生成の速さに掛ける余裕。
 const PACE_MARGIN: f64 = 1.05;
 
@@ -162,7 +162,7 @@ mod tests {
         assert!((stretch_factor(&pace(1.0, 30.0), secs(1.0)) - 1.05).abs() < 1e-6);
         // 1.0 × 1.05 − (1.9 − 1) / 30 = 1.02
         assert!((stretch_factor(&pace(1.0, 30.0), secs(1.9)) - 1.02).abs() < 1e-6);
-        assert_eq!(stretch_factor(&pace(2.0, 30.0), secs(0.0)), 1.05);
+        assert_eq!(stretch_factor(&pace(2.0, 30.0), secs(0.0)), 1.10);
     }
 
     #[test]
@@ -178,9 +178,9 @@ mod tests {
     #[test]
     fn slowing_makes_it_longer_without_changing_the_pitch() {
         let x = sine(CHUNK * 4, 200.0);
-        let y = run(&x, |_| 1.05);
+        let y = run(&x, |_| 1.10);
         let grown = y.len() as f64 / x.len() as f64;
-        assert!((grown - 1.05).abs() < 0.01, "{grown}");
+        assert!((grown - 1.10).abs() < 0.01, "{grown}");
         let crossings = |v: &[f32]| v.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
         let hz = |v: &[f32]| crossings(v) as f64 * RATE as f64 / v.len() as f64;
         assert!((hz(&y) - hz(&x)).abs() < 2.0, "{} {}", hz(&y), hz(&x));
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn changing_the_factor_mid_stream_does_not_make_the_waveform_jump() {
         let x = sine(CHUNK * 4, 200.0);
-        let y = run(&x, |i| if i == 1 || i == 2 { 1.05 } else { 1.0 });
+        let y = run(&x, |i| if i == 1 || i == 2 { 1.10 } else { 1.0 });
         // 200 Hz・振幅 0.5 の正弦波が、1 標本で変わる最大の量。
         let step = 0.5 * std::f32::consts::TAU * 200.0 / RATE as f32;
         for (i, w) in y[720..y.len() - 720].windows(2).enumerate() {
