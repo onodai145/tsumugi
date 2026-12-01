@@ -152,3 +152,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 wiremock = "0.6"
 # stream/connection.rs の再接続テストで tauri::test::mock_app() を使う
 tauri = { version = "2.12.7", features = ["test"] }
+
+# wsola は最適化しないと、デバッグ版で引き伸ばしが音声 1 秒あたり 100ms 以上かかる(最適化すると約 12ms、PC)。
+[profile.dev.package.wsola]
+opt-level = 3
