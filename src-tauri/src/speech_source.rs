@@ -2,17 +2,41 @@
 //! 入力(`SourceFeeder`)が閉じられて残りを出し切ったら終わる。
 
 use rodio::{ChannelCount, SampleRate, Source};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
+use std::sync::Arc;
 use std::time::Duration;
 
+/// 渡した標本と、鳴らした標本の数(差し込んだ無音は含めない)。
+#[derive(Default)]
+struct Counts {
+    pushed: AtomicU64,
+    played: AtomicU64,
+}
+
 /// 断片の入れ口。drop すると入力が閉じる。
-pub struct SourceFeeder(mpsc::Sender<Vec<f32>>);
+pub struct SourceFeeder {
+    tx: mpsc::Sender<Vec<f32>>,
+    counts: Arc<Counts>,
+    /// 1 秒ぶんの標本の数(全チャンネル)。
+    per_second: u64,
+}
 
 impl SourceFeeder {
     /// `samples` の長さは、チャンネル数の倍数。
     pub fn push(&self, samples: Vec<f32>) {
+        self.counts
+            .pushed
+            .fetch_add(samples.len() as u64, Ordering::Relaxed);
         // 再生側が先に捨てられていても構わない(停止されたとき)。
-        let _ = self.0.send(samples);
+        let _ = self.tx.send(samples);
+    }
+
+    /// 渡したのに、まだ鳴っていない長さ。
+    pub fn ahead(&self) -> Duration {
+        let pushed = self.counts.pushed.load(Ordering::Relaxed);
+        let played = self.counts.played.load(Ordering::Relaxed);
+        Duration::from_secs_f64(pushed.saturating_sub(played) as f64 / self.per_second as f64)
     }
 }
 
@@ -32,6 +56,7 @@ pub struct StreamingSource {
     silence_left: u16,
     channels: ChannelCount,
     sample_rate: SampleRate,
+    counts: Arc<Counts>,
 }
 
 pub fn streaming_source(
@@ -39,9 +64,15 @@ pub fn streaming_source(
     sample_rate: SampleRate,
 ) -> (SourceFeeder, StreamingSource) {
     let (tx, rx) = mpsc::channel();
+    let counts = Arc::new(Counts::default());
     (
-        SourceFeeder(tx),
+        SourceFeeder {
+            tx,
+            counts: counts.clone(),
+            per_second: u64::from(sample_rate.get()) * u64::from(channels.get()),
+        },
         StreamingSource {
+            counts,
             rx,
             current: Vec::new(),
             pos: 0,
@@ -65,6 +96,7 @@ impl Iterator for StreamingSource {
         loop {
             if let Some(&s) = self.current.get(self.pos) {
                 self.pos += 1;
+                self.counts.played.fetch_add(1, Ordering::Relaxed);
                 return Some(s);
             }
             match self.rx.try_recv() {
@@ -128,6 +160,20 @@ mod tests {
         assert_eq!(s.next(), Some(0.3), "閉じても、残りは出し切る");
         assert_eq!(s.next(), None);
         assert_eq!(s.current_span_len(), None);
+    }
+
+    #[test]
+    fn ahead_counts_audio_not_yet_played_and_ignores_inserted_silence() {
+        let (feeder, mut s) = streaming_source(stereo(), rate(24_000));
+        assert_eq!(feeder.ahead(), Duration::ZERO);
+        assert_eq!(s.next(), Some(0.0)); // 未着の間の無音は数えない
+        assert_eq!(s.next(), Some(0.0));
+        feeder.push(vec![0.1; 48_000]); // ステレオ 1 秒
+        assert_eq!(feeder.ahead(), Duration::from_secs(1));
+        for _ in 0..24_000 {
+            s.next();
+        }
+        assert_eq!(feeder.ahead(), Duration::from_millis(500));
     }
 
     #[test]

@@ -31,6 +31,7 @@
 
 use crate::speech_lane::{DoneTx, SpeakOutcome, SpeechLane};
 use crate::speech_source::{streaming_source, StreamingSource};
+use crate::speech_stretch::{stretch_factor, SpeechPiece, Stretcher};
 use crate::tts::engine::AudioData;
 use rodio::buffer::SamplesBuffer;
 use rodio::{
@@ -128,11 +129,28 @@ fn to_samples(audio: AudioData) -> Result<Samples, String> {
         },
     }
 }
-
-async fn decode_chunk(audio: AudioData) -> Result<Samples, String> {
-    tokio::task::spawn_blocking(move || to_samples(audio))
-        .await
-        .unwrap_or_else(|_| Err("デコード処理が中断しました".into()))
+/// 断片をデコードし、内蔵エンジンの PCM は引き伸ばし器に通す。音声コールバックではなく、専用のスレッドで行う。
+async fn prepare_piece(
+    piece: SpeechPiece,
+    mut stretcher: Option<Stretcher>,
+    ahead: std::time::Duration,
+) -> Result<(Samples, Option<Stretcher>), String> {
+    tokio::task::spawn_blocking(move || {
+        let pcm = matches!(piece.audio, AudioData::Pcm { .. });
+        let (channels, rate, samples) = to_samples(piece.audio)?;
+        if !pcm {
+            return Ok(((channels, rate, samples), stretcher));
+        }
+        let factor = piece.pace.map_or(1.0, |p| stretch_factor(&p, ahead));
+        let mut s = match stretcher.take() {
+            Some(s) => s,
+            None => Stretcher::new(channels, rate)?,
+        };
+        let out = s.push(&samples, factor);
+        Ok(((channels, rate, out), Some(s)))
+    })
+    .await
+    .unwrap_or_else(|_| Err("デコード処理が中断しました".into()))
 }
 
 /// ogg(Vorbis)が Android の触覚チャンネル入りかを判定する(Issue #592)。
@@ -372,11 +390,12 @@ impl SoundPlayer {
     /// 読み上げの音声を断片で受け取りながら、読み上げレーンで再生し、終わる(または止められる・失敗する)まで
     /// 待つ(Issue #625・#703)。`input` が閉じられると、残りを出し切って終わる。通知音(`play`)とは Mixer 上で
     /// ミックスされる。途中でこの future を捨てる場合は、`stop_speech` も呼ぶ。
-    pub async fn speak(&self, mut input: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+    pub async fn speak(&self, mut input: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
         let Some(first) = input.recv().await else {
             return SpeakOutcome::Finished;
         };
-        let (channels, rate, samples) = match decode_chunk(first).await {
+        let first = prepare_piece(first, None, std::time::Duration::ZERO).await;
+        let ((channels, rate, samples), mut stretcher) = match first {
             Ok(s) => s,
             Err(e) => return SpeakOutcome::Failed(e),
         };
@@ -393,17 +412,23 @@ impl SoundPlayer {
                 r = &mut done_rx => return r.unwrap_or_else(|_| ended()),
                 next = input.recv() => next,
             };
-            let Some(audio) = next else { break };
-            let failed = match decode_chunk(audio).await {
-                Ok((c, r, samples)) if c == channels && r == rate => {
+            let Some(piece) = next else { break };
+            let failed = match prepare_piece(piece, stretcher.take(), feeder.ahead()).await {
+                Ok(((c, r, samples), s)) if c == channels && r == rate => {
+                    stretcher = s;
                     feeder.push(samples);
                     continue;
                 }
                 Ok(_) => "断片の形式が途中で変わりました".to_string(),
                 Err(e) => e,
             };
+            // 引き伸ばし器に残った音は、鳴らさず捨てる。
             self.stop_speech();
             return SpeakOutcome::Failed(failed);
+        }
+        // 最後まで受け取ったら、引き伸ばし器が持ち越している残りを出し切る。
+        if let Some(mut s) = stretcher.take() {
+            feeder.push(s.finish());
         }
         drop(feeder);
         done_rx.await.unwrap_or_else(|_| ended())
@@ -778,7 +803,8 @@ mod tests {
         // 壊れた WAV と、正しい PCM(再生スレッドが無い)の両方。
         for audio in [AudioData::Wav(vec![0, 1, 2]), pcm] {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-            tx.send(audio).unwrap();
+            tx.send(crate::speech_stretch::SpeechPiece { audio, pace: None })
+                .unwrap();
             let r = tokio::time::timeout(std::time::Duration::from_secs(2), p.speak(rx)).await;
             assert!(
                 matches!(r, Ok(crate::speech_lane::SpeakOutcome::Failed(_))),
@@ -786,6 +812,82 @@ mod tests {
             );
         }
         p.stop_speech(); // 受信側がいなくても panic しない
+    }
+
+    #[tokio::test]
+    async fn pcm_is_stretched_only_when_it_is_behind() {
+        use crate::speech_stretch::{Pace, SpeechPiece};
+        use std::time::Duration;
+        let piece = |pace| SpeechPiece {
+            audio: AudioData::Pcm {
+                sample_rate: 24_000,
+                channels: 1,
+                samples: vec![1_000; 48_000],
+            },
+            pace,
+        };
+        let behind = Pace {
+            ratio: 2.0,
+            remaining: Duration::from_secs(1_000),
+            chunk: Duration::from_secs(2),
+        };
+        for (second, expect) in [(None, 96_000usize), (Some(behind), 98_400)] {
+            let (p, cmds) = SoundPlayer::new_with_commands_for_test();
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(piece(None)).unwrap();
+            tx.send(piece(second)).unwrap();
+            drop(tx);
+            let speaking = tokio::spawn(async move { p.speak(rx).await });
+            let (played, done) = tokio::task::spawn_blocking(move || {
+                let Ok(Cmd::Speak { source, done }) =
+                    cmds.recv_timeout(std::time::Duration::from_secs(5))
+                else {
+                    panic!("Speak が届かない");
+                };
+                // 未着の間の無音(0)は数えない。
+                (source.filter(|s| *s != 0.0).count(), done)
+            })
+            .await
+            .unwrap();
+            drop(done);
+            speaking.await.unwrap();
+            assert!(
+                played.abs_diff(expect) < 1_000,
+                "second={second:?}: {played} (期待 {expect})"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stopped_speech_does_not_play_what_the_stretcher_still_holds() {
+        use crate::speech_stretch::SpeechPiece;
+        let (p, cmds) = SoundPlayer::new_with_commands_for_test();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tx.send(SpeechPiece {
+            audio: AudioData::Pcm {
+                sample_rate: 24_000,
+                channels: 1,
+                samples: vec![1_000; 48_000],
+            },
+            pace: None,
+        })
+        .unwrap();
+        let speaking = tokio::spawn(async move { p.speak(rx).await });
+        let (source, done) = tokio::task::spawn_blocking(move || {
+            let Ok(Cmd::Speak { source, done }) =
+                cmds.recv_timeout(std::time::Duration::from_secs(5))
+            else {
+                panic!("Speak が届かない");
+            };
+            (source, done)
+        })
+        .await
+        .unwrap();
+        assert!(done.send(SpeakOutcome::Stopped).is_ok());
+        assert_eq!(speaking.await.unwrap(), SpeakOutcome::Stopped);
+        drop(tx);
+        let played = source.filter(|s| *s != 0.0).count();
+        assert!(played < 48_000, "残りを出し切っている: {played}");
     }
 
     /// 2 個目以降の断片が使えないときは、再生を止めて失敗にする。
@@ -801,8 +903,9 @@ mod tests {
             // `cmds` を持っている間は、`Speak` の完了の送り口も生きている(再生中のまま)。
             let (p, cmds) = SoundPlayer::new_with_commands_for_test();
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-            tx.send(pcm(24_000)).unwrap();
-            tx.send(bad).unwrap();
+            let piece = |audio| crate::speech_stretch::SpeechPiece { audio, pace: None };
+            tx.send(piece(pcm(24_000))).unwrap();
+            tx.send(piece(bad)).unwrap();
             let r = tokio::time::timeout(std::time::Duration::from_secs(2), p.speak(rx)).await;
             assert!(
                 matches!(r, Ok(crate::speech_lane::SpeakOutcome::Failed(_))),

@@ -2,14 +2,16 @@
 //! 「取り出す → 断片を生成しながら再生 → 完了待ち → 次へ」を繰り返すループ(Issue #703)。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::{AudioData, SpeechChunk, SpeechEngine};
+use super::engine::{SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
 use crate::domain::{SpeechEngineKind, SpeechSettings};
 use crate::error::Result;
 use crate::speech_lane::SpeakOutcome;
+use crate::speech_stretch::{Pace, SpeechPiece, MAX_STRETCH};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,7 +44,12 @@ struct Progress {
     unknown_length: bool,
     /// 生成時間の分からない断片があった。
     unmeasured: bool,
+    /// 直近の断片の(生成時間、音声の長さ)。引き伸ばしの判断に使う。
+    recent: VecDeque<(std::time::Duration, std::time::Duration)>,
 }
+
+/// 引き伸ばしの判断に使う、直近の断片の数。
+const PACE_WINDOW: usize = 3;
 
 impl Progress {
     fn add(&mut self, c: &SpeechChunk) {
@@ -56,6 +63,30 @@ impl Progress {
             None => self.unmeasured = true,
         }
         self.total = c.total.or(self.total);
+        if let (Some(render), Some(audio)) = (c.render_time, c.duration) {
+            self.recent.push_back((render, audio));
+            if self.recent.len() > PACE_WINDOW {
+                self.recent.pop_front();
+            }
+        }
+    }
+
+    /// 再生を始めた後の、引き伸ばしの判断材料。長さや生成時間が分からなければ `None`。
+    fn pace(&self) -> Option<Pace> {
+        let total = self.total?;
+        if self.unknown_length || self.unmeasured {
+            return None;
+        }
+        let render: std::time::Duration = self.recent.iter().map(|(render, _)| *render).sum();
+        let audio: std::time::Duration = self.recent.iter().map(|(_, audio)| *audio).sum();
+        if audio.is_zero() {
+            return None;
+        }
+        Some(Pace {
+            ratio: render.as_secs_f64() / audio.as_secs_f64(),
+            remaining: total.saturating_sub(self.buffered),
+            chunk: self.recent.back()?.1,
+        })
     }
 
     fn has_audio(&self) -> bool {
@@ -102,14 +133,14 @@ pub enum SpeechStatus {
 #[async_trait]
 pub trait SpeechOutput: Send + Sync {
     /// 断片を受け取りながら再生して、終わる(または止められる・失敗する)まで待つ。
-    async fn speak(&self, audio: UnboundedReceiver<AudioData>) -> SpeakOutcome;
+    async fn speak(&self, audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome;
     /// 再生中の読み上げを止める。
     fn stop(&self);
 }
 
 #[async_trait]
 impl SpeechOutput for crate::sound::SoundPlayer {
-    async fn speak(&self, audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+    async fn speak(&self, audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
         crate::sound::SoundPlayer::speak(self, audio).await
     }
     fn stop(&self) {
@@ -171,10 +202,10 @@ impl SpeechManager {
         self
     }
 
-    /// 再生の完了を待つ上限。音声の長さ + 余白。長さが分からなければ既定の上限。
+    /// 再生の完了を待つ上限。音声の長さ(引き伸ばすと最大 `MAX_STRETCH` 倍)+ 余白。長さが分からなければ既定の上限。
     fn playback_timeout(&self, total: Option<std::time::Duration>) -> std::time::Duration {
         match total {
-            Some(d) => d + self.playback_margin,
+            Some(d) => d.mul_f64(MAX_STRETCH) + self.playback_margin,
             None => FALLBACK_PLAYBACK_TIMEOUT,
         }
     }
@@ -422,7 +453,16 @@ pub(crate) async fn handle_item_with(
             Event::Chunk(Some(chunk)) => {
                 progress.add(&chunk);
                 if let Some(tx) = &audio_tx {
-                    let _ = tx.send(chunk.audio);
+                    // 再生を始める前の分は、引き伸ばさない。
+                    let pace = if playing.is_some() {
+                        progress.pace()
+                    } else {
+                        None
+                    };
+                    let _ = tx.send(SpeechPiece {
+                        audio: chunk.audio,
+                        pace,
+                    });
                 }
             }
             Event::Chunk(None) => {
@@ -532,6 +572,7 @@ mod tests {
     use super::*;
     use crate::domain::SpeechSettings;
     use crate::error::Error;
+    use crate::speech_stretch::{Pace, SpeechPiece};
     use crate::tts::engine::wav_duration;
     use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
     use crate::tts::queue::SpeechItem;
@@ -607,10 +648,10 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for FakeOutput {
-        async fn speak(&self, mut audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        async fn speak(&self, mut audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
             let mut bytes = vec![];
             while let Some(a) = audio.recv().await {
-                match a {
+                match a.audio {
                     AudioData::Wav(w) => bytes.extend(w),
                     AudioData::Pcm { .. } => unreachable!("偽のエンジンは WAV だけ"),
                 }
@@ -802,7 +843,7 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for HangingOutput {
-        async fn speak(&self, _audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        async fn speak(&self, _audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
             std::future::pending().await
         }
         fn stop(&self) {
@@ -884,6 +925,23 @@ mod tests {
     }
 
     #[test]
+    fn the_pace_uses_the_last_three_chunks() {
+        let mut p = Progress::default();
+        assert_eq!(p.pace(), None);
+        for render in [2_000, 500, 500, 500] {
+            p.add(&chunk("x", 1_000, 10_000, Some(render)));
+        }
+        assert_eq!(
+            p.pace(),
+            Some(Pace {
+                ratio: 0.5,
+                remaining: Duration::from_secs(6),
+                chunk: Duration::from_secs(1),
+            })
+        );
+    }
+
+    #[test]
     fn without_a_measurement_playback_waits_for_the_end_of_generation() {
         let mut p = Progress::default();
         assert!(!p.ready() && !p.has_audio());
@@ -933,7 +991,7 @@ mod tests {
         let mgr = SpeechManager::new().with_playback_margin(Duration::from_millis(250));
         assert_eq!(
             mgr.playback_timeout(Some(Duration::from_secs(1))),
-            Duration::from_millis(1250)
+            Duration::from_millis(1300)
         );
         assert_eq!(
             mgr.playback_timeout(None),
@@ -1004,7 +1062,7 @@ mod tests {
     }
     #[async_trait]
     impl SpeechOutput for RaceOutput {
-        async fn speak(&self, _audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        async fn speak(&self, _audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
             self.mgr.stop_all(); // 世代が進む(本番では、この直後に `stop_speech` が走り、`Speak` より先に届く)
             self.started.store(true, Ordering::SeqCst);
             self.stopped_after_start.notified().await;
@@ -1216,16 +1274,18 @@ mod tests {
         gate: tokio::sync::Semaphore,
         fail: std::sync::atomic::AtomicBool,
         stops: AtomicUsize,
+        paces: Mutex<Vec<Option<Pace>>>,
     }
     #[async_trait]
     impl SpeechOutput for ScriptOutput {
-        async fn speak(&self, mut audio: UnboundedReceiver<AudioData>) -> SpeakOutcome {
+        async fn speak(&self, mut audio: UnboundedReceiver<SpeechPiece>) -> SpeakOutcome {
             let _ = self.events.send(Out::Start);
             if self.fail.load(Ordering::SeqCst) {
                 return SpeakOutcome::Failed("device".into());
             }
             while let Some(a) = audio.recv().await {
-                if let AudioData::Wav(w) = a {
+                self.paces.lock().unwrap().push(a.pace);
+                if let AudioData::Wav(w) = a.audio {
                     let _ = self
                         .events
                         .send(Out::Audio(String::from_utf8_lossy(&w).into_owned()));
@@ -1290,6 +1350,7 @@ mod tests {
                     gate: tokio::sync::Semaphore::new(0),
                     fail: Default::default(),
                     stops: Default::default(),
+                    paces: Default::default(),
                 }),
                 statuses: Default::default(),
             });
@@ -1342,6 +1403,32 @@ mod tests {
         s.finish_playback();
         assert_eq!(s.out().await, Out::End);
         assert_eq!(s.statuses(), vec![SpeechStatus::Ok]);
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn pieces_get_a_pace_only_after_playback_starts() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        let job = s.job().await;
+        job.send("c1", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("c1".into()));
+        job.send("c2", Some(500), 3_000);
+        assert_eq!(s.out().await, Out::Audio("c2".into()));
+        let paces = s.ctx.output.paces.lock().unwrap().clone();
+        assert_eq!(
+            paces,
+            vec![
+                None,
+                Some(Pace {
+                    ratio: 0.5,
+                    remaining: Duration::from_secs(1),
+                    chunk: Duration::from_secs(1),
+                }),
+            ]
+        );
         w.abort();
     }
 
