@@ -710,7 +710,23 @@ async fn connect_and_run<R: Runtime>(
             }
         }
     };
-    let ws = match tokio_tungstenite::connect_async(request).await {
+    // OS の検証器でコネクタを作る。作れなかったら(Android の初期化がまだ・失敗など)、
+    // パニックにせず、他の接続失敗と同じ再接続の流れに乗せる。
+    let connector = match crate::tls::ws_connector() {
+        Ok(connector) => connector,
+        Err(e) => {
+            log::warn!("[{account_id}] ws tls setup failed: {e}");
+            return RunOutcome::Disconnected;
+        }
+    };
+    let ws = match tokio_tungstenite::connect_async_tls_with_config(
+        request,
+        None,
+        false,
+        Some(connector),
+    )
+    .await
+    {
         Ok((ws, _resp)) => ws,
         Err(e) if is_auth_failure(&e) => {
             log::warn!("[{account_id}] ws handshake rejected as unauthorized: {e}");

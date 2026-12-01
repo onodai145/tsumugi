@@ -55,10 +55,10 @@ keyring-core = "1.0.0"
 specta = { version = "=2.0.0-rc.25", features = ["derive", "uuid", "url"] }
 specta-typescript = "=0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
-# reqwestと同じ理由でrustls-tls-webpki-rootsを併用する(実装確認済み: tokio-tungstenite
-# 0.29.0のsrc/tls.rsも同様にRootCertStoreへwebpki-roots→native-certsの順でextend/addし、
-# 両feature併用時はどちらか一方が勝つのではなく加算される)。
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+# WebSocket の TLS は tls.rs の ws_connector()(OS の検証器)を必ず渡す(Issue #539)。Connector::Rustls は
+# 内部の __rustls-tls feature でしか使えず、それを有効にする公開 feature がルート証明書のクレートごと
+# 引くので、依存木に既にある webpki-roots 側を選んでいる(コネクタを渡すので、ルートは使われない)。
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # TLS の検証を OS に任せる(Issue #539)。reqwest(0.13 以降)と WebSocket が同じ検証器を使う。
 # 暗号プロバイダは ring だけ(aws-lc-sys の C ビルドを増やさない)。reqwest は rustls-no-provider で
 # 使うので、起動時に tls::install_crypto_provider() で ring を導入する。

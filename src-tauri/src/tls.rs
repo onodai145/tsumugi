@@ -19,20 +19,12 @@ pub(crate) fn install_crypto_provider() {
 }
 
 /// WebSocket 用の `ClientConfig`(OS の検証器)。作れたら 1 回だけ作って使い回す。
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "stream/connection.rs が使うまで(Task 3 で外す)")
-)]
 static WS_CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
 
 /// WebSocket 用の TLS コネクタ(OS の検証器)。
 ///
 /// 作れなかったとき(Android の初期化がまだ・失敗など)は `Err` を返す。失敗は覚えず、次の呼び出しで
 /// 作り直す(再接続のたびに試す)。
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "stream/connection.rs が使うまで(Task 3 で外す)")
-)]
 pub(crate) fn ws_connector() -> Result<Connector, rustls::Error> {
     if let Some(config) = WS_CONFIG.get() {
         return Ok(Connector::Rustls(config.clone()));
