@@ -37,19 +37,12 @@ log = "0.4"
 tauri = { version = "2.12.7", features = ["protocol-asset", "specta"] }
 tauri-plugin-log = "2"
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net"] }
-# rustls-tls-native-roots(rustls-native-certs)はデスクトップ(Linux/macOS/Windows)では
-# OSの信頼ストアを見るため自己ホストインスタンスの独自CA等に対応できるが、Androidでは
-# 依存先のopenssl-probeがTermuxのパス(/data/data/com.termux/...)しか見ておらず
-# 通常インストールのAndroidアプリの実CA置き場(/system/etc/security/cacerts)を一切
-# 探さないため、load_native_certs()が空集合を返しHTTPS/WSSが全滅する(実装確認済み:
-# openssl-probe 0.2.1 の #[cfg(target_os = "android")] 分岐)。rustls-tls-webpki-roots
-# (Mozilla同梱ルート証明書)を追加で有効化し、両者を必ず併用する。reqwest 0.12.28の
-# 実装確認済み: 両feature有効時はどちらか一方が勝つのではなく、同じRootCertStoreに
-# webpki-rootsを先にextend()した後、native-certsをadd()で追記する(完全な加算)。
-# これによりnative-roots解決が効くプラットフォームでは従来通りの恩恵(自己署名/内部CA
-# 対応)を維持しつつ、Androidのような解決失敗プラットフォームでも常にMozillaルート
-# 証明書という最低限のフロアが確保される。
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+# reqwest 0.13 は Client を作るときに rustls-platform-verifier(OS の検証器)を組み立てる(Issue #539)。
+# Android も OS のストア(システム CA・ユーザー CA)を使うので、webpki-roots の併用は不要になった。
+# 暗号プロバイダは ring だけにしたいので、rustls-no-provider を使い、起動時に tls::install_crypto_provider()
+# で導入する(導入前に Client を作るとパニックする)。query は url_preview / tts で使う。
+# system-proxy は Windows / macOS のシステムプロキシを尊重する(0.12 までの挙動)。
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "query", "rustls-no-provider", "system-proxy"] }
 thiserror = "2.0.18"
 uuid = { version = "1.20.0", features = ["v4", "serde"] }
 url = "2.5.8"
