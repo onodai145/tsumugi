@@ -246,8 +246,8 @@ DNS_HOOK_SO="$TMP_HOME/misskey-dns-hook.so"
 gcc -shared -fPIC -O2 -o "$DNS_HOOK_SO" "$DNS_HOOK_SRC" -ldl
 export LD_PRELOAD="$DNS_HOOK_SO"
 
-# tsumugiのreqwestは rustls-tls-native-roots (rustls-native-certs) でOSの
-# 信頼ストアを読む設定になっているが、e2e用の自己署名テストCA
+# tsumugiのreqwest(0.13)とWebSocketは rustls-platform-verifier でOSの信頼ストアを
+# 使う(Linuxでは内部で rustls-native-certs が読む)。e2e用の自己署名テストCA
 # (e2e/certs/ca.pem)はそこには入っていない。install-ca.sh経由でOSの信頼
 # ストアに登録する方法(update-ca-certificates等)はディストリ依存かつ
 # sudoが要る。rustls-native-certsはSSL_CERT_FILEが設定されていれば

@@ -29,6 +29,7 @@ mod speech_stretch;
 mod state;
 mod store;
 mod stream;
+mod tls;
 mod translate;
 mod tts;
 
@@ -224,6 +225,14 @@ fn ts_config() -> specta_typescript::Typescript {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // reqwest 0.13(rustls-no-provider)の Client を作る前に暗号プロバイダを導入する(Issue #539)。
+    tls::install_crypto_provider();
+    // OS の CA が 1 つも読めない環境では、このあとの `Client` の作成が失敗して、理由の分からない panic になる。
+    // 先に確かめて、原因を言って止まる(Issue #539)。
+    if let Err(e) = tls::preflight() {
+        panic!("{e}");
+    }
+
     let builder = specta_builder();
 
     // 開発ビルド時のみ、Rust→TS 型・invoke ラッパをフロントへ生成（二重管理回避）。
@@ -276,6 +285,15 @@ pub fn run() {
         })
         .setup(move |app| {
             builder.mount_events(app);
+
+            // Android の OS 検証器(Kotlin コンポーネント)を使えるようにする(Issue #539)。
+            // reqwest の Client はこのあと(モデル用・AppState::new)で作るので、最初に終えておく。
+            #[cfg(target_os = "android")]
+            if let Err(e) = tls::init_android() {
+                // WebSocket は接続エラー(再接続のバックオフ)になるが、reqwest の https は最初のハンドシェイクで
+                // 検証器の `expect` が panic する(上流の挙動)。起動直後に見つけられるよう、ここで目立つログを残す。
+                log::error!("android platform verifier init failed (https requests will panic): {e}");
+            }
 
             // 設定はプレーンテキスト(JSON)で app_config_dir に、ノートキャッシュは
             // SQLite で app_cache_dir に、それぞれ分けて置く（設定はバックアップしやすく

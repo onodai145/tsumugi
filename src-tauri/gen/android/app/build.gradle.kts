@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -123,7 +124,120 @@ rust {
     rootDirRel = "../../../"
 }
 
+// rustls-platform-verifier(Issue #539)の Kotlin コンポーネント。Rust 側の証明書検証が JNI で呼ぶ。
+// バージョンは Cargo.lock の rustls-platform-verifier-android に必ず合わせる(違うと実行時にクラッシュする)。
+repositories {
+    maven {
+        url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+        // 可変のブランチ(raw.githubusercontent)から取るのは、このグループだけにする。ほかの依存が、公式のリポジトリに
+        // 無かったときに、ここまで探しに来ないようにする。
+        content {
+            includeGroup("org.rustls")
+        }
+    }
+}
+
+abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
+    interface Params : ValueSourceParameters {
+        val lockFile: RegularFileProperty
+    }
+
+    companion object {
+        const val CRATE_NAME = "rustls-platform-verifier-android"
+    }
+
+    override fun obtain(): String {
+        val lines = parameters.lockFile.get().asFile.readLines()
+        val nameIdxs = lines.indices.filter { lines[it].trim() == "name = \"$CRATE_NAME\"" }
+        // Cargo.lock は版の昇順なので、複数あると先頭は古い版になる。どれがリンクされるか分からないので、止める。
+        if (nameIdxs.size > 1) {
+            error("$CRATE_NAME が Cargo.lock に ${nameIdxs.size} 個ある。Kotlin コンポーネントの版を 1 つに決められない")
+        }
+        val version = nameIdxs.firstOrNull()?.let { nameIdx ->
+            lines.drop(nameIdx + 1)
+                .firstOrNull { it.trimStart().startsWith("version = ") }
+                ?.substringAfter('"', "")
+                ?.substringBefore('"', "")
+                ?.takeIf { it.isNotEmpty() }
+        }
+        return version ?: error("$CRATE_NAME not found in Cargo.lock")
+    }
+}
+
+val rustlsPlatformVerifierVersion = providers.of(RustlsVersion::class.java) {
+    parameters.lockFile.set(layout.projectDirectory.file("../../../Cargo.lock"))
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        // 公式の README は group を resolutionStrategy では `org.rustls`、依存の宣言では `rustls` と書いていて(実際は org.rustls。
+        // maven-archive ブランチの配置で確認済み)、食い違うので、名前だけで判定する。
+        if (requested.name == "rustls-platform-verifier") {
+            useVersion(rustlsPlatformVerifierVersion.get())
+            because("native component version must be identical to version of ${RustlsVersion.CRATE_NAME}")
+        }
+    }
+}
+
+// Network Security Config(Issue #539)。アプリが `android:networkSecurityConfig` を持つと、ライブラリ(AAR)が同梱する
+// 同名の `res/xml/network_security_config.xml` を上書きする。ライブラリの設定は、CRL を HTTP で配る CA のホストにだけ
+// クリアテキストを許可するもので、これが無いと、OCSP の URL が無い証明書(Let's Encrypt、Google Trust Services など)の
+// 失効確認(CRL の取得)が Android に止められ、検証器が `Revoked` を返して接続できなくなる(上流 Issue #221)。
+// そこで AAR の設定を取り出して、次の 2 点だけを足したものをビルド時に作る(ホストの一覧がライブラリの版に追従する)。
+//   - `<base-config>` が、システム CA に加えてユーザー CA も信頼する(私的 CA の接続と、WebView の画像のため)
+//   - クリアテキストの既定は、これまでの `usesCleartextTraffic` と同じ(リリースは禁止、デバッグは開発サーバーのため許可)。
+//     NSC があると `usesCleartextTraffic` は無視されるので、ここで同じ値を再現する。
+val rustlsPlatformVerifierAar = configurations.detachedConfiguration(
+    dependencies.create("org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion.get()}@aar")
+)
+
+abstract class GenerateNetworkSecurityConfig : DefaultTask() {
+    @get:InputFiles
+    abstract val aar: ConfigurableFileCollection
+
+    @get:Input
+    abstract val cleartextByDefault: Property<Boolean>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val marker = "<base-config cleartextTrafficPermitted=\"false\" />"
+        val original = ZipFile(aar.singleFile).use { zip ->
+            val entry = zip.getEntry("res/xml/network_security_config.xml")
+                ?: throw GradleException("AAR に res/xml/network_security_config.xml が無い: ${aar.singleFile}")
+            zip.getInputStream(entry).bufferedReader().use { it.readText() }
+        }
+        if (!original.contains(marker)) {
+            throw GradleException("AAR の network_security_config.xml の形が変わった($marker が無い)。build.gradle.kts の生成処理を直すこと")
+        }
+        val baseConfig = """<base-config cleartextTrafficPermitted="${cleartextByDefault.get()}">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>"""
+        val file = File(outputDir.get().asFile, "xml/network_security_config.xml")
+        file.parentFile.mkdirs()
+        file.writeText(original.replace(marker, baseConfig))
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val generate = tasks.register<GenerateNetworkSecurityConfig>(
+            "generate${variant.name.replaceFirstChar { it.uppercase() }}NetworkSecurityConfig"
+        ) {
+            aar.from(rustlsPlatformVerifierAar)
+            cleartextByDefault.set(variant.buildType == "debug")
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(generate, GenerateNetworkSecurityConfig::outputDir)
+    }
+}
+
 dependencies {
+    implementation("org.rustls:rustls-platform-verifier")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

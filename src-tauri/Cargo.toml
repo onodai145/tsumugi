@@ -37,19 +37,13 @@ log = "0.4"
 tauri = { version = "2.12.7", features = ["protocol-asset", "specta"] }
 tauri-plugin-log = "2"
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net"] }
-# rustls-tls-native-roots(rustls-native-certs)はデスクトップ(Linux/macOS/Windows)では
-# OSの信頼ストアを見るため自己ホストインスタンスの独自CA等に対応できるが、Androidでは
-# 依存先のopenssl-probeがTermuxのパス(/data/data/com.termux/...)しか見ておらず
-# 通常インストールのAndroidアプリの実CA置き場(/system/etc/security/cacerts)を一切
-# 探さないため、load_native_certs()が空集合を返しHTTPS/WSSが全滅する(実装確認済み:
-# openssl-probe 0.2.1 の #[cfg(target_os = "android")] 分岐)。rustls-tls-webpki-roots
-# (Mozilla同梱ルート証明書)を追加で有効化し、両者を必ず併用する。reqwest 0.12.28の
-# 実装確認済み: 両feature有効時はどちらか一方が勝つのではなく、同じRootCertStoreに
-# webpki-rootsを先にextend()した後、native-certsをadd()で追記する(完全な加算)。
-# これによりnative-roots解決が効くプラットフォームでは従来通りの恩恵(自己署名/内部CA
-# 対応)を維持しつつ、Androidのような解決失敗プラットフォームでも常にMozillaルート
-# 証明書という最低限のフロアが確保される。
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+# reqwest 0.13 は Client を作るときに rustls-platform-verifier(OS の検証器)を組み立てる(Issue #539)。
+# Android も OS のストア(システム CA・ユーザー CA)を使うので、webpki-roots の併用は不要になった。
+# 暗号プロバイダは ring だけにしたいので、rustls-no-provider を使い、起動時に tls::install_crypto_provider()
+# で導入する(導入前に Client を作るとパニックする)。query は url_preview / tts で使う。
+# system-proxy は入れない: 0.12(default-features = false)も入れていなかったので、Windows / macOS のシステムプロキシは
+# 使わない(環境変数のプロキシだけ)。入れると、プロキシ越しでホスト名の検査(net_guard)が効かない範囲が広がる。
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "query", "rustls-no-provider"] }
 thiserror = "2.0.18"
 uuid = { version = "1.20.0", features = ["v4", "serde"] }
 url = "2.5.8"
@@ -62,10 +56,15 @@ keyring-core = "1.0.0"
 specta = { version = "=2.0.0-rc.25", features = ["derive", "uuid", "url"] }
 specta-typescript = "=0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
-# reqwestと同じ理由でrustls-tls-webpki-rootsを併用する(実装確認済み: tokio-tungstenite
-# 0.29.0のsrc/tls.rsも同様にRootCertStoreへwebpki-roots→native-certsの順でextend/addし、
-# 両feature併用時はどちらか一方が勝つのではなく加算される)。
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+# WebSocket の TLS は tls.rs の ws_connector()(OS の検証器)を必ず渡す(Issue #539)。Connector::Rustls は
+# 内部の __rustls-tls feature でしか使えず、それを有効にする公開 feature がルート証明書のクレートごと
+# 引くので、依存木に既にある webpki-roots 側を選んでいる(コネクタを渡すので、ルートは使われない)。
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# TLS の検証を OS に任せる(Issue #539)。reqwest(0.13 以降)と WebSocket が同じ検証器を使う。
+# 暗号プロバイダは ring だけ(aws-lc-sys の C ビルドを増やさない)。reqwest は rustls-no-provider で
+# 使うので、起動時に tls::install_crypto_provider() で ring を導入する。
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 futures-util = { version = "0.3.32", default-features = false, features = ["sink", "std"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "alloc"] }
 tauri-plugin-opener = "2.5.4"
@@ -136,6 +135,9 @@ zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rus
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1.0.0"
 jni = "0.22"
+# rustls-platform-verifier の JNI 初期化に、tao が初期化済みの Application コンテキストを借りる(tls.rs)。
+# ndk_context を自分で初期化してはいけない(二重初期化は assert! でアプリが落ちる)。
+ndk-context = "0.1"
 # ローカル翻訳（Issue #603）。Android は ABI を絞らず、ビルドできた ABI すべてで有効にする
 # （build.rs の `llama_target` と同じ条件）。OpenMP と共有 libc++ は使わない。
 llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "955aa2f72463c2535cc5ab894d5d52f27a38cde2", default-features = false, features = ["common", "android-static-stdcxx"], optional = true }
@@ -150,6 +152,9 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 wiremock = "0.6"
+# rustls-no-provider の reqwest は、暗号プロバイダを導入する前に Client を作るとパニックする。
+# reqwest::Client::new() を使うテストが多いので、テストのバイナリが始まる前に導入する(tls.rs)。
+ctor = "1"
 # stream/connection.rs の再接続テストで tauri::test::mock_app() を使う
 tauri = { version = "2.12.7", features = ["test"] }
 

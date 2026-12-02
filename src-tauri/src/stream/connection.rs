@@ -558,6 +558,11 @@ fn next_backoff(current: Duration, max: Duration) -> Duration {
     (current * 2).min(max)
 }
 
+/// WebSocket の TLS コネクタ(`tls::ws_connector`)が要る接続か。`wss` だけ。
+fn needs_tls_connector(scheme: Option<&str>) -> bool {
+    scheme.is_some_and(|s| s.eq_ignore_ascii_case("wss"))
+}
+
 /// ハンドシェイクの失敗が、トークンの失効・取り消し(HTTP 401)によるものか。
 /// 403 は含めない: リバースプロキシや WAF の一時的な拒否でも出るので、止めると自動では戻らない。
 fn is_auth_failure(e: &tokio_tungstenite::tungstenite::Error) -> bool {
@@ -710,7 +715,23 @@ async fn connect_and_run<R: Runtime>(
             }
         }
     };
-    let ws = match tokio_tungstenite::connect_async(request).await {
+    // wss のときだけ、OS の検証器でコネクタを作る(ws:// では使われない)。作れなかったら(Android の初期化がまだ・
+    // 失敗、CA が読めないなど)、パニックにせず、他の接続失敗と同じ再接続の流れに乗せる。
+    // wss で `None` を渡すと tokio-tungstenite 既定の検証(同梱ルートだけ)になるので、必ずコネクタを渡す。
+    let connector = if needs_tls_connector(request.uri().scheme_str()) {
+        match crate::tls::ws_connector() {
+            Ok(connector) => Some(connector),
+            Err(e) => {
+                log::warn!("[{account_id}] ws tls setup failed: {e}");
+                return RunOutcome::Disconnected;
+            }
+        }
+    } else {
+        None
+    };
+    let ws = match tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
+        .await
+    {
         Ok((ws, _resp)) => ws,
         Err(e) if is_auth_failure(&e) => {
             log::warn!("[{account_id}] ws handshake rejected as unauthorized: {e}");
@@ -1267,6 +1288,16 @@ mod reconnect_tests;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// TLS のコネクタは `wss` のときだけ要る。`ws://` では使われないので、作れない環境(CA が読めないなど)でも
+    /// 平文の接続を止めない。
+    #[test]
+    fn tls_connector_is_needed_only_for_wss() {
+        assert!(needs_tls_connector(Some("wss")));
+        assert!(needs_tls_connector(Some("WSS")));
+        assert!(!needs_tls_connector(Some("ws")));
+        assert!(!needs_tls_connector(None));
+    }
 
     #[test]
     fn capture_set_subscribes_once_and_routes_columns() {
