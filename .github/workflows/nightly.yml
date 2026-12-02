@@ -2,8 +2,9 @@ name: nightly
 
 on:
   schedule:
-    # UTC 18:00 = JST 3:00
-    - cron: "0 18 * * *"
+    # UTC 18:17 = JST 3:17
+    # 毎時0分は高負荷で遅延・破棄されやすい(GitHub公式)ので、分をずらしている。
+    - cron: "17 18 * * *"
   workflow_dispatch:
 
 env:
