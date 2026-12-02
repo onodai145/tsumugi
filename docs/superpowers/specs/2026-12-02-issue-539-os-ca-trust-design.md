@@ -9,7 +9,7 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 成功の条件:
 
 - Linux で、OS のストアに入れた私的 CA のサーバーに、REST と WebSocket で接続できる。
-- Android で、システム CA に入れた私的 CA のサーバーに、REST と WebSocket で接続できる(これまでは `SSL_CERT_FILE` を渡さないと接続できなかった)。ユーザー CA でも接続できる。
+- Android で、ユーザー CA(設定画面から入れた CA)に入れた私的 CA のサーバーに、REST と WebSocket で接続できる(これまでは `SSL_CERT_FILE` を渡さないと接続できなかった)。システム CA に入れた私的 CA は、サーバー証明書に OCSP か CRL の情報があるときだけ接続できる(下の「Android の失効確認」)。
 - Android で、私的 CA のサーバーの画像(アバター・添付)が WebView に表示される。
 - 公開 CA のサーバー(`misskey.io` など)には従来どおり接続できる。
 
@@ -45,7 +45,7 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 | `stream/connection.rs` | `connect_async` を、`tls.rs` の設定を渡す呼び出しに置き換える | `tls.rs` |
 | `lib.rs` | 起動順序の呼び出し | `tls.rs` |
 | `gen/android/app/build.gradle.kts` | Kotlin コンポーネントの取り込み | 公式 Maven |
-| `gen/android/app/src/main/res/xml/network_security_config.xml`(新規)、マニフェスト | WebView でユーザー CA を信頼する | なし |
+| `gen/android/app/build.gradle.kts`(NSC の生成)、マニフェスト | ライブラリの Network Security Config に、ユーザー CA の信頼を足したものをビルド時に作る | AAR |
 
 ### 依存
 
@@ -73,7 +73,9 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
   - 公式 Maven リポジトリ(`github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/`)を追加する。
   - バージョンは公式の `ValueSource` で `Cargo.lock`(`../../../Cargo.lock`)の `rustls-platform-verifier-android` から読む。Rust 側と必ず一致する。
   - `implementation("rustls:rustls-platform-verifier")` を足す。
-- **Network Security Config**: `res/xml/network_security_config.xml` に `<base-config><trust-anchors><certificates src="system"/><certificates src="user"/></trust-anchors></base-config>` を置き、マニフェストの `android:networkSecurityConfig` で指す。WebView が直接読む画像などで、ユーザー CA も信頼するため。REST と WebSocket は OS 検証(`AndroidCAStore`)がすでにユーザー CA を信頼するので、アプリ全体がデスクトップと同じ信頼になる。`usesCleartextTraffic` の既存の設定は変えない。
+- **Network Security Config**: アプリが `android:networkSecurityConfig` を持つと、AAR が同梱する同名のリソース(`res/xml/network_security_config.xml`)を**上書きする**。AAR のものは、CRL を HTTP で配る CA のホスト(`c.pki.goog` など約 370 件)にだけクリアテキストを許可する設定で、これが無いと、OCSP の URL が無い証明書(Google Trust Services、Let's Encrypt など)の失効確認(CRL の取得)が止められ、検証器が `Revoked` を返して公開 CA のサーバーにも繋がらなくなる(上流 Issue #221。実機相当で確認した)。そこで `build.gradle.kts` が AAR の設定を取り出し、`<base-config>` を次の内容に置き換えたものを、ビルドバリアントごとに生成する(ホストの一覧はライブラリの版に追従する。AAR の形が変わったらビルドが止まる)。
+  - `<trust-anchors>` はシステム CA とユーザー CA。ユーザー CA は、REST・WebSocket の OS 検証(`X509TrustManagerExtensions` がアプリの設定に従う)と、WebView が直接読む画像などの両方で、設定が要る。
+  - `cleartextTrafficPermitted` は、これまでの `usesCleartextTraffic` と同じ(リリースは `false`、デバッグは開発サーバーのため `true`)。NSC があると `usesCleartextTraffic` は無視されるので、値を再現する。
 - **R8**: リリースビルドは `isMinifyEnabled = true`。Kotlin コンポーネントのクラスが削られないか確認し、必要なら keep ルールを足す。
 
 ### デスクトップの挙動の変化(承知済み)
@@ -92,7 +94,8 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 - **単体**: `install_crypto_provider` を 2 回呼んでも落ちない。`ws_connector()` が Linux で作れる。既存の wiremock テストは平文 HTTP なので影響しない。
 - **私的 CA(Linux)**: 既存の E2E(`e2e/`)を私的 CA の検証にする。`run-app.sh` が `SSL_CERT_FILE` で私的 CA を渡し、https の Misskey に REST と WebSocket で接続する。CA を渡さない状態では接続が失敗することも確かめる。(`api` / `net_guard` / `stream` は private モジュールで `tests/` から届かず、`rcgen` が依存木に無いので、別プロセスの結合テストは作らない。)
 - **E2E**(`e2e/`): 既存のスイートを実行し、Linux で回帰が無いことを確認する(`SSL_CERT_FILE` の経路)。
-- **Android エミュレーター**(手元で確認): (1) システム CA を入れた私的サーバーに REST・WebSocket が繋がる、(2) ユーザー CA でも繋がる、(3) 公開 CA(`misskey.io` など)に従来どおり繋がる、(4) 私的 CA のサーバーの画像が WebView に出る、(5) リリースビルド(R8 有効)でも同じ。
+- **Android エミュレーター**(API 34、確認済み): (1) CA を入れる前は私的サーバーに `UnknownIssuer` で繋がらない、(2) ユーザー CA に入れると REST・WebSocket(ライブでノートが届く)・WebView の画像が通る、(3) 公開 CA(`misskey.omhnc.net`、Google Trust Services)に従来どおり繋がる、(4) R8 を有効にしたビルドでも (2)(3) が通り、`ClassNotFoundException` や初期化エラーが出ない。リリースの Rust ビルドそのものは、重いため実行せず、デバッグビルドに R8 の設定を一時的に当てて確認した。
+- **Android の失効確認(実測した制限)**: Kotlin コンポーネントは、チェーンのルートが `/system/etc/security/cacerts` にあるとき(既知のルート)だけ失効を確認し、ユーザー CA のルートでは確認しない(上流 PR #108)。そのため、**システム CA に入れた私的 CA**(root 化した端末やエミュレーターでの注入)は、サーバー証明書に OCSP の URL も CRL の配布点も無いと、`CertPathValidatorException: Certificate does not specify OCSP responder` を `Revoked` として返し、接続できない。検証器に設定は無く(`Verifier::new` の引数は暗号プロバイダだけ)、アプリ側でも切れない。非 root の端末で入れられるのはユーザー CA なので、通常の利用には影響しない。システム CA で使う場合は、サーバー証明書に CRL か OCSP の情報を入れる。
 - **CI**: 既存の `android-build` ジョブが、Gradle の取得も含めてビルドを確認する。
 
 ## 計画の最初に確認すること
