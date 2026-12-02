@@ -90,7 +90,7 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 ## テスト
 
 - **単体**: `install_crypto_provider` を 2 回呼んでも落ちない。`ws_connector()` が Linux で作れる。既存の wiremock テストは平文 HTTP なので影響しない。
-- **私的 CA の結合テスト**(`src-tauri/tests/` の別プロセス): 起動直後に `SSL_CERT_FILE` を設定し、`rcgen` で作った私的 CA の TLS サーバーに、`build_http_client` の REST と `ws_connector` の WebSocket が接続できる。未知の CA のサーバーには失敗する。OS のストアは起動時に 1 回しか読まないので、別プロセスにする。必要な項目を `pub` にする影響は計画で確認する。
+- **私的 CA(Linux)**: 既存の E2E(`e2e/`)を私的 CA の検証にする。`run-app.sh` が `SSL_CERT_FILE` で私的 CA を渡し、https の Misskey に REST と WebSocket で接続する。CA を渡さない状態では接続が失敗することも確かめる。(`api` / `net_guard` / `stream` は private モジュールで `tests/` から届かず、`rcgen` が依存木に無いので、別プロセスの結合テストは作らない。)
 - **E2E**(`e2e/`): 既存のスイートを実行し、Linux で回帰が無いことを確認する(`SSL_CERT_FILE` の経路)。
 - **Android エミュレーター**(手元で確認): (1) システム CA を入れた私的サーバーに REST・WebSocket が繋がる、(2) ユーザー CA でも繋がる、(3) 公開 CA(`misskey.io` など)に従来どおり繋がる、(4) 私的 CA のサーバーの画像が WebView に出る、(5) リリースビルド(R8 有効)でも同じ。
 - **CI**: 既存の `android-build` ジョブが、Gradle の取得も含めてビルドを確認する。
