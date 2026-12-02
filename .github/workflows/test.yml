@@ -548,9 +548,28 @@ jobs:
         run: docker compose down -v
 
   # Android ターゲットがコンパイル・リンクできるかの検証のみ(署名やアーティファクト配布はしない)。
-  android-build:
+  # ABI は互いに独立なので、1 ジョブに 4 つを逐次で詰めずに並列に回す(Issue #736。逐次だと cargo だけで約 15 分)。
+  # 必須ステータスチェックの名前は `android-build` のまま変えられないので、matrix 側は別名にして、
+  # 結果は下の `android-build` ジョブにまとめる。
+  android-build-abi:
+    name: android-build-abi (${{ matrix.target }})
     needs: changes
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # どの ABI が壊れたかを 1 回の実行で全部見たい
+      matrix:
+        # apk_abi は 64bit の ABI だけが持つ(16KB アラインと、APK の libc++_shared.so の確認の対象)。
+        include:
+          - target: aarch64
+            triple: aarch64-linux-android
+            apk_abi: arm64-v8a
+          - target: armv7
+            triple: armv7-linux-androideabi
+          - target: i686
+            triple: i686-linux-android
+          - target: x86_64
+            triple: x86_64-linux-android
+            apk_abi: x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
@@ -585,12 +604,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         if: needs.changes.outputs.code == 'true'
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: ${{ matrix.triple }}
 
       - uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         if: needs.changes.outputs.code == 'true'
         with:
           workspaces: src-tauri
+          key: ${{ matrix.target }} # ABI ごとに別のキャッシュにする
           save-if: ${{ github.ref == 'refs/heads/main' }} # 保存は main だけ(Issue #710)
 
       - name: Cache cargo-tauri CLI
@@ -625,8 +645,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # リリース・nightly の Android は全 ABI(universal)をビルドする。ローカル翻訳(Issue #603)の llama.cpp は
-      # ABI ごとに C++ のコンパイル(各 約2分)が走るので、どの ABI が壊れてもリリースまで気付けないよう、ここでも全 ABI を通す。
-      - name: cargo tauri android build (debug, 全ABI, ビルド検証のみ)
+      # ABI ごとに C++ のコンパイル(各 約2分)が走るので、どの ABI が壊れてもリリースまで気付けないよう、全 ABI を通す
+      # (matrix で 4 つの ABI それぞれを回す)。
+      - name: cargo tauri android build (debug, ${{ matrix.target }}, ビルド検証のみ)
         if: needs.changes.outputs.code == 'true'
         working-directory: src-tauri
         env:
@@ -636,7 +657,7 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
           # llama.cpp は、指定が無いと API 28 でコンパイルされる。アプリの minSdk(26)に揃える。
           ANDROID_PLATFORM: android-26
-        run: cargo tauri android build --debug --target aarch64 --target armv7 --target i686 --target x86_64
+        run: cargo tauri android build --debug --target ${{ matrix.target }}
 
       # llama.cpp を別の版の NDK でコンパイルしていないこと。リンクは通るが、端末で起動時に
       # `dlopen failed: cannot locate symbol "_ZNSt6__ndk113__hash_memoryEPKvm"` となってクラッシュする(Issue #603)。
@@ -646,26 +667,38 @@ jobs:
           nm="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           # ガード自体のテスト(.so が無い・llvm-nm が無いときに、OK で通さず失敗すること)。
           scripts/check-android-libcxx.test.sh "$nm"
-          for abi in aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android; do
-            scripts/check-android-libcxx.sh "src-tauri/target/$abi/debug/libtsumugi_lib.so" "$nm"
-          done
+          scripts/check-android-libcxx.sh "src-tauri/target/${{ matrix.triple }}/debug/libtsumugi_lib.so" "$nm"
 
       # 64bit の .so が 16KB でアラインされていること。4KB のままだと、16KB ページの端末で起動のたびに
       # 「16 KB ページサイズに未対応」の警告が出る(Issue #603)。設定は src-tauri/.cargo/config.toml。
       - name: libtsumugi_lib.so(64bit)が 16KB でアラインされていること
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code == 'true' && matrix.apk_abi != ''
         run: |
           readelf="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           scripts/check-android-page-size.test.sh "$readelf"
-          for abi in aarch64-linux-android x86_64-linux-android; do
-            scripts/check-android-page-size.sh "src-tauri/target/$abi/debug/libtsumugi_lib.so" "$readelf"
-          done
+          scripts/check-android-page-size.sh "src-tauri/target/${{ matrix.triple }}/debug/libtsumugi_lib.so" "$readelf"
 
       # 内蔵 VOICEVOX CORE(Issue #625 段階3)の libvoicevox_core.so が要る libc++_shared.so が、APK に入っていること。
       # app/build.gradle.kts のタスクの紐付けが外れても、ビルドは成功し、利用者には取得し直しても直らない
-      # SPEECH_CORE_LOAD_FAILED が出るだけになるため、APK の中身で確かめる。
+      # SPEECH_CORE_LOAD_FAILED が出るだけになるため、APK の中身で確かめる。ABI ごとのビルドなので、その ABI の分だけを見る。
       - name: APK(64bit)に libc++_shared.so が入っていること
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code == 'true' && matrix.apk_abi != ''
         run: |
           scripts/check-apk-libcxx-shared.test.sh
-          scripts/check-apk-libcxx-shared.sh src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          scripts/check-apk-libcxx-shared.sh src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk ${{ matrix.apk_abi }}
+
+  # android-build-abi(matrix)の結果をまとめる。`android-build` は必須ステータスチェックの名前なので、
+  # matrix にしてもこの名前で 1 つのチェックとして残す。1 つでも失敗・キャンセル・スキップなら失敗にする。
+  android-build:
+    needs: android-build-abi
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: matrix の結果を確かめる
+        env:
+          RESULT: ${{ needs.android-build-abi.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "android-build-abi の結果: $RESULT" >&2
+            exit 1
+          fi

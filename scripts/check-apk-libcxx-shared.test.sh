@@ -42,6 +42,10 @@ expect ng "x86_64 の libc++_shared.so が無ければ NG" -- "$check" "$dir/no-
 expect ng "arm64-v8a の libc++_shared.so が無ければ NG" -- "$check" "$dir/no-arm.apk"
 expect ng "どちらも無ければ NG" -- "$check" "$dir/none.apk"
 expect ng "lib/ 直下でない(別のディレクトリの)同名ファイルは数えない" -- "$check" "$dir/wrong-dir.apk"
+expect ok "ABI を 1 つ指定したら、その ABI だけを確かめる(arm64-v8a)" -- "$check" "$dir/no-x86.apk" arm64-v8a
+expect ok "ABI を 1 つ指定したら、その ABI だけを確かめる(x86_64)" -- "$check" "$dir/no-arm.apk" x86_64
+expect ng "指定した ABI の libc++_shared.so が無ければ NG" -- "$check" "$dir/no-x86.apk" x86_64
+expect ng "ABI を指定しても、lib/ 直下でない同名ファイルは数えない" -- "$check" "$dir/wrong-dir.apk" arm64-v8a
 expect ng "APK が存在しないときは NG" -- "$check" /nonexistent/app.apk
 expect ng "zip でないファイルは NG" -- "$check" "$dir/bad.apk"
 

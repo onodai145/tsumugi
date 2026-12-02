@@ -45,7 +45,7 @@ E2E tests (`e2e/`) launch several background processes (`Xvfb`, `dbus-run-sessio
 On Linux/Wayland (Hyprland etc.), WebKitGTK's DMABUF renderer can request buffer formats the NVIDIA driver doesn't support and crash rendering with `Gdk Error 71 (protocol error)`. `src-tauri/src/main.rs` sets `__NV_DISABLE_EXPLICIT_SYNC=1` by default to work around this without losing HW acceleration (Tauri's recommended first fix — see https://v2.tauri.app/develop/debug/linux-graphics/); if that doesn't help, fall back to `WEBKIT_DISABLE_DMABUF_RENDERER=1` (loses HW acceleration) or `GDK_BACKEND=x11 cargo tauri dev`.
 
 ### Android
-Android build support exists (`src-tauri/tauri.android.conf.json`, `src-tauri/gen/android`). CI (`android-build` job in `.github/workflows/test.yml`) only verifies it compiles and links (all four ABIs, since the local translation's llama.cpp is compiled per ABI) — no signing or artifact distribution:
+Android build support exists (`src-tauri/tauri.android.conf.json`, `src-tauri/gen/android`). CI (`android-build` job in `.github/workflows/test.yml`) only verifies it compiles and links (all four ABIs, since the local translation's llama.cpp is compiled per ABI) — no signing or artifact distribution. The ABIs build in parallel as the `android-build-abi` matrix (Issue #736); `android-build` is only an aggregate of its result, kept under that name because it is a required status check (don't rename it, a renamed check stays pending forever). Each matrix job checks its own ABI's `.so` / APK (`scripts/check-apk-libcxx-shared.sh <APK> <abi>`):
 ```sh
 cd src-tauri && cargo tauri android build --debug --target aarch64 --target armv7 --target i686 --target x86_64
 ```
