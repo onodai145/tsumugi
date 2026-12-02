@@ -72,7 +72,7 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 - **Gradle**(`gen/android/app/build.gradle.kts`、git 管理)
   - 公式 Maven リポジトリ(`github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/`)を追加する。
   - バージョンは公式の `ValueSource` で `Cargo.lock`(`../../../Cargo.lock`)の `rustls-platform-verifier-android` から読む。Rust 側と必ず一致する。
-  - `implementation("rustls:rustls-platform-verifier")` を足す。
+  - `implementation("org.rustls:rustls-platform-verifier")` を足す(group は `org.rustls`。公式の README の `rustls:` は誤り。実装で確認した)。Maven リポジトリは `content { includeGroup("org.rustls") }` で、この group だけに使う。
 - **Network Security Config**: アプリが `android:networkSecurityConfig` を持つと、AAR が同梱する同名のリソース(`res/xml/network_security_config.xml`)を**上書きする**。AAR のものは、CRL を HTTP で配る CA のホスト(`c.pki.goog` など約 370 件)にだけクリアテキストを許可する設定で、これが無いと、OCSP の URL が無い証明書(Google Trust Services、Let's Encrypt など)の失効確認(CRL の取得)が止められ、検証器が `Revoked` を返して公開 CA のサーバーにも繋がらなくなる(上流 Issue #221。実機相当で確認した)。そこで `build.gradle.kts` が AAR の設定を取り出し、`<base-config>` を次の内容に置き換えたものを、ビルドバリアントごとに生成する(ホストの一覧はライブラリの版に追従する。AAR の形が変わったらビルドが止まる)。
   - `<trust-anchors>` はシステム CA とユーザー CA。ユーザー CA は、REST・WebSocket の OS 検証(`X509TrustManagerExtensions` がアプリの設定に従う)と、WebView が直接読む画像などの両方で、設定が要る。
   - `cleartextTrafficPermitted` は、これまでの `usesCleartextTraffic` と同じ(リリースは `false`、デバッグは開発サーバーのため `true`)。NSC があると `usesCleartextTraffic` は無視されるので、値を再現する。

@@ -129,6 +129,11 @@ rust {
 repositories {
     maven {
         url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+        // 可変のブランチ(raw.githubusercontent)から取るのは、このグループだけにする。ほかの依存が、公式のリポジトリに
+        // 無かったときに、ここまで探しに来ないようにする。
+        content {
+            includeGroup("org.rustls")
+        }
     }
 }
 
@@ -142,17 +147,18 @@ abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
     }
 
     override fun obtain(): String {
-        val version = parameters.lockFile.get().asFile.readLines().let { lines ->
-            val nameIdx = lines.indexOfFirst { it.trim() == "name = \"$CRATE_NAME\"" }
-            if (nameIdx < 0) {
-                null
-            } else {
-                lines.drop(nameIdx + 1)
-                    .firstOrNull { it.trimStart().startsWith("version = ") }
-                    ?.substringAfter('"', "")
-                    ?.substringBefore('"', "")
-                    ?.takeIf { it.isNotEmpty() }
-            }
+        val lines = parameters.lockFile.get().asFile.readLines()
+        val nameIdxs = lines.indices.filter { lines[it].trim() == "name = \"$CRATE_NAME\"" }
+        // Cargo.lock は版の昇順なので、複数あると先頭は古い版になる。どれがリンクされるか分からないので、止める。
+        if (nameIdxs.size > 1) {
+            error("$CRATE_NAME が Cargo.lock に ${nameIdxs.size} 個ある。Kotlin コンポーネントの版を 1 つに決められない")
+        }
+        val version = nameIdxs.firstOrNull()?.let { nameIdx ->
+            lines.drop(nameIdx + 1)
+                .firstOrNull { it.trimStart().startsWith("version = ") }
+                ?.substringAfter('"', "")
+                ?.substringBefore('"', "")
+                ?.takeIf { it.isNotEmpty() }
         }
         return version ?: error("$CRATE_NAME not found in Cargo.lock")
     }

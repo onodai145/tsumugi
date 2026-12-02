@@ -1,0 +1,7 @@
+# tokio-tungstenite の `connect_async` は、コネクタを渡さないと、同梱の Mozilla ルートだけで検証する(OS のストアも
+# ユーザー CA も見ない)。`rustls-tls-webpki-roots` の feature を入れている以上、うっかり使うと黙ってその検証になるので、
+# `tls::ws_connector()` を渡す `connect_async_tls_with_config` を使う(Issue #539)。
+disallowed-methods = [
+    { path = "tokio_tungstenite::connect_async", reason = "OS の検証器を使わない。tls::ws_connector() を渡す connect_async_tls_with_config を使う" },
+    { path = "tokio_tungstenite::connect_async_with_config", reason = "OS の検証器を使わない。tls::ws_connector() を渡す connect_async_tls_with_config を使う" },
+]
