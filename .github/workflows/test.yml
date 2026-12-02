@@ -467,7 +467,19 @@ jobs:
       - name: cargo build (debugバイナリ、tauri-cli非経由)
         if: needs.changes.outputs.code == 'true'
         working-directory: src-tauri
-        run: cargo build
+        # 【診断用・マージしない】rust-cache が完全一致でも 367 クレートを毎回コンパイルし直す原因(Issue #736)を調べる。
+        # CARGO_LOG はキャッシュキーに入る(CARGO で始まる環境変数)ので、ジョブ全体ではなくこのステップだけに付ける。
+        run: |
+          echo "::group::復元された target の状態"
+          rustc -vV
+          du -sh target 2>/dev/null || echo "target なし"
+          ls target/debug/.fingerprint 2>/dev/null | wc -l
+          echo "::endgroup::"
+          CARGO_LOG=cargo::core::compiler::fingerprint=info cargo build 2>&1 | tee "$RUNNER_TEMP/cargo-build.log"
+          echo "::group::dirty と判定された理由(最初の 60 行)"
+          grep -E 'dirty' "$RUNNER_TEMP/cargo-build.log" | cut -c1-400 | head -60
+          echo "::endgroup::"
+          echo "fingerprint dirty の数: $(grep -c 'fingerprint dirty' "$RUNNER_TEMP/cargo-build.log")"
 
       - name: pnpm install (e2e)
         if: needs.changes.outputs.code == 'true'
