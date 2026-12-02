@@ -227,6 +227,11 @@ fn ts_config() -> specta_typescript::Typescript {
 pub fn run() {
     // reqwest 0.13(rustls-no-provider)の Client を作る前に暗号プロバイダを導入する(Issue #539)。
     tls::install_crypto_provider();
+    // OS の CA が 1 つも読めない環境では、このあとの `Client` の作成が失敗して、理由の分からない panic になる。
+    // 先に確かめて、原因を言って止まる(Issue #539)。
+    if let Err(e) = tls::preflight() {
+        panic!("{e}");
+    }
 
     let builder = specta_builder();
 
@@ -285,7 +290,9 @@ pub fn run() {
             // reqwest の Client はこのあと(モデル用・AppState::new)で作るので、最初に終えておく。
             #[cfg(target_os = "android")]
             if let Err(e) = tls::init_android() {
-                log::error!("android platform verifier init failed: {e}");
+                // WebSocket は接続エラー(再接続のバックオフ)になるが、reqwest の https は最初のハンドシェイクで
+                // 検証器の `expect` が panic する(上流の挙動)。起動直後に見つけられるよう、ここで目立つログを残す。
+                log::error!("android platform verifier init failed (https requests will panic): {e}");
             }
 
             // 設定はプレーンテキスト(JSON)で app_config_dir に、ノートキャッシュは

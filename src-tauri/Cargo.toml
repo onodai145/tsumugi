@@ -41,8 +41,9 @@ tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "sync", "
 # Android も OS のストア(システム CA・ユーザー CA)を使うので、webpki-roots の併用は不要になった。
 # 暗号プロバイダは ring だけにしたいので、rustls-no-provider を使い、起動時に tls::install_crypto_provider()
 # で導入する(導入前に Client を作るとパニックする)。query は url_preview / tts で使う。
-# system-proxy は Windows / macOS のシステムプロキシを尊重する(0.12 までの挙動)。
-reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "query", "rustls-no-provider", "system-proxy"] }
+# system-proxy は入れない: 0.12(default-features = false)も入れていなかったので、Windows / macOS のシステムプロキシは
+# 使わない(環境変数のプロキシだけ)。入れると、プロキシ越しでホスト名の検査(net_guard)が効かない範囲が広がる。
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "query", "rustls-no-provider"] }
 thiserror = "2.0.18"
 uuid = { version = "1.20.0", features = ["v4", "serde"] }
 url = "2.5.8"

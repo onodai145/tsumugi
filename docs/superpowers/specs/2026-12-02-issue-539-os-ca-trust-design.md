@@ -59,7 +59,7 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 この順を守らないとパニックする。
 
 1. `run()` の先頭: `tls::install_crypto_provider()`(`rustls::crypto::ring::default_provider().install_default()`)。すでに導入済みの `Err` は無視する(テストで 2 回呼んでも落ちない)。
-2. `setup` の中、`AppState::new` の前: Android のみ `tls::init_android()`。`ndk_context` から JavaVM と Context を取り、`rustls_platform_verifier::android::init_with_env` に渡す。`ndk_context` はここで初期化しない(tao が初期化済み。二重初期化は `assert!` でアプリが落ちる。CLAUDE.md の注意)。失敗したらログに残して続行する。以後の接続はエラーになるが、アプリは落ちない。
+2. `setup` の中、`AppState::new` の前: Android のみ `tls::init_android()`。`ndk_context` から JavaVM と Context を取り、`rustls_platform_verifier::android::init_with_env` に渡す。`ndk_context` はここで初期化しない(tao が初期化済み。二重初期化は `assert!` でアプリが落ちる。CLAUDE.md の注意)。失敗したらログに残して続行する。以後、WebSocket は `ws_connector()` が `Err` を返して接続エラー(再接続のバックオフ)になるが、reqwest の https は、上流の検証器が最初のハンドシェイクで「初期化済み」を `expect` で確かめるので panic する(`Err` にできない。実装レビューで判明)。
 3. `AppState::new`: reqwest の `Client` を作る(ここで OS 検証器ができる)。
 4. WebSocket の最初の接続: `tls::ws_connector()` が `ClientConfig` を 1 回だけ作り、`OnceLock<Arc<ClientConfig>>` に入れる。
 
@@ -80,7 +80,8 @@ Issue #539 の元の提案(開発者オプションに、CA(PEM)を追加で信�
 
 ### デスクトップの挙動の変化(承知済み)
 
-- Linux では OS の CA バンドルを起動時に 1 回だけ読み、`webpki-roots` の下限が無くなる。CA バンドルが無い環境(最小構成のディストリビューションで AppImage を動かす場合など)では、これまで通っていた接続が通らなくなる。
+- Linux では `Client` を作るたびに OS の CA バンドルを読み(WebSocket 用の設定は初回だけ)、`webpki-roots` の下限が無くなる。CA バンドルが 1 つも読めない環境(最小構成のディストリビューションで AppImage を動かす場合など)では、reqwest 0.13 が `Client` を作る時点で失敗するので、アプリは**起動できなくなる**(接続が通らなくなるだけ、ではない)。起動の先頭で `tls::preflight()` が確かめ、`ca-certificates` を入れるか `SSL_CERT_FILE` / `SSL_CERT_DIR` で指すよう、原因を説明して止まる(実装レビューで判明。理由の分からない `expect` の panic にしないため)。
+- Windows / macOS のシステムプロキシは、これまでどおり使わない(環境変数のプロキシだけ)。reqwest の `system-proxy` は入れない(0.12 も `default-features = false` で入れていなかった。入れると、プロキシ越しでホスト名の検査 `net_guard` が効かない範囲が広がる)。
 - macOS / Windows は OS の検証 API を使う(失効や不信任の判断も OS に従う)。
 
 ### セキュリティ上の注意
