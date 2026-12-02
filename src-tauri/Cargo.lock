@@ -6899,6 +6899,7 @@ dependencies = [
  "libloading 0.8.9",
  "llama-cpp-2",
  "log",
+ "ndk-context",
  "png",
  "regex",
  "reqwest",

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- システムとユーザーが入れた CA を信頼する(Issue #539)。WebView が直接読む画像などで、
+     私的 CA のサーバーを開けるようにする。デスクトップの WebView が OS のストアを信頼するのと揃える。
+     Rust 側(REST・WebSocket)の検証は OS の検証器が行い、この設定は使われない。 -->
+<network-security-config>
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

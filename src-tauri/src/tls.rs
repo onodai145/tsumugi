@@ -34,6 +34,29 @@ pub(crate) fn ws_connector() -> Result<Connector, rustls::Error> {
     Ok(Connector::Rustls(config))
 }
 
+/// Android で、`rustls-platform-verifier` の Kotlin コンポーネントを呼ぶための JNI の初期化。
+///
+/// tao が `ndk_context` に Application コンテキストと JavaVM を入れてあるので、それを借りる
+/// (`ndk_context` は初期化しない)。reqwest の `Client` を作る前、WebSocket の最初の接続の前に、
+/// 1 回だけ呼ぶ。失敗しても落とさず、呼び出し側がログに残す(以後の TLS 接続がエラーになるだけ)。
+#[cfg(target_os = "android")]
+pub(crate) fn init_android() -> Result<(), String> {
+    use jni::objects::JObject;
+
+    let ctx = ndk_context::android_context();
+    // SAFETY: tao が `initialize_android_context` で入れた、プロセスの間ずっと有効な JavaVM のポインタ。
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
+    vm.attach_current_thread(|env| -> Result<(), jni::errors::Error> {
+        // SAFETY: tao が保持する Application の jobject(グローバル参照)。JNI はグローバル参照も同じように
+        // 受け取る。`JObject` は Drop を持たず(jni 0.22.4 で確認。Drop があるのは `Global` / `Auto` / `Weak`)、
+        // 参照を消さないので、tao の参照を壊さない。このクロージャの外へは持ち出さない
+        // (`init_with_env` は自分で `new_global_ref` して持つ)。
+        let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
+        rustls_platform_verifier::android::init_with_env(env, context)
+    })
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod test_support {
     /// テストのバイナリが始まる前に暗号プロバイダを導入する(`reqwest::Client::new()` を使うテストのため)。

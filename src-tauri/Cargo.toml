@@ -134,6 +134,9 @@ zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rus
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1.0.0"
 jni = "0.22"
+# rustls-platform-verifier の JNI 初期化に、tao が初期化済みの Application コンテキストを借りる(tls.rs)。
+# ndk_context を自分で初期化してはいけない(二重初期化は assert! でアプリが落ちる)。
+ndk-context = "0.1"
 # ローカル翻訳（Issue #603）。Android は ABI を絞らず、ビルドできた ABI すべてで有効にする
 # （build.rs の `llama_target` と同じ条件）。OpenMP と共有 libc++ は使わない。
 llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "955aa2f72463c2535cc5ab894d5d52f27a38cde2", default-features = false, features = ["common", "android-static-stdcxx"], optional = true }

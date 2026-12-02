@@ -281,6 +281,13 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
 
+            // Android の OS 検証器(Kotlin コンポーネント)を使えるようにする(Issue #539)。
+            // reqwest の Client はこのあと(モデル用・AppState::new)で作るので、最初に終えておく。
+            #[cfg(target_os = "android")]
+            if let Err(e) = tls::init_android() {
+                log::error!("android platform verifier init failed: {e}");
+            }
+
             // 設定はプレーンテキスト(JSON)で app_config_dir に、ノートキャッシュは
             // SQLite で app_cache_dir に、それぞれ分けて置く（設定はバックアップしやすく
             // 人が読める形に、キャッシュは破棄しても再取得で復元できるので分離する）。
