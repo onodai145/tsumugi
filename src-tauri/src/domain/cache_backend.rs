@@ -32,7 +32,7 @@ pub enum CacheBackendConfig {
 
 impl CacheBackendConfig {
     /// 保存・接続の前に、`tls` の CA(PEM)を検証して正規化する(`DbTls::validated`)。
-    pub fn with_validated_tls(self, android: bool) -> Result<Self> {
+    pub fn with_validated_tls(self) -> Result<Self> {
         Ok(match self {
             CacheBackendConfig::Sqlite => CacheBackendConfig::Sqlite,
             CacheBackendConfig::Postgres {
@@ -46,7 +46,7 @@ impl CacheBackendConfig {
                 port,
                 database,
                 user,
-                tls: tls.validated(android)?,
+                tls: tls.validated()?,
             },
             CacheBackendConfig::MySql {
                 host,
@@ -59,7 +59,7 @@ impl CacheBackendConfig {
                 port,
                 database,
                 user,
-                tls: tls.validated(android)?,
+                tls: tls.validated()?,
             },
         })
     }
@@ -124,14 +124,13 @@ mod tests {
                 ca_pem: Some("  \n ".into()),
             },
         };
-        let CacheBackendConfig::Postgres { tls, .. } = cfg.with_validated_tls(false).unwrap()
-        else {
+        let CacheBackendConfig::Postgres { tls, .. } = cfg.with_validated_tls().unwrap() else {
             panic!()
         };
         assert_eq!(tls.ca_pem, None);
 
         assert_eq!(
-            CacheBackendConfig::Sqlite.with_validated_tls(true).unwrap(),
+            CacheBackendConfig::Sqlite.with_validated_tls().unwrap(),
             CacheBackendConfig::Sqlite
         );
 
@@ -145,6 +144,6 @@ mod tests {
                 ca_pem: Some("not a pem".into()),
             },
         };
-        assert!(bad.with_validated_tls(false).is_err());
+        assert!(bad.with_validated_tls().is_err());
     }
 }

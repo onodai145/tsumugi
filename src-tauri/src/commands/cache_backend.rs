@@ -24,11 +24,9 @@ pub async fn set_cache_backend(
     config: CacheBackendConfig,
     password: Option<String>,
 ) -> Result<(), String> {
-    // CA(PEM)を検証して正規化する(Issue #540)。接続する前に、不正な入力と Android の PEM 必須を弾く。
+    // CA(PEM)を検証して正規化する(Issue #540)。接続する前に、不正な入力を弾く。
     // 失敗したらバックエンドも設定も変えない。保存するのは、この正規化後の値。
-    let config = config
-        .with_validated_tls(cfg!(target_os = "android"))
-        .map_err(|e| e.to_string())?;
+    let config = config.with_validated_tls().map_err(|e| e.to_string())?;
     let new_backend: std::sync::Arc<dyn crate::store::note_cache::NoteCacheBackend> = match &config
     {
         CacheBackendConfig::Sqlite => {

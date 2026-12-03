@@ -39,19 +39,13 @@ pub struct DbTls {
 
 impl DbTls {
     /// 保存・接続の前に呼ぶ。`ca_pem` を検証して前後の空白を落とす(空白だけなら `None`)。
-    /// `android` が真で検証系のモードのとき、`ca_pem` が無ければ `Error::Invalid`
-    /// (Android は sqlx が OS の CA を読めないので、必ず失敗する接続を待たせない)。
-    pub fn validated(mut self, android: bool) -> Result<Self> {
+    /// 検証系のモードでも `ca_pem` は要らない: デスクトップは sqlx が OS のストアを読み、Android は
+    /// `os_ca.rs` が JNI で OS の CA を取り出して足す(Issue #741)。
+    pub fn validated(mut self) -> Result<Self> {
         self.ca_pem = match self.ca_pem.as_deref() {
             Some(raw) => validate_ca_pem(raw)?,
             None => None,
         };
-        if android && self.mode.verifies() && self.ca_pem.is_none() {
-            return Err(Error::Invalid(
-                "CA certificate (PEM) is required on Android when verifying the server certificate"
-                    .into(),
-            ));
-        }
         Ok(self)
     }
 
@@ -154,7 +148,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(padded),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         assert_eq!(t.ca_pem.as_deref(), Some(p.trim()));
     }
@@ -166,7 +160,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(two.clone()),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         // 保存される形(空行なしで連結)ではなく、同じ 2 件の証明書が読めることを確かめる。
         let read = |pem: &str| -> Vec<CertificateDer<'static>> {
@@ -186,7 +180,7 @@ mod tests {
                 mode: DbTlsMode::Prefer,
                 ca_pem: Some(raw.into()),
             }
-            .validated(false)
+            .validated()
             .unwrap();
             assert_eq!(t.ca_pem, None, "{raw:?}");
         }
@@ -202,7 +196,7 @@ mod tests {
                 mode: DbTlsMode::VerifyCa,
                 ca_pem: Some(raw.into()),
             }
-            .validated(false)
+            .validated()
             .unwrap_err();
             assert!(
                 matches!(err, crate::error::Error::Invalid(_)),
@@ -219,7 +213,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(raw),
         }
-        .validated(false)
+        .validated()
         .unwrap_err();
         assert!(err.to_string().contains("private key"), "{err}");
     }
@@ -236,7 +230,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(noisy),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         let saved = t.ca_pem.unwrap();
         for leaked in [
@@ -258,29 +252,18 @@ mod tests {
         assert_eq!(before, after);
     }
 
+    /// 検証系のモードでも、CA(PEM)が無くてよい(デスクトップは OS のストアを、Android は JNI で取り出した OS の CA を使う)。
     #[test]
-    fn android_requires_a_ca_for_verify_modes_only() {
-        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
-            let err = DbTls { mode, ca_pem: None }.validated(true).unwrap_err();
-            assert!(matches!(err, crate::error::Error::Invalid(_)), "{err}");
-            // PEM があれば通る。
-            DbTls {
-                mode,
-                ca_pem: Some(pem()),
-            }
-            .validated(true)
-            .unwrap();
+    fn verify_modes_do_not_require_a_ca() {
+        for mode in [
+            DbTlsMode::Prefer,
+            DbTlsMode::Require,
+            DbTlsMode::VerifyCa,
+            DbTlsMode::VerifyFull,
+        ] {
+            let t = DbTls { mode, ca_pem: None }.validated().unwrap();
+            assert_eq!(t.ca_pem, None, "{mode:?}");
         }
-        for mode in [DbTlsMode::Prefer, DbTlsMode::Require] {
-            DbTls { mode, ca_pem: None }.validated(true).unwrap();
-        }
-        // デスクトップでは PEM なしでも通る(OS のストアを使う)。
-        DbTls {
-            mode: DbTlsMode::VerifyFull,
-            ca_pem: None,
-        }
-        .validated(false)
-        .unwrap();
     }
 
     #[test]
