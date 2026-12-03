@@ -49,22 +49,24 @@ pub(crate) fn os_ca_pem() -> Option<String>
 pub(crate) fn merge_root_pems(os: Option<String>, user: Option<&str>) -> Option<String>
 
 /// sqlx に渡すルート(PEM)。検証系のモードのときだけ、OS の CA + 設定の CA。
-pub(crate) fn root_pem_for_connect(tls: &DbTls) -> Option<String>
+/// `async`: Android の JNI を `spawn_blocking` に入れるため。
+pub(crate) async fn root_pem_for_connect(tls: &DbTls) -> Option<String>
 ```
 
 - `os_ca_pem()` の Android 実装は、`tls.rs` の `init_android()` と同じやり方(`ndk_context` から JavaVM を作り、`attach_current_thread`)で、次を呼ぶ。
   1. `KeyStore.getInstance("AndroidCAStore")` → `load(null)`
   2. `aliases()`(`Enumeration<String>`)を `hasMoreElements` / `nextElement` で回す
   3. 各 alias で `getCertificate(alias)` → `getEncoded()`(DER の `byte[]`)
-  4. DER を PEM に直す(`domain::db_tls` の `encode_certificates` を、DER のスライスを受ける `pub(crate)` にして使う)
-- ローカル参照は、alias ごとに `with_local_frame` で解放する(JNI の既定のローカル参照の上限は 512 で、alias が 130 件以上あり、1 件で複数の参照を作るため)。Java の例外は、そのたびに確認して `exception_clear` し、`Err` にする。
+  4. rustls が使えない DER を除く(`keep_usable_roots`)。sqlx は、渡された PEM の証明書を 1 件でも `RootCertStore` に足せないと接続全体を失敗させる(デスクトップの OS のルートは、読めないものを警告で飛ばす)ので、OEM や古いユーザー CA の変則的な証明書で、正しい設定の接続まで失敗しないよう、渡す前に sqlx と同じ `RootCertStore::add` で足せるものだけを残す
+  5. DER を PEM に直す(`domain::db_tls` の `der_to_pem`。DER のスライスを受ける `pub(crate)`)
+- ローカル参照は、alias ごとに `with_local_frame` で解放する(JNI の既定のローカル参照の上限は 512 で、alias が 130 件以上あり、1 件で複数の参照を作るため)。Java の例外は、そのたびに確認して `exception_clear` する。alias 1 件の失敗は、その alias だけを飛ばして続ける(全部を捨てない)。飛ばした件数と、`MAX_ALIASES`(4096)で打ち切ったことは、`log::warn!` に出す。JNI 全体が失敗したときだけ `Err` にして、次の項の `None` になる。
 - 失敗(JNI の初期化前、例外、alias が 0 件など)したときは、`log::warn!` を出して `None` を返す。**検証は省かない**: ルートは設定の CA(PEM)だけになり、足りなければ従来どおり `UnknownIssuer` などで接続が失敗する(`TLS error:` の見出しになる)。
 - 取り出しは、`connect()` のたびに 1 回(プールを作るとき)。ユーザーが後から CA を入れた場合は、次の `connect()` から効く。CA は 130〜150 件(PEM で 200KB 弱)で、sqlx は接続のたびに `ssl_root_cert_from_pem` の PEM を読み直すが、数 ms で済む。
 - `connect()` は `async` なので、JNI の呼び出しは `tokio::task::spawn_blocking` に入れる。
 
 ### つなぐ(両バックエンド)
 
-`PostgresBackend::connect` / `MySqlBackend::connect` の `params.tls.ca_pem_for_connect()` を、`root_pem_for_connect(&params.tls)` に置き換える。`Prefer` / `Require` は証明書を検証しないので、今までどおり何も渡さない(OS の CA も取り出さない)。デスクトップでは `os_ca_pem()` が `None` なので、渡す PEM は従来と同じ(設定の CA だけ)。
+`PostgresBackend::connect` / `MySqlBackend::connect` の `params.tls.ca_pem_for_connect()` を、`root_pem_for_connect(&params.tls).await` に置き換える(`DbTls::ca_pem_for_connect` は使われなくなるので削除する)。`Prefer` / `Require` は証明書を検証しないので、今までどおり何も渡さない(OS の CA も取り出さない)。デスクトップでは `os_ca_pem()` が `None` なので、渡す PEM は従来と同じ(設定の CA だけ)。
 
 ### 「Android で PEM 必須」をやめる
 
@@ -84,7 +86,8 @@ pub(crate) fn root_pem_for_connect(tls: &DbTls) -> Option<String>
 - **単体**(Rust、デスクトップで走る):
   - `merge_root_pems`: 両方なし → `None`、片方だけ、両方(連結して、証明書が全部読める)、空白だけの設定の CA。
   - `root_pem_for_connect`: `Prefer` / `Require` は `None`(設定の CA があっても)、検証系は設定の CA を返す(デスクトップでは OS の CA が無いので、設定の CA だけ)。
-  - `encode_certificates`(DER → PEM): `rcgen` の証明書で、PEM に直して読み直した DER が元と同じ。複数件。
+  - `der_to_pem`(DER → PEM): `rcgen` の証明書で、PEM に直して読み直した DER が元と同じ。複数件。`Vec<u8>` も受け取れる。
+  - `keep_usable_roots`: rustls が使えない DER(壊れたバイト列、空)を除き、使えるものだけを順序どおり残す。
   - `DbTls::validated(self)`: Android の PEM 必須の期待を外し、検証系のモードで PEM なしが通る。
 - **フロント**(Vitest): スマホ(`isMobilePlatform` が真)でも、検証系のモードで PEM が空のまま保存できる。ヒントが出ない。
 - **Android のビルド**: `cargo check --lib --target aarch64-linux-android --no-default-features --features custom-protocol`(JNI のコードは `cfg(target_os = "android")` の中なので、これで型が確かめられる)。CI の `android-build` ジョブも見る。
@@ -100,4 +103,4 @@ pub(crate) fn root_pem_for_connect(tls: &DbTls) -> Option<String>
 - `jni` 0.22.4 で、`find_class` / `call_static_method` / `call_method` / `with_local_frame` / 配列の変換が、この用途でどう書けるか(`tls.rs` の `init_android()` の書き方に合わせる)。`cargo check --target …-android` で確かめる。
 - `AndroidCAStore` の `aliases()` が、ユーザー CA(`user:` で始まる alias)を、アプリのプロセスから返すこと(エミュレーターで確認)。`adb root` で置いたファイルを、実際のユーザー CA の追加と同じように読むこと。
 - `attach_current_thread` を tokio のワーカー(`spawn_blocking`)から呼べること。
-- `encode_certificates` を DER の `&[impl AsRef<[u8]>]` を受ける形にしても、`validate_ca_pem` の既存のテストが通ること。
+- `der_to_pem` を DER の `&[impl AsRef<[u8]>]` を受ける形にしても、`validate_ca_pem` の既存のテストが通ること。

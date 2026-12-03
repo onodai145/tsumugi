@@ -163,11 +163,15 @@ mod android {
             .l()?;
 
         let mut out = Vec::new();
+        let mut skipped = 0usize;
+        // 上限に達する前に `hasMoreElements` が偽になれば、`false`(全部回った)。
+        let mut hit_cap = true;
         for _ in 0..MAX_ALIASES {
             let more = env
                 .call_method(&aliases, jni_str!("hasMoreElements"), jni_sig!("()Z"), &[])?
                 .z()?;
             if !more {
+                hit_cap = false;
                 break;
             }
             // alias ごとにローカル参照を解放する(既定の上限 512 を、130 件超の alias で超えるため)。
@@ -205,9 +209,18 @@ mod android {
                     if env.exception_check() {
                         env.exception_clear();
                     }
+                    skipped += 1;
                     log::debug!("AndroidCAStore の alias を 1 件飛ばした: {e}");
                 }
             }
+        }
+        if hit_cap {
+            log::warn!(
+                "AndroidCAStore の alias が上限({MAX_ALIASES} 件)に達したので、残りは読まなかった"
+            );
+        }
+        if skipped > 0 {
+            log::warn!("AndroidCAStore の alias を {skipped} 件飛ばした(読み出しに失敗)");
         }
         Ok(out)
     }

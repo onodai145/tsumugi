@@ -48,15 +48,6 @@ impl DbTls {
         };
         Ok(self)
     }
-
-    /// sqlx に渡す CA。検証系のモードのときだけ返す(`Prefer` / `Require` は証明書を検証しない)。
-    pub fn ca_pem_for_connect(&self) -> Option<&str> {
-        if self.mode.verifies() {
-            self.ca_pem.as_deref()
-        } else {
-            None
-        }
-    }
 }
 
 /// CA 証明書(PEM)を検証し、前後の空白を落として返す。空白だけなら `None`。
@@ -263,23 +254,6 @@ mod tests {
         ] {
             let t = DbTls { mode, ca_pem: None }.validated().unwrap();
             assert_eq!(t.ca_pem, None, "{mode:?}");
-        }
-    }
-
-    #[test]
-    fn ca_pem_is_passed_to_connect_only_for_verify_modes() {
-        let p = pem();
-        for (mode, expected) in [
-            (DbTlsMode::Prefer, None),
-            (DbTlsMode::Require, None),
-            (DbTlsMode::VerifyCa, Some(p.as_str())),
-            (DbTlsMode::VerifyFull, Some(p.as_str())),
-        ] {
-            let t = DbTls {
-                mode,
-                ca_pem: Some(p.clone()),
-            };
-            assert_eq!(t.ca_pem_for_connect(), expected, "{mode:?}");
         }
     }
 
