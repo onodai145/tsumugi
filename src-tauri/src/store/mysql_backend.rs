@@ -5,7 +5,8 @@
 //! (MySQLネイティブ)、UPSERTは`ON DUPLICATE KEY UPDATE`/`INSERT IGNORE`を使う
 //! (設計書「Phase 3設計: MySqlBackend」参照)。
 
-use crate::error::Result;
+use crate::domain::{DbTls, DbTlsMode};
+use crate::error::{Error, Result};
 use sea_query::{Alias, ColumnDef, Index, IndexOrder, MysqlQueryBuilder, Table};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlSslMode};
 use sqlx::Executor;
@@ -16,6 +17,17 @@ pub(crate) struct MySqlConnectParams {
     pub database: String,
     pub user: String,
     pub password: String,
+    pub tls: DbTls,
+}
+
+/// 設定の TLS モードを sqlx のモードに対応づける(Issue #540)。
+pub(crate) fn mysql_ssl_mode(mode: DbTlsMode) -> MySqlSslMode {
+    match mode {
+        DbTlsMode::Prefer => MySqlSslMode::Preferred,
+        DbTlsMode::Require => MySqlSslMode::Required,
+        DbTlsMode::VerifyCa => MySqlSslMode::VerifyCa,
+        DbTlsMode::VerifyFull => MySqlSslMode::VerifyIdentity,
+    }
 }
 
 pub(crate) struct MySqlBackend {
@@ -23,20 +35,20 @@ pub(crate) struct MySqlBackend {
 }
 
 impl MySqlBackend {
-    /// MySQLへ接続する。TLSモードは`MySqlSslMode::Preferred`(sqlxのデフォルトと同じ)を
-    /// 明示的に指定している — 既定値に暗黙に頼るのではなく、選択を監査可能にするため。
-    /// `Required`/`VerifyCa`/`VerifyIdentity`は使わない: このアプリはユーザーが自由に
-    /// 設定した任意のMySQL/MariaDBインスタンス(TLS未設定のLAN/ホームラボ環境を含む)へ
-    /// 接続するため、TLSを強制すると正当な構成が接続できなくなる
-    /// (`PostgresBackend::connect`と同じ理由・同じ規約)。
+    /// MySQLへ接続する。TLSモードは設定(`params.tls`)で選ぶ。既定は`Preferred`(Issue #540)で、
+    /// 証明書は検証しない(`PostgresBackend::connect`と同じ理由・同じ規約)。
+    /// 検証系のモードでは、OSのストアのCAに加えて`params.tls.ca_pem`を信頼する。
     pub(crate) async fn connect(params: &MySqlConnectParams) -> Result<Self> {
-        let opts = MySqlConnectOptions::new()
+        let mut opts = MySqlConnectOptions::new()
             .host(&params.host)
             .port(params.port)
             .database(&params.database)
             .username(&params.user)
             .password(&params.password)
-            .ssl_mode(MySqlSslMode::Preferred);
+            .ssl_mode(mysql_ssl_mode(params.tls.mode));
+        if let Some(pem) = params.tls.ca_pem_for_connect() {
+            opts = opts.ssl_ca_from_pem(pem.as_bytes().to_vec());
+        }
         // 起動パス(`lib.rs::run()`内の`block_on`)からも呼ばれるため、sqlxの既定30秒だと
         // 到達不能/誤設定ホストでアプリの起動が最大30秒ブロックされうる。5秒に短縮する
         // (`PostgresBackend::connect`と同じ規約)。
@@ -44,7 +56,8 @@ impl MySqlBackend {
             .max_connections(5)
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect_with(opts)
-            .await?;
+            .await
+            .map_err(Error::from_db_connect)?;
         ensure_schema(&pool).await?;
         Ok(Self { pool })
     }
@@ -1561,6 +1574,27 @@ mod tests {
         testcontainers::{runners::AsyncRunner, ContainerAsync},
     };
 
+    #[test]
+    fn tls_mode_maps_to_the_matching_mysql_ssl_mode() {
+        use crate::domain::DbTlsMode;
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::Prefer),
+            MySqlSslMode::Preferred
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::Require),
+            MySqlSslMode::Required
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::VerifyCa),
+            MySqlSslMode::VerifyCa
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::VerifyFull),
+            MySqlSslMode::VerifyIdentity
+        ));
+    }
+
     /// Docker上の使い捨てMySQLへ接続し、スキーマが2回適用してもエラーにならず
     /// (冪等)、テーブルが実際に作成されることを確認する。CI常時実行はしない方針
     /// (`#[ignore]`、既存のPostgres統合テストと同様)。
@@ -1681,6 +1715,7 @@ mod tests {
             database: "test".into(),
             user: "root".into(),
             password: "".into(),
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note")
@@ -1843,6 +1878,7 @@ mod tests {
             database,
             user: "root".into(),
             password,
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         TestBackend {
@@ -1863,6 +1899,7 @@ mod tests {
             database: "test".into(),
             user: "root".into(),
             password: "".into(),
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         TestBackend {
@@ -2687,5 +2724,175 @@ mod tests {
         s.forget_account_notes("acc1").await.unwrap();
         assert!(!s.account_has_note("acc1", "n2").await.unwrap());
         assert!(s.account_has_note("acc2", "n2").await.unwrap());
+    }
+
+    // ---- TLS(Issue #540) ----
+
+    use crate::domain::{DbTls, DbTlsMode};
+    use crate::tls_testutil::TestPki;
+    use testcontainers_modules::testcontainers::{
+        core::{IntoContainerPort, WaitFor},
+        GenericImage, ImageExt,
+    };
+
+    struct TlsServer {
+        _container: ContainerAsync<GenericImage>,
+        port: u16,
+    }
+
+    /// `TSUMUGI_TEST_MYSQL_TLS_IMAGE`(`名前:タグ`。既定 `mysql:8.1`)のイメージで、TLS の設定を渡して起動する。
+    /// `pki` が `None` のときは、TLS を無効にした(`--skip-ssl`)サーバー。MariaDB(`mariadb:11.4` など)でも同じ。
+    async fn tls_server(pki: Option<&TestPki>) -> TlsServer {
+        let image =
+            std::env::var("TSUMUGI_TEST_MYSQL_TLS_IMAGE").unwrap_or_else(|_| "mysql:8.1".into());
+        let (name, tag) = image.split_once(':').unwrap();
+        let base = GenericImage::new(name, tag)
+            .with_exposed_port(3306.tcp())
+            // 初期化用の一時サーバーは `port: 0`。本番のサーバーだけが `port: 3306` を出す。
+            .with_wait_for(WaitFor::message_on_stderr("port: 3306"))
+            // root のパスワードなし(MySQL と MariaDB で環境変数の名前が違うので両方渡す)。
+            .with_env_var("MYSQL_ALLOW_EMPTY_PASSWORD", "yes")
+            .with_env_var("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "1")
+            // `mysql` はシステム用のスキーマ(`user` テーブルが別の形で既にある)なので、専用の DB `test` を作らせる。
+            .with_env_var("MYSQL_DATABASE", "test")
+            .with_env_var("MARIADB_DATABASE", "test");
+        let container = match pki {
+            Some(pki) => base
+                .with_copy_to("/certs/ca.crt", pki.ca_pem.clone().into_bytes())
+                .with_copy_to(
+                    "/certs/server.crt",
+                    pki.server_cert_pem.clone().into_bytes(),
+                )
+                .with_copy_to("/certs/server.key", pki.server_key_pem.clone().into_bytes())
+                .with_cmd([
+                    "--ssl-ca=/certs/ca.crt",
+                    "--ssl-cert=/certs/server.crt",
+                    "--ssl-key=/certs/server.key",
+                ])
+                .start()
+                .await
+                .unwrap(),
+            None => base.with_cmd(["--skip-ssl"]).start().await.unwrap(),
+        };
+        let port = container.get_host_port_ipv4(3306).await.unwrap();
+        TlsServer {
+            _container: container,
+            port,
+        }
+    }
+
+    fn tls_params(port: u16, tls: DbTls) -> MySqlConnectParams {
+        MySqlConnectParams {
+            host: "127.0.0.1".into(),
+            port,
+            database: "test".into(),
+            user: "root".into(),
+            password: "".into(),
+            tls,
+        }
+    }
+
+    fn tls(mode: DbTlsMode, ca_pem: Option<&str>) -> DbTls {
+        DbTls {
+            mode,
+            ca_pem: ca_pem.map(str::to_string),
+        }
+    }
+
+    /// 接続が実際に TLS で暗号化されていること(`Ssl_cipher` が空でない)。
+    async fn assert_encrypted(b: &MySqlBackend) {
+        let (_, cipher): (String, String) = sqlx::query_as("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+        assert!(!cipher.is_empty(), "the connection is not encrypted");
+    }
+
+    async fn assert_tls_error(params: MySqlConnectParams, what: &str) {
+        match MySqlBackend::connect(&params).await {
+            Ok(_) => panic!("{what}: connected, but it should have been rejected"),
+            Err(e) => assert!(e.to_string().contains("TLS error:"), "{what}: {e}"),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn tls_modes_against_a_private_ca_server() {
+        let pki = TestPki::new(&["127.0.0.1"]);
+        let server = tls_server(Some(&pki)).await;
+        let port = server.port;
+
+        for mode in [DbTlsMode::Prefer, DbTlsMode::Require] {
+            let b = MySqlBackend::connect(&tls_params(port, tls(mode, None)))
+                .await
+                .unwrap();
+            assert_encrypted(&b).await;
+        }
+
+        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
+            let b = MySqlBackend::connect(&tls_params(port, tls(mode, Some(&pki.ca_pem))))
+                .await
+                .unwrap();
+            assert_encrypted(&b).await;
+        }
+
+        let other = TestPki::unrelated_ca_pem();
+        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
+            assert_tls_error(
+                tls_params(port, tls(mode, None)),
+                &format!("{mode:?} without a CA"),
+            )
+            .await;
+            assert_tls_error(
+                tls_params(port, tls(mode, Some(&other))),
+                &format!("{mode:?} with another CA"),
+            )
+            .await;
+        }
+    }
+
+    /// ホスト名(接続先 `127.0.0.1`)が証明書の SAN に無いとき、`VerifyFull`(MySQL では VerifyIdentity)だけが拒否する。
+    #[tokio::test]
+    #[ignore]
+    async fn verify_full_rejects_a_hostname_mismatch_but_verify_ca_accepts() {
+        let pki = TestPki::new(&["db.example.test"]);
+        let server = tls_server(Some(&pki)).await;
+        let port = server.port;
+
+        let b = MySqlBackend::connect(&tls_params(
+            port,
+            tls(DbTlsMode::VerifyCa, Some(&pki.ca_pem)),
+        ))
+        .await
+        .unwrap();
+        assert_encrypted(&b).await;
+
+        assert_tls_error(
+            tls_params(port, tls(DbTlsMode::VerifyFull, Some(&pki.ca_pem))),
+            "VerifyFull with a mismatched hostname",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn require_and_verify_fail_on_a_server_without_tls_but_prefer_connects() {
+        let server = tls_server(None).await;
+        let port = server.port;
+
+        MySqlBackend::connect(&tls_params(port, tls(DbTlsMode::Prefer, None)))
+            .await
+            .unwrap();
+        for mode in [
+            DbTlsMode::Require,
+            DbTlsMode::VerifyCa,
+            DbTlsMode::VerifyFull,
+        ] {
+            assert_tls_error(
+                tls_params(port, tls(mode, None)),
+                &format!("{mode:?} without server TLS"),
+            )
+            .await;
+        }
     }
 }

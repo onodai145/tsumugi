@@ -593,8 +593,10 @@ export type BackgroundMedia = {
 /**
  *  note cacheのバックエンド選択(Issue #115 Phase 2/3)。パスワードはここに含まず、
  *  OS keyringへ別途保存する(`session`モジュール参照。Postgres/MySQLで単一スロットを共用)。
+ *  `tls`(Issue #540)は、無い設定 JSON では既定値(`Prefer` + CA なし = 従来の挙動)になる。
+ *  CA 証明書は公開情報なので、キーリングではなくここ(設定 JSON)に持つ。
  */
-export type CacheBackendConfig = { type: "sqlite" } | { type: "postgres"; host: string; port: number; database: string; user: string } | { type: "mySql"; host: string; port: number; database: string; user: string };
+export type CacheBackendConfig = { type: "sqlite" } | { type: "postgres"; host: string; port: number; database: string; user: string; tls?: DbTls } | { type: "mySql"; host: string; port: number; database: string; user: string; tls?: DbTls };
 
 export type CharacterInfo = {
 	name: string,
@@ -756,6 +758,24 @@ export type CustomTheme = {
 	name: string,
 	colors: ThemeColors,
 };
+
+/**  接続の TLS 設定。`#[serde(default)]` なので、欠けた項目は既定値(`Prefer` + CA なし)になる。 */
+export type DbTls = {
+	mode?: DbTlsMode,
+	/**  追加で信頼する CA 証明書(PEM)。検証系のモードでだけ使う。OS のストアの CA に足される。 */
+	caPem?: string | null,
+};
+
+/**  TLS のモード。Postgres と MySQL / MariaDB で同じ意味にする。 */
+export type DbTlsMode = 
+/**  TLS が使えれば使い、使えなければ平文(現状。証明書は検証しない)。 */
+"prefer" | 
+/**  TLS 必須。証明書は検証しない(盗聴は防げるが、中間者攻撃は防げない)。 */
+"require" | 
+/**  TLS 必須 + 証明書(CA)を検証する。ホスト名は見ない。 */
+"verifyCa" | 
+/**  TLS 必須 + 証明書と、接続先のホスト名を検証する。 */
+"verifyFull";
 
 /**
  *  キャッシュhit/fallback回数のスナップショット(Issue #241)。BackstageのメトリクスUI用。

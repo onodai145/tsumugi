@@ -30,6 +30,8 @@ mod state;
 mod store;
 mod stream;
 mod tls;
+#[cfg(test)]
+mod tls_testutil;
 mod translate;
 mod tts;
 
@@ -417,11 +419,11 @@ pub fn run() {
                 domain::CacheBackendConfig::Sqlite => {
                     std::sync::Arc::new(store::SqliteBackend::new(cache_conn))
                 }
-                domain::CacheBackendConfig::Postgres { host, port, database, user } => {
+                domain::CacheBackendConfig::Postgres { host, port, database, user, tls } => {
                     match session::load_cache_backend_password() {
                         Ok(Some(password)) => {
                             let params = store::postgres_backend::PostgresConnectParams {
-                                host, port, database, user, password,
+                                host, port, database, user, password, tls,
                             };
                             match tauri::async_runtime::block_on(store::postgres_backend::PostgresBackend::connect(&params)) {
                                 Ok(backend) => std::sync::Arc::new(backend),
@@ -443,11 +445,11 @@ pub fn run() {
                         }
                     }
                 }
-                domain::CacheBackendConfig::MySql { host, port, database, user } => {
+                domain::CacheBackendConfig::MySql { host, port, database, user, tls } => {
                     match session::load_cache_backend_password() {
                         Ok(Some(password)) => {
                             let params = store::mysql_backend::MySqlConnectParams {
-                                host, port, database, user, password,
+                                host, port, database, user, password, tls,
                             };
                             match tauri::async_runtime::block_on(store::mysql_backend::MySqlBackend::connect(&params)) {
                                 Ok(backend) => std::sync::Arc::new(backend),

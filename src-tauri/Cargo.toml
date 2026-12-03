@@ -85,7 +85,10 @@ rodio = "0.22"
 # 読み上げが追いつかないときの引き伸ばし(Issue #703)。版を固定する。上げるときは差分を読む。
 wsola = "=0.3.0"
 async-trait = "0.1.92"
-sqlx = { version = "0.9.0", default-features = false, features = ["mysql", "postgres", "runtime-tokio", "tls-rustls"] }
+# DB キャッシュ(Issue #540)。TLS のルートは OS のストア(rustls-native-certs)。検証系のモードで、OS に入れた私的 CA を
+# 信頼するため。sqlx は検証器を差し込む口を持たないので、#539 の rustls-platform-verifier は使えない。Android は
+# OS のストアを読めず、設定の CA(PEM)だけが頼り(domain/db_tls.rs)。暗号プロバイダは ring のまま。
+sqlx = { version = "0.9.0", default-features = false, features = ["mysql", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-mysql", "backend-postgres", "derive"] }
 sha2 = "0.10"
 fs4 = "1.1.0"
@@ -150,6 +153,8 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
 [dev-dependencies]
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }
+# テスト用の使い捨て CA とサーバー証明書(Issue #540)。暗号は ring だけ(aws-lc-sys を増やさない)。
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 wiremock = "0.6"
 # rustls-no-provider の reqwest は、暗号プロバイダを導入する前に Client を作るとパニックする。
