@@ -30,7 +30,8 @@ pub(crate) async fn root_pem_for_connect(tls: &DbTls) -> Option<String> {
     merge_root_pems(os_ca_pem_blocking().await, tls.ca_pem.as_deref())
 }
 
-/// Android の JNI は同期でブロックするので、`spawn_blocking` に入れる。デスクトップでは何もしない。
+/// Android の JNI は同期でブロックするので、`spawn_blocking` に入れる。デスクトップの `os_ca_pem()` は
+/// 何もせず `None` を返すだけなので、そのまま呼ぶ。
 #[cfg(target_os = "android")]
 async fn os_ca_pem_blocking() -> Option<String> {
     tokio::task::spawn_blocking(os_ca_pem).await.ok().flatten()
@@ -38,7 +39,7 @@ async fn os_ca_pem_blocking() -> Option<String> {
 
 #[cfg(not(target_os = "android"))]
 async fn os_ca_pem_blocking() -> Option<String> {
-    None
+    os_ca_pem()
 }
 
 /// Android の OS の CA(システム CA とユーザー CA)を PEM にして返す。Android 以外は `None`。
