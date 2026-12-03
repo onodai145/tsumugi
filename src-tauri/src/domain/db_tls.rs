@@ -39,29 +39,14 @@ pub struct DbTls {
 
 impl DbTls {
     /// 保存・接続の前に呼ぶ。`ca_pem` を検証して前後の空白を落とす(空白だけなら `None`)。
-    /// `android` が真で検証系のモードのとき、`ca_pem` が無ければ `Error::Invalid`
-    /// (Android は sqlx が OS の CA を読めないので、必ず失敗する接続を待たせない)。
-    pub fn validated(mut self, android: bool) -> Result<Self> {
+    /// 検証系のモードでも `ca_pem` は要らない: デスクトップは sqlx が OS のストアを読み、Android は
+    /// `os_ca.rs` が JNI で OS の CA を取り出して足す(Issue #741)。
+    pub fn validated(mut self) -> Result<Self> {
         self.ca_pem = match self.ca_pem.as_deref() {
             Some(raw) => validate_ca_pem(raw)?,
             None => None,
         };
-        if android && self.mode.verifies() && self.ca_pem.is_none() {
-            return Err(Error::Invalid(
-                "CA certificate (PEM) is required on Android when verifying the server certificate"
-                    .into(),
-            ));
-        }
         Ok(self)
-    }
-
-    /// sqlx に渡す CA。検証系のモードのときだけ返す(`Prefer` / `Require` は証明書を検証しない)。
-    pub fn ca_pem_for_connect(&self) -> Option<&str> {
-        if self.mode.verifies() {
-            self.ca_pem.as_deref()
-        } else {
-            None
-        }
     }
 }
 
@@ -87,16 +72,16 @@ fn validate_ca_pem(raw: &str) -> Result<Option<String>> {
     }
     // 入力をそのまま保存せず、読めた証明書だけから PEM を作り直す。証明書以外の内容(PEM でない
     // 秘密の断片・コメント・他の種類の PEM)が、設定 JSON に残らないようにするため。
-    Ok(Some(encode_certificates(&certs)))
+    Ok(Some(der_to_pem(&certs)))
 }
 
 /// 証明書(DER)を、PEM(`CERTIFICATE`、64 文字で折り返し、LF)に直して、空行なしで連結する。
-fn encode_certificates(certs: &[CertificateDer<'_>]) -> String {
+/// 設定の CA(PEM)の正規化と、Android の OS の CA(JNI で取り出した DER)の両方で使う。
+pub(crate) fn der_to_pem(ders: &[impl AsRef<[u8]>]) -> String {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    certs
-        .iter()
-        .map(|cert| {
-            let b64 = STANDARD.encode(cert.as_ref());
+    ders.iter()
+        .map(|der| {
+            let b64 = STANDARD.encode(der.as_ref());
             let body = b64
                 .as_bytes()
                 .chunks(64)
@@ -154,7 +139,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(padded),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         assert_eq!(t.ca_pem.as_deref(), Some(p.trim()));
     }
@@ -166,7 +151,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(two.clone()),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         // 保存される形(空行なしで連結)ではなく、同じ 2 件の証明書が読めることを確かめる。
         let read = |pem: &str| -> Vec<CertificateDer<'static>> {
@@ -186,7 +171,7 @@ mod tests {
                 mode: DbTlsMode::Prefer,
                 ca_pem: Some(raw.into()),
             }
-            .validated(false)
+            .validated()
             .unwrap();
             assert_eq!(t.ca_pem, None, "{raw:?}");
         }
@@ -202,7 +187,7 @@ mod tests {
                 mode: DbTlsMode::VerifyCa,
                 ca_pem: Some(raw.into()),
             }
-            .validated(false)
+            .validated()
             .unwrap_err();
             assert!(
                 matches!(err, crate::error::Error::Invalid(_)),
@@ -219,7 +204,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(raw),
         }
-        .validated(false)
+        .validated()
         .unwrap_err();
         assert!(err.to_string().contains("private key"), "{err}");
     }
@@ -236,7 +221,7 @@ mod tests {
             mode: DbTlsMode::VerifyCa,
             ca_pem: Some(noisy),
         }
-        .validated(false)
+        .validated()
         .unwrap();
         let saved = t.ca_pem.unwrap();
         for leaked in [
@@ -258,45 +243,43 @@ mod tests {
         assert_eq!(before, after);
     }
 
+    /// 検証系のモードでも、CA(PEM)が無くてよい(デスクトップは OS のストアを、Android は JNI で取り出した OS の CA を使う)。
     #[test]
-    fn android_requires_a_ca_for_verify_modes_only() {
-        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
-            let err = DbTls { mode, ca_pem: None }.validated(true).unwrap_err();
-            assert!(matches!(err, crate::error::Error::Invalid(_)), "{err}");
-            // PEM があれば通る。
-            DbTls {
-                mode,
-                ca_pem: Some(pem()),
-            }
-            .validated(true)
-            .unwrap();
+    fn verify_modes_do_not_require_a_ca() {
+        for mode in [
+            DbTlsMode::Prefer,
+            DbTlsMode::Require,
+            DbTlsMode::VerifyCa,
+            DbTlsMode::VerifyFull,
+        ] {
+            let t = DbTls { mode, ca_pem: None }.validated().unwrap();
+            assert_eq!(t.ca_pem, None, "{mode:?}");
         }
-        for mode in [DbTlsMode::Prefer, DbTlsMode::Require] {
-            DbTls { mode, ca_pem: None }.validated(true).unwrap();
-        }
-        // デスクトップでは PEM なしでも通る(OS のストアを使う)。
-        DbTls {
-            mode: DbTlsMode::VerifyFull,
-            ca_pem: None,
-        }
-        .validated(false)
-        .unwrap();
     }
 
+    /// DER を PEM に直して読み直すと、同じ証明書が読める。複数件も、空行なしで連結される。
     #[test]
-    fn ca_pem_is_passed_to_connect_only_for_verify_modes() {
-        let p = pem();
-        for (mode, expected) in [
-            (DbTlsMode::Prefer, None),
-            (DbTlsMode::Require, None),
-            (DbTlsMode::VerifyCa, Some(p.as_str())),
-            (DbTlsMode::VerifyFull, Some(p.as_str())),
-        ] {
-            let t = DbTls {
-                mode,
-                ca_pem: Some(p.clone()),
-            };
-            assert_eq!(t.ca_pem_for_connect(), expected, "{mode:?}");
-        }
+    fn der_to_pem_roundtrips_one_and_several_certificates() {
+        let a = pem();
+        let b = TestPki::unrelated_ca_pem();
+        let read = |pem: &str| -> Vec<CertificateDer<'static>> {
+            CertificateDer::pem_slice_iter(pem.as_bytes())
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let ders: Vec<CertificateDer<'static>> = [read(&a), read(&b)].concat();
+
+        let one = der_to_pem(&ders[..1]);
+        assert_eq!(read(&one), ders[..1].to_vec());
+        assert!(one.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        assert!(one.ends_with("-----END CERTIFICATE-----"));
+
+        let two = der_to_pem(&ders);
+        assert_eq!(read(&two), ders);
+        assert!(!two.contains("\n\n"), "blank line in {two:?}");
+
+        // 生のバイト列(`Vec<u8>`)も受け取れる(Android の JNI は `Vec<u8>` で返す)。
+        let raw: Vec<Vec<u8>> = ders.iter().map(|d| d.as_ref().to_vec()).collect();
+        assert_eq!(der_to_pem(&raw), two);
     }
 }

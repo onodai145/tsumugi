@@ -124,7 +124,7 @@ describe("CacheBackendSettings の TLS", () => {
     );
   });
 
-  it("スマホでは、検証系のモードで PEM が空だと保存できず、理由を出す", async () => {
+  it("スマホでも、検証系のモードで PEM が空のまま保存できる(OS の CA を使う)。ヒントは出さない", async () => {
     platformMock.isMobilePlatform = true;
     load({
       type: "postgres",
@@ -134,15 +134,18 @@ describe("CacheBackendSettings の TLS", () => {
       user: "u",
       tls: { mode: "verifyFull", caPem: null },
     });
-    const { findByTestId, getByRole } = render(CacheBackendSettings);
-    const hint = await findByTestId("db-tls-android-hint");
-    expect(hint.textContent).toContain("OS の CA を使えません");
-    expect((getByRole("button", { name: "保存して切り替え" }) as HTMLButtonElement).disabled).toBe(true);
+    const set = vi.spyOn(commands, "setCacheBackend").mockResolvedValue(ok(null));
+    const { findByTestId, getByRole, queryByTestId, getByLabelText } = render(CacheBackendSettings);
+    await findByTestId("db-tls-ca-pem");
 
-    await fireEvent.input(await findByTestId("db-tls-ca-pem"), {
-      target: { value: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----" },
-    });
-    expect((getByRole("button", { name: "保存して切り替え" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(queryByTestId("db-tls-android-hint")).toBeNull();
+    const save = getByRole("button", { name: "保存して切り替え" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+
+    await fireEvent.input(getByLabelText("パスワード"), { target: { value: "pw" } });
+    await fireEvent.click(save);
+    await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+    expect(set.mock.calls[0][0]).toMatchObject({ type: "postgres", tls: { mode: "verifyFull", caPem: null } });
   });
 
   it("ファイルから読み込むと、PEM 欄にその内容が入る", async () => {

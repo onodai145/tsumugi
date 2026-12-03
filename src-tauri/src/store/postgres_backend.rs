@@ -46,8 +46,9 @@ impl PostgresBackend {
             .username(&params.user)
             .password(&params.password)
             .ssl_mode(pg_ssl_mode(params.tls.mode));
-        if let Some(pem) = params.tls.ca_pem_for_connect() {
-            opts = opts.ssl_root_cert_from_pem(pem.as_bytes().to_vec());
+        // 検証系のモードのときだけ、OS の CA(Android のみ)+ 設定の CA を渡す(Issue #741)。
+        if let Some(pem) = crate::os_ca::root_pem_for_connect(&params.tls).await {
+            opts = opts.ssl_root_cert_from_pem(pem.into_bytes());
         }
         // 起動パス(`lib.rs::run()`内の`block_on`)からも呼ばれるため、sqlxの既定30秒だと
         // 到達不能/誤設定ホストでアプリの起動が最大30秒ブロックされうる。5秒に短縮する。
