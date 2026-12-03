@@ -85,7 +85,28 @@ fn validate_ca_pem(raw: &str) -> Result<Option<String>> {
             "no certificate found in the CA certificate (PEM)".into(),
         ));
     }
-    Ok(Some(pem.to_string()))
+    // 入力をそのまま保存せず、読めた証明書だけから PEM を作り直す。証明書以外の内容(PEM でない
+    // 秘密の断片・コメント・他の種類の PEM)が、設定 JSON に残らないようにするため。
+    Ok(Some(encode_certificates(&certs)))
+}
+
+/// 証明書(DER)を、PEM(`CERTIFICATE`、64 文字で折り返し、LF)に直して、空行なしで連結する。
+fn encode_certificates(certs: &[CertificateDer<'_>]) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    certs
+        .iter()
+        .map(|cert| {
+            let b64 = STANDARD.encode(cert.as_ref());
+            let body = b64
+                .as_bytes()
+                .chunks(64)
+                .map(|line| std::str::from_utf8(line).expect("base64 is ASCII"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -147,7 +168,15 @@ mod tests {
         }
         .validated(false)
         .unwrap();
-        assert_eq!(t.ca_pem.as_deref(), Some(two.trim()));
+        // 保存される形(空行なしで連結)ではなく、同じ 2 件の証明書が読めることを確かめる。
+        let read = |pem: &str| -> Vec<CertificateDer<'static>> {
+            CertificateDer::pem_slice_iter(pem.as_bytes())
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let saved = t.ca_pem.unwrap();
+        assert_eq!(read(&saved), read(&two));
+        assert_eq!(read(&saved).len(), 2);
     }
 
     #[test]
@@ -193,6 +222,40 @@ mod tests {
         .validated(false)
         .unwrap_err();
         assert!(err.to_string().contains("private key"), "{err}");
+    }
+
+    /// 証明書以外の内容(PEM でない秘密の断片、コメント、他の種類の PEM)は保存しない。
+    /// 読めた証明書だけから PEM を作り直して保存する(設定 JSON に秘密を残さないため)。
+    #[test]
+    fn validated_keeps_only_the_certificates_and_drops_everything_else() {
+        let p = pem();
+        let noisy = format!(
+            "subject=CN=my-ca\nPrivate-Lines: 14\nsecret-body-AAAA\n{p}\n-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----\ntrailing secret\n"
+        );
+        let t = DbTls {
+            mode: DbTlsMode::VerifyCa,
+            ca_pem: Some(noisy),
+        }
+        .validated(false)
+        .unwrap();
+        let saved = t.ca_pem.unwrap();
+        for leaked in [
+            "Private-Lines",
+            "secret-body",
+            "trailing secret",
+            "PUBLIC KEY",
+            "subject=",
+        ] {
+            assert!(!saved.contains(leaked), "{leaked:?} leaked into {saved:?}");
+        }
+        // 証明書そのものは、同じものとして読み直せる。
+        let before: Vec<_> = CertificateDer::pem_slice_iter(p.as_bytes())
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        let after: Vec<_> = CertificateDer::pem_slice_iter(saved.as_bytes())
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(before, after);
     }
 
     #[test]

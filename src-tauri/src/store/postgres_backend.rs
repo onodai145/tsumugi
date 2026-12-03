@@ -2593,8 +2593,10 @@ mod tests {
     async fn verify_full_trusts_a_ca_from_the_os_store() {
         let pki = TestPki::new(&["127.0.0.1"]);
         let server = tls_server(&pki).await;
-        let ca_file =
-            std::env::temp_dir().join(format!("tsumugi-os-ca-{}.pem", uuid::Uuid::new_v4()));
+        // 一時ファイルは tmpfs(`/tmp`)ではなく、テストのバイナリと同じ `target` 配下に置く。
+        let ca_file = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("tsumugi-os-ca-{}.pem", uuid::Uuid::new_v4()));
         std::fs::write(&ca_file, &pki.ca_pem).unwrap();
 
         let status = std::process::Command::new(std::env::current_exe().unwrap())
