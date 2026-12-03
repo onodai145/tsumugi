@@ -418,9 +418,11 @@ jobs:
           path: ~/.cargo/bin/tauri-driver
           key: tauri-driver-${{ runner.os }}
 
+      # --force: rust-cache は ~/.cargo/bin も復元する(main の実行が入れたバイナリが入っている)ので、この専用
+      # キャッシュが追い出されて外れたとき、--force が無いと `binary already exists in destination` で失敗する。
       - name: Install tauri-driver
         if: needs.changes.outputs.code == 'true' && steps.cache-tauri-driver.outputs.cache-hit != 'true'
-        run: cargo install tauri-driver --locked
+        run: cargo install tauri-driver --locked --force
 
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         if: needs.changes.outputs.code == 'true'
@@ -601,9 +603,10 @@ jobs:
           path: ~/.cargo/bin/cargo-tauri
           key: cargo-tauri-cli-v2-${{ runner.os }}
 
+      # --force: 上の tauri-driver と同じ理由(rust-cache が復元した ~/.cargo/bin のバイナリとの衝突を避ける)。
       - name: Install tauri-cli
         if: needs.changes.outputs.code == 'true' && steps.cache-tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo install tauri-cli --version "^2" --locked --force
 
       # package.json の packageManager は frontend/ 配下にあり action-setup のデフォルト
       # 検出(リポジトリルート)では拾えないため version を明示指定する。
