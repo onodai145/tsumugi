@@ -34,6 +34,7 @@ pub use column::{
     clamp_group_width, Column, ColumnGroup, ColumnKind, FilterQuery, GROUP_WIDTH_MAX,
     GROUP_WIDTH_MIN,
 };
+pub(crate) use db_tls::der_to_pem;
 pub use db_tls::{DbTls, DbTlsMode};
 pub use list::{SourceItem, UserList, UserListMembership};
 pub use mml::{

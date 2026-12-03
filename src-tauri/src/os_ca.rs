@@ -54,6 +54,134 @@ pub(crate) fn os_ca_pem() -> Option<String> {
     }
 }
 
+#[cfg(target_os = "android")]
+mod android {
+    use crate::domain::der_to_pem;
+    use jni::errors::Error as JniError;
+    use jni::objects::{JByteArray, JObject};
+    use jni::refs::Reference;
+    use jni::{jni_sig, jni_str, Env, JValue};
+
+    /// `KeyStore.aliases()` を回す回数の上限。`nextElement` が失敗し続けても無限に回らないようにする。
+    const MAX_ALIASES: usize = 4096;
+
+    pub(super) fn os_ca_pem() -> Option<String> {
+        match os_ca_der() {
+            Ok(ders) if !ders.is_empty() => {
+                log::debug!("Android の OS の CA を {} 件取り出した", ders.len());
+                Some(der_to_pem(&ders))
+            }
+            Ok(_) => {
+                log::warn!("Android の OS の CA が 0 件だった。設定の CA(PEM)だけで検証する");
+                None
+            }
+            Err(e) => {
+                log::warn!(
+                    "Android の OS の CA を取り出せなかった: {e}。設定の CA(PEM)だけで検証する"
+                );
+                None
+            }
+        }
+    }
+
+    /// `tls.rs` の `init_android()` と同じく、tao が `ndk_context` に入れた JavaVM を借りる(`ndk_context` は初期化しない)。
+    fn os_ca_der() -> Result<Vec<Vec<u8>>, String> {
+        let ctx = ndk_context::android_context();
+        // SAFETY: tao が `initialize_android_context` で入れた、プロセスの間ずっと有効な JavaVM のポインタ。
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
+        vm.attach_current_thread(|env| -> Result<Vec<Vec<u8>>, JniError> {
+            let result = collect_ca_der(env);
+            // 保留中の Java の例外を残さない(次の JNI 呼び出しや、他のコードを壊さないため)。
+            if env.exception_check() {
+                env.exception_clear();
+            }
+            result
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    /// `KeyStore.getInstance("AndroidCAStore")` の全 alias の証明書(DER)。システム CA とユーザー CA の両方が入る。
+    fn collect_ca_der(env: &mut Env<'_>) -> Result<Vec<Vec<u8>>, JniError> {
+        let class = env.find_class(jni_str!("java/security/KeyStore"))?;
+        let kind = env.new_string("AndroidCAStore")?;
+        let keystore = env
+            .call_static_method(
+                &class,
+                jni_str!("getInstance"),
+                jni_sig!("(Ljava/lang/String;)Ljava/security/KeyStore;"),
+                &[JValue::Object(&kind)],
+            )?
+            .l()?;
+        // `load(null, null)`: 入力ストリームもパスワードも無い(AndroidCAStore は OS が持つ)。
+        env.call_method(
+            &keystore,
+            jni_str!("load"),
+            jni_sig!("(Ljava/io/InputStream;[C)V"),
+            &[
+                JValue::Object(&JObject::null()),
+                JValue::Object(&JObject::null()),
+            ],
+        )?;
+        let aliases = env
+            .call_method(
+                &keystore,
+                jni_str!("aliases"),
+                jni_sig!("()Ljava/util/Enumeration;"),
+                &[],
+            )?
+            .l()?;
+
+        let mut out = Vec::new();
+        for _ in 0..MAX_ALIASES {
+            let more = env
+                .call_method(&aliases, jni_str!("hasMoreElements"), jni_sig!("()Z"), &[])?
+                .z()?;
+            if !more {
+                break;
+            }
+            // alias ごとにローカル参照を解放する(既定の上限 512 を、130 件超の alias で超えるため)。
+            let one = env.with_local_frame(16, |env| -> Result<Option<Vec<u8>>, JniError> {
+                let alias = env
+                    .call_method(
+                        &aliases,
+                        jni_str!("nextElement"),
+                        jni_sig!("()Ljava/lang/Object;"),
+                        &[],
+                    )?
+                    .l()?;
+                let cert = env
+                    .call_method(
+                        &keystore,
+                        jni_str!("getCertificate"),
+                        jni_sig!("(Ljava/lang/String;)Ljava/security/cert/Certificate;"),
+                        &[JValue::Object(&alias)],
+                    )?
+                    .l()?;
+                if cert.is_null() {
+                    return Ok(None);
+                }
+                let encoded = env
+                    .call_method(&cert, jni_str!("getEncoded"), jni_sig!("()[B"), &[])?
+                    .l()?;
+                let encoded = env.cast_local::<JByteArray>(encoded)?;
+                Ok(Some(env.convert_byte_array(&encoded)?))
+            });
+            match one {
+                Ok(Some(der)) => out.push(der),
+                Ok(None) => {}
+                Err(e) => {
+                    // 1 件の失敗で全部を捨てない。例外を消して、次の alias へ進む。
+                    if env.exception_check() {
+                        env.exception_clear();
+                    }
+                    log::debug!("AndroidCAStore の alias を 1 件飛ばした: {e}");
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
