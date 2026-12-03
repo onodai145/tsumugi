@@ -9,6 +9,7 @@ mod account;
 mod cache_backend;
 mod clip;
 mod column;
+mod db_tls;
 mod list;
 mod mml;
 mod mute;
@@ -33,6 +34,7 @@ pub use column::{
     clamp_group_width, Column, ColumnGroup, ColumnKind, FilterQuery, GROUP_WIDTH_MAX,
     GROUP_WIDTH_MIN,
 };
+pub use db_tls::{DbTls, DbTlsMode};
 pub use list::{SourceItem, UserList, UserListMembership};
 pub use mml::{
     DelayParams, EnvelopeParams, Glide, MmlError, MmlParseResult, MmlScore, NoteEvent,

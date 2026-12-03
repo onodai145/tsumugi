@@ -30,6 +30,8 @@ mod state;
 mod store;
 mod stream;
 mod tls;
+#[cfg(test)]
+mod tls_testutil;
 mod translate;
 mod tts;
 
