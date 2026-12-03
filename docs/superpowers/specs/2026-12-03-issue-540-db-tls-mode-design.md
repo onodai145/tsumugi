@@ -78,7 +78,7 @@ pub struct DbTls {
 
 - `ca_pem` は `VerifyCa` / `VerifyFull` のときだけ `ssl_root_cert_from_pem` / `ssl_ca_from_pem` に渡す。`Prefer` / `Require` では渡さない。ただし `PgConnectOptions::new()` が環境変数 `PGSSLROOTCERT` を読むので、渡さないだけでは環境変数の CA が残りうる。`Require` は sqlx のコード上は CA があっても検証しないため結果は変わらないが、残るかどうかと、残る場合にそれを打ち消す方法は、計画の最初に確認する(下の「計画の最初に確認すること」)。
 - `ca_pem` は、保存する前に検証する(後述)。接続時には、その検証済みの文字列をそのまま渡す。
-- 接続エラーの扱い: `connect()` が受けた `sqlx::Error::Tls(_)` は、`Error::Db("TLS error: …")` として、`database error: …` とは別の文面にする(`From<sqlx::Error>` の一括変換より前に分ける)。`Error` に新しい variant は足さない(全モジュールの `match` に波及するため)。`commands/cache_backend.rs` の `failed to connect to …: {e}` はそのまま使えるが、UI が「検証失敗」と「接続不能」を見分けられるよう、文面の先頭に `TLS error:` を付ける。
+- 接続エラーの扱い: `connect()` が受けた `sqlx::Error::Tls(_)` は、`Error::Db("TLS error: …")` として、`database error: …` とは別の文面にする(`From<sqlx::Error>` の一括変換より前に分ける)。`Error` に新しい variant は足さない(全モジュールの `match` に波及するため)。`commands/cache_backend.rs` の `failed to connect to …: {e}` はそのまま使えるが、UI が「検証失敗」と「接続不能」を見分けられるよう、文面に `TLS error:` を含める(`Error::Db` の表示は `db error: TLS error: …` になり、コマンドが `failed to connect to …: ` を前置するので、先頭一致ではなく部分一致で見分ける)。
 
 ### sqlx のルート(`Cargo.toml`)
 
@@ -114,7 +114,7 @@ sqlx の `rustls-native-certs` は `openssl-probe` で CA の場所を探す。A
   - 証明書を検証: 「証明書が信頼できる CA のものか確認します。ホスト名は確認しません。」
   - 証明書とホスト名を検証: 「証明書と、接続先のホスト名が合っているか確認します。LAN の外の DB にはこれを推奨します。」
 - 検証系の 2 つを選んだときだけ、「CA 証明書(PEM)」のテキストエリアと、デスクトップ向けの「ファイルから読み込む」(`<input type="file" accept=".pem,.crt,.cer">` を `file.text()` で読む。WebKitGTK でのファイル選択の動作は実装で確かめる)を出す。説明: 「OS のストアにある CA に加えて信頼します。私的 CA を OS に入れていない場合に使います。」
-- 接続エラーの表示: 文面が `TLS error:` で始まるときは、「接続に失敗しました」の前に「TLS の検証に失敗しました: …」と出し、接続不能と見分けられるようにする。
+- 接続エラーの表示: 文面が `TLS error:` を含むときは、「接続に失敗しました」の前に「TLS の検証に失敗しました: …」と出し、接続不能と見分けられるようにする。
 - 既存の「保存して切り替え」の流れ(接続確認 → 成功したら切り替え)は変えない。
 
 ### ドキュメント
@@ -131,7 +131,7 @@ sqlx の `rustls-native-certs` は `openssl-probe` で CA の場所を探す。A
   - Android(`cfg`)の「検証系 + PEM なし」は、接続前に `Error::Invalid`。純粋な判定関数に切り出して、デスクトップのテストでも検証する。
 - **実 DB**(`#[ignore]`、`cargo test --lib postgres_ -- --ignored --test-threads=2` / `mysql_`): 使い捨ての CA とサーバー証明書をテストの中で作り(`rcgen` を dev-dependency に足す)、TLS を有効にしたコンテナへ接続する。
   - `Require`: 私的 CA でも成功する(検証しない)。
-  - `VerifyCa` + 正しい CA(PEM): 成功。`VerifyCa` + CA なし、または別の CA: 失敗し、エラーが `TLS error:` で始まる。
+  - `VerifyCa` + 正しい CA(PEM): 成功。`VerifyCa` + CA なし、または別の CA: 失敗し、エラーの文面が `TLS error:` を含む。
   - `VerifyFull`: 証明書の SAN が `127.0.0.1` を含むときは成功。含まない(別の名前だけ)ときは失敗し、`VerifyCa` なら通る(ホスト名の検証の有無の差を確かめる)。
   - `Prefer` + TLS 無効の DB: 従来どおり平文で成功する(後方互換)。
   - Postgres の `Require` + CA あり: コード上は検証しないはずだが、実際に私的 CA で通ることを確かめる。

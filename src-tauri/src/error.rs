@@ -76,9 +76,36 @@ impl From<sqlx::Error> for Error {
     }
 }
 
+impl Error {
+    /// DB への接続時のエラー(Issue #540)。TLS の検証失敗などは `TLS error:` を付けて、
+    /// 接続不能(タイムアウトなど)と区別できる文面にする。`Error` の variant は増やさない。
+    pub(crate) fn from_db_connect(e: sqlx::Error) -> Self {
+        match e {
+            sqlx::Error::Tls(_) => Error::Db(format!("TLS error: {e}")),
+            e => Error::from(e),
+        }
+    }
+}
+
 /// 設定ファイル(JSON)の読み書き失敗。DBエラーと同種のローカル永続化失敗として扱う。
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Error::Db(e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod db_connect_tests {
+    use super::*;
+
+    #[test]
+    fn tls_errors_are_marked_and_other_errors_are_not() {
+        let tls = Error::from_db_connect(sqlx::Error::Tls("bad certificate".into()));
+        assert!(tls.to_string().contains("TLS error:"), "{tls}");
+        assert!(tls.to_string().contains("bad certificate"), "{tls}");
+
+        let other = Error::from_db_connect(sqlx::Error::PoolTimedOut);
+        assert!(!other.to_string().contains("TLS error:"), "{other}");
+        assert!(other.to_string().contains("database error:"), "{other}");
     }
 }

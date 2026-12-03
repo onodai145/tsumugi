@@ -1450,6 +1450,7 @@ mod tests {
             port: 5432,
             database: "tsumugi".into(),
             user: "app".into(),
+            tls: Default::default(),
         };
         store.save_cache_backend(&cfg).unwrap();
         assert_eq!(store.load_cache_backend().unwrap(), cfg);
@@ -1470,6 +1471,7 @@ mod tests {
             port: 5432,
             database: "tsumugi".into(),
             user: "app".into(),
+            tls: Default::default(),
         };
         {
             let s = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
@@ -1483,6 +1485,57 @@ mod tests {
         let reloaded = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
         assert_eq!(reloaded.load_cache_backend().unwrap(), cfg);
 
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// `tls` を持たない古い設定ファイルを読んでも `Prefer` のまま。保存し直して読み直しても変わらない(Issue #540)。
+    #[test]
+    fn legacy_settings_file_without_tls_keeps_prefer_after_save_and_reload() {
+        use crate::domain::DbTlsMode;
+        let path = std::env::temp_dir().join(format!(
+            "tsumugi-cache-backend-legacy-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let legacy = r#"{"cache_backend":{"type":"postgres","host":"db","port":5432,"database":"t","user":"u"}}"#;
+        std::fs::write(&path, legacy).unwrap();
+
+        let s = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
+        let loaded = s.load_cache_backend().unwrap();
+        assert!(matches!(
+            loaded,
+            CacheBackendConfig::Postgres { ref tls, .. } if tls.mode == DbTlsMode::Prefer
+        ));
+        s.save_cache_backend(&loaded).unwrap();
+        drop(s);
+
+        let reloaded = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
+        assert_eq!(reloaded.load_cache_backend().unwrap(), loaded);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn cache_backend_tls_with_ca_persists_via_json_file() {
+        use crate::domain::{DbTls, DbTlsMode};
+        let path = std::env::temp_dir().join(format!(
+            "tsumugi-cache-backend-tls-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let cfg = CacheBackendConfig::MySql {
+            host: "db.example".into(),
+            port: 3306,
+            database: "tsumugi".into(),
+            user: "app".into(),
+            tls: DbTls {
+                mode: DbTlsMode::VerifyFull,
+                ca_pem: Some("PEM-TEXT".into()),
+            },
+        };
+        {
+            let s = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
+            s.save_cache_backend(&cfg).unwrap();
+        }
+        let reloaded = SettingsStore::new(path.clone(), std::env::temp_dir()).unwrap();
+        assert_eq!(reloaded.load_cache_backend().unwrap(), cfg);
         std::fs::remove_file(&path).ok();
     }
 
@@ -2246,6 +2299,7 @@ mod tests {
                     port: 5432,
                     database: "tsumugi".into(),
                     user: "app".into(),
+                    tls: Default::default(),
                 })
             }),
             ("update_mcp", |s| {

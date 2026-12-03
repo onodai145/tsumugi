@@ -24,6 +24,11 @@ pub async fn set_cache_backend(
     config: CacheBackendConfig,
     password: Option<String>,
 ) -> Result<(), String> {
+    // CA(PEM)を検証して正規化する(Issue #540)。接続する前に、不正な入力と Android の PEM 必須を弾く。
+    // 失敗したらバックエンドも設定も変えない。保存するのは、この正規化後の値。
+    let config = config
+        .with_validated_tls(cfg!(target_os = "android"))
+        .map_err(|e| e.to_string())?;
     let new_backend: std::sync::Arc<dyn crate::store::note_cache::NoteCacheBackend> = match &config
     {
         CacheBackendConfig::Sqlite => {
@@ -36,6 +41,7 @@ pub async fn set_cache_backend(
             port,
             database,
             user,
+            tls,
         } => {
             let password = password.ok_or("password is required for Postgres backend")?;
             let params = crate::store::postgres_backend::PostgresConnectParams {
@@ -44,6 +50,7 @@ pub async fn set_cache_backend(
                 database: database.clone(),
                 user: user.clone(),
                 password: password.clone(),
+                tls: tls.clone(),
             };
             // 接続確認に失敗したらここでErrを返す(切替前のバックエンドはまだ差し替えていない)。
             let backend = crate::store::postgres_backend::PostgresBackend::connect(&params)
@@ -57,6 +64,7 @@ pub async fn set_cache_backend(
             port,
             database,
             user,
+            tls,
         } => {
             let password = password.ok_or("password is required for MySQL backend")?;
             let params = crate::store::mysql_backend::MySqlConnectParams {
@@ -65,6 +73,7 @@ pub async fn set_cache_backend(
                 database: database.clone(),
                 user: user.clone(),
                 password: password.clone(),
+                tls: tls.clone(),
             };
             let backend = crate::store::mysql_backend::MySqlBackend::connect(&params)
                 .await

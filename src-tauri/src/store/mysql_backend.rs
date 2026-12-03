@@ -5,7 +5,8 @@
 //! (MySQLネイティブ)、UPSERTは`ON DUPLICATE KEY UPDATE`/`INSERT IGNORE`を使う
 //! (設計書「Phase 3設計: MySqlBackend」参照)。
 
-use crate::error::Result;
+use crate::domain::{DbTls, DbTlsMode};
+use crate::error::{Error, Result};
 use sea_query::{Alias, ColumnDef, Index, IndexOrder, MysqlQueryBuilder, Table};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlSslMode};
 use sqlx::Executor;
@@ -16,6 +17,17 @@ pub(crate) struct MySqlConnectParams {
     pub database: String,
     pub user: String,
     pub password: String,
+    pub tls: DbTls,
+}
+
+/// 設定の TLS モードを sqlx のモードに対応づける(Issue #540)。
+pub(crate) fn mysql_ssl_mode(mode: DbTlsMode) -> MySqlSslMode {
+    match mode {
+        DbTlsMode::Prefer => MySqlSslMode::Preferred,
+        DbTlsMode::Require => MySqlSslMode::Required,
+        DbTlsMode::VerifyCa => MySqlSslMode::VerifyCa,
+        DbTlsMode::VerifyFull => MySqlSslMode::VerifyIdentity,
+    }
 }
 
 pub(crate) struct MySqlBackend {
@@ -23,20 +35,20 @@ pub(crate) struct MySqlBackend {
 }
 
 impl MySqlBackend {
-    /// MySQLへ接続する。TLSモードは`MySqlSslMode::Preferred`(sqlxのデフォルトと同じ)を
-    /// 明示的に指定している — 既定値に暗黙に頼るのではなく、選択を監査可能にするため。
-    /// `Required`/`VerifyCa`/`VerifyIdentity`は使わない: このアプリはユーザーが自由に
-    /// 設定した任意のMySQL/MariaDBインスタンス(TLS未設定のLAN/ホームラボ環境を含む)へ
-    /// 接続するため、TLSを強制すると正当な構成が接続できなくなる
-    /// (`PostgresBackend::connect`と同じ理由・同じ規約)。
+    /// MySQLへ接続する。TLSモードは設定(`params.tls`)で選ぶ。既定は`Preferred`(Issue #540)で、
+    /// 証明書は検証しない(`PostgresBackend::connect`と同じ理由・同じ規約)。
+    /// 検証系のモードでは、OSのストアのCAに加えて`params.tls.ca_pem`を信頼する。
     pub(crate) async fn connect(params: &MySqlConnectParams) -> Result<Self> {
-        let opts = MySqlConnectOptions::new()
+        let mut opts = MySqlConnectOptions::new()
             .host(&params.host)
             .port(params.port)
             .database(&params.database)
             .username(&params.user)
             .password(&params.password)
-            .ssl_mode(MySqlSslMode::Preferred);
+            .ssl_mode(mysql_ssl_mode(params.tls.mode));
+        if let Some(pem) = params.tls.ca_pem_for_connect() {
+            opts = opts.ssl_ca_from_pem(pem.as_bytes().to_vec());
+        }
         // 起動パス(`lib.rs::run()`内の`block_on`)からも呼ばれるため、sqlxの既定30秒だと
         // 到達不能/誤設定ホストでアプリの起動が最大30秒ブロックされうる。5秒に短縮する
         // (`PostgresBackend::connect`と同じ規約)。
@@ -44,7 +56,8 @@ impl MySqlBackend {
             .max_connections(5)
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect_with(opts)
-            .await?;
+            .await
+            .map_err(Error::from_db_connect)?;
         ensure_schema(&pool).await?;
         Ok(Self { pool })
     }
@@ -1561,6 +1574,27 @@ mod tests {
         testcontainers::{runners::AsyncRunner, ContainerAsync},
     };
 
+    #[test]
+    fn tls_mode_maps_to_the_matching_mysql_ssl_mode() {
+        use crate::domain::DbTlsMode;
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::Prefer),
+            MySqlSslMode::Preferred
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::Require),
+            MySqlSslMode::Required
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::VerifyCa),
+            MySqlSslMode::VerifyCa
+        ));
+        assert!(matches!(
+            mysql_ssl_mode(DbTlsMode::VerifyFull),
+            MySqlSslMode::VerifyIdentity
+        ));
+    }
+
     /// Docker上の使い捨てMySQLへ接続し、スキーマが2回適用してもエラーにならず
     /// (冪等)、テーブルが実際に作成されることを確認する。CI常時実行はしない方針
     /// (`#[ignore]`、既存のPostgres統合テストと同様)。
@@ -1681,6 +1715,7 @@ mod tests {
             database: "test".into(),
             user: "root".into(),
             password: "".into(),
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note")
@@ -1843,6 +1878,7 @@ mod tests {
             database,
             user: "root".into(),
             password,
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         TestBackend {
@@ -1863,6 +1899,7 @@ mod tests {
             database: "test".into(),
             user: "root".into(),
             password: "".into(),
+            tls: Default::default(),
         };
         let backend = MySqlBackend::connect(&params).await.unwrap();
         TestBackend {

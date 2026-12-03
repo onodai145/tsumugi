@@ -3,7 +3,8 @@
 //! DDLは`sea-query`の`Table::create()`で書く。CRUD文は既存の`SqliteBackend`と同じ、
 //! 手書きSQL文字列 + `$N`プレースホルダのバインド方式で書く(設計書「Global Constraints」参照)。
 
-use crate::error::Result;
+use crate::domain::{DbTls, DbTlsMode};
+use crate::error::{Error, Result};
 use sea_query::{ColumnDef, Index, IndexOrder, PostgresQueryBuilder, Table};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::Executor;
@@ -14,6 +15,17 @@ pub(crate) struct PostgresConnectParams {
     pub database: String,
     pub user: String,
     pub password: String,
+    pub tls: DbTls,
+}
+
+/// 設定の TLS モードを sqlx のモードに対応づける(Issue #540)。
+pub(crate) fn pg_ssl_mode(mode: DbTlsMode) -> PgSslMode {
+    match mode {
+        DbTlsMode::Prefer => PgSslMode::Prefer,
+        DbTlsMode::Require => PgSslMode::Require,
+        DbTlsMode::VerifyCa => PgSslMode::VerifyCa,
+        DbTlsMode::VerifyFull => PgSslMode::VerifyFull,
+    }
 }
 
 pub(crate) struct PostgresBackend {
@@ -21,26 +33,30 @@ pub(crate) struct PostgresBackend {
 }
 
 impl PostgresBackend {
-    /// Postgresへ接続する。TLSモードは`PgSslMode::Prefer`(sqlxのデフォルトと同じ)を
-    /// 明示的に指定している — 既定値に暗黙に頼るのではなく、選択を監査可能にするため。
-    /// `Require`/`VerifyFull`は使わない: このアプリはユーザーが自由に設定した任意の
-    /// Postgresインスタンス(TLS未設定のLAN/ホームラボ環境を含む)へ接続するため、TLSを
-    /// 強制すると正当な構成が接続できなくなる。
+    /// Postgresへ接続する。TLSモードは設定(`params.tls`)で選ぶ。既定は`Prefer`(Issue #540)で、
+    /// TLS未設定のLAN/ホームラボのDBへ繋げなくならないよう、既定は証明書を検証しない。
+    /// 検証系のモード(`VerifyCa`/`VerifyFull`)では、OSのストアのCAに加えて`params.tls.ca_pem`を信頼する。
+    /// `PgConnectOptions::new()`は`PGSSLROOTCERT`などの環境変数も読む。ユーザー自身が設定した
+    /// CAが信頼に足されるだけなので、打ち消さない。
     pub(crate) async fn connect(params: &PostgresConnectParams) -> Result<Self> {
-        let opts = PgConnectOptions::new()
+        let mut opts = PgConnectOptions::new()
             .host(&params.host)
             .port(params.port)
             .database(&params.database)
             .username(&params.user)
             .password(&params.password)
-            .ssl_mode(PgSslMode::Prefer);
+            .ssl_mode(pg_ssl_mode(params.tls.mode));
+        if let Some(pem) = params.tls.ca_pem_for_connect() {
+            opts = opts.ssl_root_cert_from_pem(pem.as_bytes().to_vec());
+        }
         // 起動パス(`lib.rs::run()`内の`block_on`)からも呼ばれるため、sqlxの既定30秒だと
         // 到達不能/誤設定ホストでアプリの起動が最大30秒ブロックされうる。5秒に短縮する。
         let pool = PgPoolOptions::new()
             .max_connections(5)
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect_with(opts)
-            .await?;
+            .await
+            .map_err(Error::from_db_connect)?;
         ensure_schema(&pool).await?;
         Ok(Self { pool })
     }
@@ -1412,6 +1428,24 @@ mod tests {
         testcontainers::{runners::AsyncRunner, ContainerAsync},
     };
 
+    #[test]
+    fn tls_mode_maps_to_the_matching_pg_ssl_mode() {
+        use crate::domain::DbTlsMode;
+        assert!(matches!(pg_ssl_mode(DbTlsMode::Prefer), PgSslMode::Prefer));
+        assert!(matches!(
+            pg_ssl_mode(DbTlsMode::Require),
+            PgSslMode::Require
+        ));
+        assert!(matches!(
+            pg_ssl_mode(DbTlsMode::VerifyCa),
+            PgSslMode::VerifyCa
+        ));
+        assert!(matches!(
+            pg_ssl_mode(DbTlsMode::VerifyFull),
+            PgSslMode::VerifyFull
+        ));
+    }
+
     /// Docker上の使い捨てPostgresへ接続し、スキーマが2回適用してもエラーにならず
     /// (冪等)、テーブルが実際に作成されることを確認する。CI常時実行はしない方針
     /// (`#[ignore]`、既存の実Misskey接続テストと同様)。
@@ -1536,6 +1570,7 @@ mod tests {
             database: "postgres".into(),
             user: "postgres".into(),
             password: "postgres".into(),
+            tls: Default::default(),
         };
         let backend = PostgresBackend::connect(&params).await.unwrap();
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note")
@@ -1626,6 +1661,7 @@ mod tests {
             database: "postgres".into(),
             user: "postgres".into(),
             password: "postgres".into(),
+            tls: Default::default(),
         };
         let backend = PostgresBackend::connect(&params).await.unwrap();
         TestBackend {
