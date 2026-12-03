@@ -87,16 +87,16 @@ fn validate_ca_pem(raw: &str) -> Result<Option<String>> {
     }
     // 入力をそのまま保存せず、読めた証明書だけから PEM を作り直す。証明書以外の内容(PEM でない
     // 秘密の断片・コメント・他の種類の PEM)が、設定 JSON に残らないようにするため。
-    Ok(Some(encode_certificates(&certs)))
+    Ok(Some(der_to_pem(&certs)))
 }
 
 /// 証明書(DER)を、PEM(`CERTIFICATE`、64 文字で折り返し、LF)に直して、空行なしで連結する。
-fn encode_certificates(certs: &[CertificateDer<'_>]) -> String {
+/// 設定の CA(PEM)の正規化と、Android の OS の CA(JNI で取り出した DER)の両方で使う。
+pub(crate) fn der_to_pem(ders: &[impl AsRef<[u8]>]) -> String {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    certs
-        .iter()
-        .map(|cert| {
-            let b64 = STANDARD.encode(cert.as_ref());
+    ders.iter()
+        .map(|der| {
+            let b64 = STANDARD.encode(der.as_ref());
             let body = b64
                 .as_bytes()
                 .chunks(64)
@@ -298,5 +298,31 @@ mod tests {
             };
             assert_eq!(t.ca_pem_for_connect(), expected, "{mode:?}");
         }
+    }
+
+    /// DER を PEM に直して読み直すと、同じ証明書が読める。複数件も、空行なしで連結される。
+    #[test]
+    fn der_to_pem_roundtrips_one_and_several_certificates() {
+        let a = pem();
+        let b = TestPki::unrelated_ca_pem();
+        let read = |pem: &str| -> Vec<CertificateDer<'static>> {
+            CertificateDer::pem_slice_iter(pem.as_bytes())
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let ders: Vec<CertificateDer<'static>> = [read(&a), read(&b)].concat();
+
+        let one = der_to_pem(&ders[..1]);
+        assert_eq!(read(&one), ders[..1].to_vec());
+        assert!(one.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        assert!(one.ends_with("-----END CERTIFICATE-----"));
+
+        let two = der_to_pem(&ders);
+        assert_eq!(read(&two), ders);
+        assert!(!two.contains("\n\n"), "blank line in {two:?}");
+
+        // 生のバイト列(`Vec<u8>`)も受け取れる(Android の JNI は `Vec<u8>` で返す)。
+        let raw: Vec<Vec<u8>> = ders.iter().map(|d| d.as_ref().to_vec()).collect();
+        assert_eq!(der_to_pem(&raw), two);
     }
 }
