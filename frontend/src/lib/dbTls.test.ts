@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DB_TLS_MODES, isTlsError, isVerifyMode, withDbTlsDefaults } from "./dbTls";
+import { DB_TLS_MODES, dbErrorLabel, isTlsError, isVerifyMode, withDbTlsDefaults } from "./dbTls";
 
 describe("withDbTlsDefaults", () => {
   it("tls が無い・空なら、検証なし(prefer)+ CA なし", () => {
@@ -40,5 +40,32 @@ describe("DB_TLS_MODES", () => {
       expect(m.label.length).toBeGreaterThan(0);
       expect(m.description.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("dbErrorLabel", () => {
+  it("TLS の失敗は、検証以外(サーバーが TLS を断った場合など)も含めて「TLS の接続に失敗しました」", () => {
+    expect(
+      dbErrorLabel("failed to connect to Postgres: db error: TLS error: invalid peer certificate: UnknownIssuer"),
+    ).toBe("TLS の接続に失敗しました");
+    expect(
+      dbErrorLabel("failed to connect to Postgres: db error: TLS error: server does not support TLS"),
+    ).toBe("TLS の接続に失敗しました");
+  });
+
+  it("接続を試す前に弾いた入力の誤り(CA の PEM など)は「入力内容を確認してください」", () => {
+    expect(dbErrorLabel("invalid: invalid CA certificate (PEM): section end missing")).toBe(
+      "入力内容を確認してください",
+    );
+    expect(dbErrorLabel("invalid: CA certificate (PEM) must not contain a private key")).toBe(
+      "入力内容を確認してください",
+    );
+  });
+
+  it("それ以外は「接続に失敗しました」", () => {
+    expect(dbErrorLabel("failed to connect to Postgres: db error: database error: pool timed out")).toBe(
+      "接続に失敗しました",
+    );
+    expect(dbErrorLabel("password is required for Postgres backend")).toBe("接続に失敗しました");
   });
 });

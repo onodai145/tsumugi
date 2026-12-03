@@ -46,3 +46,15 @@ export function isVerifyMode(mode: DbTlsMode): boolean {
 export function isTlsError(message: string): boolean {
   return message.includes("TLS error:");
 }
+
+/**
+ * 保存・切り替えのエラーに付ける見出し。
+ * - `TLS error:` を含む: TLS の接続の失敗。証明書の検証の失敗だけでなく、サーバーが TLS を断った場合も含む。
+ * - `invalid:` で始まる: 接続を試す前に Rust が弾いた入力の誤り(CA の PEM など。`Error::Invalid` の表示)。
+ * - それ以外: 接続の失敗。
+ */
+export function dbErrorLabel(message: string): string {
+  if (isTlsError(message)) return "TLS の接続に失敗しました";
+  if (message.startsWith("invalid:")) return "入力内容を確認してください";
+  return "接続に失敗しました";
+}

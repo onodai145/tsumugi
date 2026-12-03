@@ -92,7 +92,7 @@ describe("CacheBackendSettings の TLS", () => {
     expect(set.mock.calls[0][0]).toMatchObject({ type: "mySql", tls: { mode: "require", caPem: null } });
   });
 
-  it("TLS の失敗は「TLS の検証に失敗しました」、それ以外は「接続に失敗しました」と出す", async () => {
+  it("TLS の失敗は「TLS の接続に失敗しました」、入力の誤りは「入力内容を確認してください」、それ以外は「接続に失敗しました」と出す", async () => {
     load({ type: "postgres", host: "db", port: 5432, database: "t", user: "u" });
     const set = vi.spyOn(commands, "setCacheBackend");
     const { findByTestId, getByRole, findByRole } = render(CacheBackendSettings);
@@ -103,7 +103,16 @@ describe("CacheBackendSettings の TLS", () => {
       error: "failed to connect to Postgres: db error: TLS error: bad certificate",
     });
     await fireEvent.click(getByRole("button", { name: "保存して切り替え" }));
-    expect((await findByRole("alert")).textContent).toContain("TLS の検証に失敗しました");
+    expect((await findByRole("alert")).textContent).toContain("TLS の接続に失敗しました");
+
+    set.mockResolvedValueOnce({
+      status: "error",
+      error: "invalid: invalid CA certificate (PEM): section end missing",
+    });
+    await fireEvent.click(getByRole("button", { name: "保存して切り替え" }));
+    await vi.waitFor(async () =>
+      expect((await findByRole("alert")).textContent).toContain("入力内容を確認してください"),
+    );
 
     set.mockResolvedValueOnce({
       status: "error",
@@ -155,5 +164,25 @@ describe("CacheBackendSettings の TLS", () => {
       const pem = (await findByTestId("db-tls-ca-pem")) as HTMLTextAreaElement;
       expect(pem.value).toContain("BBBB");
     });
+  });
+
+  it("ファイルが読めなかったときは、接続の失敗ではなく、ファイルの欄の下に理由を出す", async () => {
+    load({
+      type: "postgres",
+      host: "db",
+      port: 5432,
+      database: "t",
+      user: "u",
+      tls: { mode: "verifyCa", caPem: null },
+    });
+    const { findByTestId, queryByRole } = render(CacheBackendSettings);
+    const input = (await findByTestId("db-tls-ca-file")) as HTMLInputElement;
+    const file = new File(["x"], "ca.pem");
+    Object.defineProperty(file, "text", { value: () => Promise.reject(new Error("boom")) });
+    await fireEvent.change(input, { target: { files: [file] } });
+
+    const msg = await findByTestId("db-tls-ca-file-error");
+    expect(msg.textContent).toContain("ファイルを読めませんでした");
+    expect(queryByRole("alert")?.textContent ?? "").not.toContain("接続に失敗しました");
   });
 });

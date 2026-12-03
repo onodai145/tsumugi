@@ -3,7 +3,7 @@
   import type { CacheBackendConfig, DbTlsMode } from "../../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
   import { isMobilePlatform } from "../../lib/platform";
-  import { DB_TLS_MODES, isTlsError, isVerifyMode, withDbTlsDefaults } from "../../lib/dbTls";
+  import { DB_TLS_MODES, dbErrorLabel, isVerifyMode, withDbTlsDefaults } from "../../lib/dbTls";
 
   let mode = $state<CacheBackendConfig["type"]>("sqlite");
   let host = $state("");
@@ -16,6 +16,8 @@
   let loading = $state(true);
   let busy = $state(false);
   let err = $state<string | null>(null);
+  // CA ファイルを読めなかった理由。接続の失敗(err)とは別に、ファイルの欄の下に出す。
+  let caFileErr = $state<string | null>(null);
   let saved = $state(false);
 
   // Android(スマホ)は sqlx が OS の CA を読めないので、検証系のモードは PEM が必須(Rust も弾く)。
@@ -87,10 +89,11 @@
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    caFileErr = null;
     try {
       caPem = await file.text();
     } catch (error) {
-      err = String(error);
+      caFileErr = `ファイルを読めませんでした: ${String(error)}`;
     } finally {
       input.value = "";
     }
@@ -174,6 +177,9 @@
             onchange={loadCaFile}
             data-testid="db-tls-ca-file"
           />
+          {#if caFileErr}
+            <span class="text-xs text-destructive" role="status" data-testid="db-tls-ca-file-error">{caFileErr}</span>
+          {/if}
           <span class="text-xs text-muted-foreground">
             OS のストアにある CA に加えて信頼します。私的 CA を OS に入れていない場合に使います。
           </span>
@@ -197,4 +203,4 @@
   {#if saved}<span class="text-sm text-[var(--success)]">切り替えました</span>{/if}
   <Button type="button" disabled={busy || loading || missingCa} onclick={save}>{busy ? "接続確認中…" : "保存して切り替え"}</Button>
 </div>
-{#if err}<p class="mt-2 mb-0 text-sm text-destructive" role="alert">{isTlsError(err) ? "TLS の検証に失敗しました" : "接続に失敗しました"}: {err}</p>{/if}
+{#if err}<p class="mt-2 mb-0 text-sm text-destructive" role="alert">{dbErrorLabel(err)}: {err}</p>{/if}
