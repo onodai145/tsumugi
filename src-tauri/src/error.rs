@@ -80,10 +80,23 @@ impl Error {
     /// DB への接続時のエラー(Issue #540)。TLS の検証失敗などは `TLS error:` を付けて、
     /// 接続不能(タイムアウトなど)と区別できる文面にする。`Error` の variant は増やさない。
     pub(crate) fn from_db_connect(e: sqlx::Error) -> Self {
-        match e {
-            sqlx::Error::Tls(_) => Error::Db(format!("TLS error: {e}")),
-            e => Error::from(e),
+        if is_tls_failure(&e) {
+            Error::Db(format!("TLS error: {e}"))
+        } else {
+            Error::from(e)
         }
+    }
+}
+
+/// TLS のネゴシエーションの失敗か。sqlx は、サーバーが TLS を断った場合などを `Tls` で返すが、
+/// 証明書の検証失敗(信頼できない CA・ホスト名の不一致など)は、rustls のエラーを包んだ `Io` で返す。
+fn is_tls_failure(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::Tls(_) => true,
+        sqlx::Error::Io(io) => io
+            .get_ref()
+            .is_some_and(|inner| inner.is::<rustls::Error>()),
+        _ => false,
     }
 }
 
@@ -103,6 +116,19 @@ mod db_connect_tests {
         let tls = Error::from_db_connect(sqlx::Error::Tls("bad certificate".into()));
         assert!(tls.to_string().contains("TLS error:"), "{tls}");
         assert!(tls.to_string().contains("bad certificate"), "{tls}");
+
+        // 証明書の検証失敗は、sqlx では rustls のエラーを包んだ `Io` として返る(実 DB のテストで確認)。
+        let verify = Error::from_db_connect(sqlx::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer),
+        )));
+        assert!(verify.to_string().contains("TLS error:"), "{verify}");
+
+        // TLS と関係のない `Io`(接続拒否など)は印を付けない。
+        let refused = Error::from_db_connect(sqlx::Error::Io(std::io::Error::from(
+            std::io::ErrorKind::ConnectionRefused,
+        )));
+        assert!(!refused.to_string().contains("TLS error:"), "{refused}");
 
         let other = Error::from_db_connect(sqlx::Error::PoolTimedOut);
         assert!(!other.to_string().contains("TLS error:"), "{other}");

@@ -2418,4 +2418,214 @@ mod tests {
         assert!(!s.account_has_note("acc1", "n2").await.unwrap());
         assert!(s.account_has_note("acc2", "n2").await.unwrap());
     }
+
+    // ---- TLS(Issue #540) ----
+
+    use crate::domain::{DbTls, DbTlsMode};
+    use crate::tls_testutil::TestPki;
+    use testcontainers_modules::testcontainers::{
+        core::{IntoContainerPort, WaitFor},
+        GenericImage, ImageExt,
+    };
+
+    /// 私的 CA が署名した証明書で TLS を有効にした Postgres。drop でコンテナと匿名ボリュームを消す。
+    struct TlsServer {
+        _container: ContainerAsync<GenericImage>,
+        port: u16,
+    }
+
+    async fn tls_server(pki: &TestPki) -> TlsServer {
+        // コピーしたファイルは root 所有。Postgres は鍵の所有者とパーミッションを検査するので、
+        // 起動前に postgres の所有・0600 にしてから公式のエントリポイントを実行する。
+        let script = "cp /certs/server.crt /certs/server.key /var/lib/postgresql/ \
+            && chown postgres /var/lib/postgresql/server.crt /var/lib/postgresql/server.key \
+            && chmod 600 /var/lib/postgresql/server.key \
+            && exec docker-entrypoint.sh postgres -c ssl=on \
+               -c ssl_cert_file=/var/lib/postgresql/server.crt \
+               -c ssl_key_file=/var/lib/postgresql/server.key";
+        let container = GenericImage::new("postgres", "11-alpine")
+            .with_exposed_port(5432.tcp())
+            // 初期化用の一時サーバーは TCP を待ち受けないので、本番のサーバーだけが出す行を待つ。
+            .with_wait_for(WaitFor::message_on_stderr("listening on IPv4 address"))
+            .with_entrypoint("sh")
+            .with_env_var("POSTGRES_PASSWORD", "postgres")
+            .with_copy_to(
+                "/certs/server.crt",
+                pki.server_cert_pem.clone().into_bytes(),
+            )
+            .with_copy_to("/certs/server.key", pki.server_key_pem.clone().into_bytes())
+            .with_cmd(["-c", script])
+            .start()
+            .await
+            .unwrap();
+        let port = container.get_host_port_ipv4(5432).await.unwrap();
+        TlsServer {
+            _container: container,
+            port,
+        }
+    }
+
+    fn tls_params(port: u16, tls: DbTls) -> PostgresConnectParams {
+        PostgresConnectParams {
+            host: "127.0.0.1".into(),
+            port,
+            database: "postgres".into(),
+            user: "postgres".into(),
+            password: "postgres".into(),
+            tls,
+        }
+    }
+
+    fn tls(mode: DbTlsMode, ca_pem: Option<&str>) -> DbTls {
+        DbTls {
+            mode,
+            ca_pem: ca_pem.map(str::to_string),
+        }
+    }
+
+    /// 接続が実際に TLS で暗号化されていること。
+    async fn assert_encrypted(b: &PostgresBackend) {
+        let ssl: bool =
+            sqlx::query_scalar("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                .fetch_one(b.pool())
+                .await
+                .unwrap();
+        assert!(ssl, "the connection is not encrypted");
+    }
+
+    async fn assert_tls_error(params: PostgresConnectParams, what: &str) {
+        match PostgresBackend::connect(&params).await {
+            Ok(_) => panic!("{what}: connected, but it should have been rejected"),
+            Err(e) => assert!(e.to_string().contains("TLS error:"), "{what}: {e}"),
+        }
+    }
+
+    /// SAN に `127.0.0.1` を持つ証明書のサーバーに、各モードで繋ぐ。
+    #[tokio::test]
+    #[ignore]
+    async fn tls_modes_against_a_private_ca_server() {
+        let pki = TestPki::new(&["127.0.0.1"]);
+        let server = tls_server(&pki).await;
+        let port = server.port;
+
+        // 検証しないモードは、私的 CA のサーバーにも繋がる。接続は暗号化される。
+        for mode in [DbTlsMode::Prefer, DbTlsMode::Require] {
+            let b = PostgresBackend::connect(&tls_params(port, tls(mode, None)))
+                .await
+                .unwrap();
+            assert_encrypted(&b).await;
+        }
+
+        // 正しい CA(PEM)を渡せば、検証系のモードが通る。
+        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
+            let b = PostgresBackend::connect(&tls_params(port, tls(mode, Some(&pki.ca_pem))))
+                .await
+                .unwrap();
+            assert_encrypted(&b).await;
+        }
+
+        // CA を渡さない(OS のストアに無い)、または別の CA では、検証系のモードが拒否する。
+        let other = TestPki::unrelated_ca_pem();
+        for mode in [DbTlsMode::VerifyCa, DbTlsMode::VerifyFull] {
+            assert_tls_error(
+                tls_params(port, tls(mode, None)),
+                &format!("{mode:?} without a CA"),
+            )
+            .await;
+            assert_tls_error(
+                tls_params(port, tls(mode, Some(&other))),
+                &format!("{mode:?} with another CA"),
+            )
+            .await;
+        }
+    }
+
+    /// ホスト名(接続先 `127.0.0.1`)が証明書の SAN に無いとき、`VerifyFull` だけが拒否する。
+    #[tokio::test]
+    #[ignore]
+    async fn verify_full_rejects_a_hostname_mismatch_but_verify_ca_accepts() {
+        let pki = TestPki::new(&["db.example.test"]);
+        let server = tls_server(&pki).await;
+        let port = server.port;
+
+        let b = PostgresBackend::connect(&tls_params(
+            port,
+            tls(DbTlsMode::VerifyCa, Some(&pki.ca_pem)),
+        ))
+        .await
+        .unwrap();
+        assert_encrypted(&b).await;
+
+        assert_tls_error(
+            tls_params(port, tls(DbTlsMode::VerifyFull, Some(&pki.ca_pem))),
+            "VerifyFull with a mismatched hostname",
+        )
+        .await;
+    }
+
+    /// TLS を有効にしていない Postgres に、`Require` / 検証系は繋がらず、`Prefer` は従来どおり繋がる。
+    #[tokio::test]
+    #[ignore]
+    async fn require_and_verify_fail_on_a_server_without_tls_but_prefer_connects() {
+        let container = Postgres::default().start().await.unwrap();
+        let port = container.get_host_port_ipv4(5432).await.unwrap();
+
+        PostgresBackend::connect(&tls_params(port, tls(DbTlsMode::Prefer, None)))
+            .await
+            .unwrap();
+        for mode in [
+            DbTlsMode::Require,
+            DbTlsMode::VerifyCa,
+            DbTlsMode::VerifyFull,
+        ] {
+            assert_tls_error(
+                tls_params(port, tls(mode, None)),
+                &format!("{mode:?} without server TLS"),
+            )
+            .await;
+        }
+    }
+
+    /// OS のストアに入れた私的 CA で、PEM を渡さなくても `VerifyFull` が通る(sqlx が OS のストアを読む)。
+    /// `SSL_CERT_FILE` の書き換えは並列のテストと競合するので、環境変数つきの子プロセスで確かめる。
+    #[tokio::test]
+    #[ignore]
+    async fn verify_full_trusts_a_ca_from_the_os_store() {
+        let pki = TestPki::new(&["127.0.0.1"]);
+        let server = tls_server(&pki).await;
+        let ca_file =
+            std::env::temp_dir().join(format!("tsumugi-os-ca-{}.pem", uuid::Uuid::new_v4()));
+        std::fs::write(&ca_file, &pki.ca_pem).unwrap();
+
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "store::postgres_backend::tests::os_store_child",
+                "--nocapture",
+            ])
+            .env("SSL_CERT_FILE", &ca_file)
+            .env("TSUMUGI_TEST_PG_TLS_PORT", server.port.to_string())
+            .status()
+            .unwrap();
+        std::fs::remove_file(&ca_file).ok();
+        assert!(status.success(), "the child process failed: {status}");
+    }
+
+    /// `verify_full_trusts_a_ca_from_the_os_store` の子プロセス用。環境変数が無ければ何もしない。
+    #[tokio::test]
+    #[ignore]
+    async fn os_store_child() {
+        let Ok(port) = std::env::var("TSUMUGI_TEST_PG_TLS_PORT") else {
+            return;
+        };
+        // PEM は渡さない。信頼の出所は `SSL_CERT_FILE` が指す OS のストアだけ。
+        let b = PostgresBackend::connect(&tls_params(
+            port.parse().unwrap(),
+            tls(DbTlsMode::VerifyFull, None),
+        ))
+        .await
+        .unwrap();
+        assert_encrypted(&b).await;
+    }
 }
