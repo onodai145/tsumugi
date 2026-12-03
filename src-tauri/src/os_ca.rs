@@ -42,6 +42,21 @@ async fn os_ca_pem_blocking() -> Option<String> {
     os_ca_pem()
 }
 
+/// OS の CA(DER)のうち、rustls が信頼の起点(trust anchor)として使えるものだけを残す。
+/// sqlx は、渡された PEM の証明書を 1 件でも足せないと接続全体を失敗させる(デスクトップの OS のルートは、
+/// 読めないものを警告で飛ばす)。そこで、足せないものは渡す前に除く。判定は sqlx と同じ `RootCertStore::add`。
+#[cfg(any(target_os = "android", test))]
+fn keep_usable_roots(ders: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    use rustls::pki_types::CertificateDer;
+    ders.into_iter()
+        .filter(|der| {
+            rustls::RootCertStore::empty()
+                .add(CertificateDer::from(der.as_slice()))
+                .is_ok()
+        })
+        .collect()
+}
+
 /// Android の OS の CA(システム CA とユーザー CA)を PEM にして返す。Android 以外は `None`。
 /// 取り出せなかったときも `None`(警告を出す)。検証は省かない: ルートは設定の CA だけになり、足りなければ接続が失敗する。
 pub(crate) fn os_ca_pem() -> Option<String> {
@@ -69,8 +84,23 @@ mod android {
     pub(super) fn os_ca_pem() -> Option<String> {
         match os_ca_der() {
             Ok(ders) if !ders.is_empty() => {
-                log::debug!("Android の OS の CA を {} 件取り出した", ders.len());
-                Some(der_to_pem(&ders))
+                let total = ders.len();
+                let usable = super::keep_usable_roots(ders);
+                if usable.len() < total {
+                    log::warn!(
+                        "Android の OS の CA {total} 件のうち {} 件は、rustls が使えないので除いた",
+                        total - usable.len()
+                    );
+                }
+                log::info!(
+                    "Android の OS の CA を {total} 件取り出し、{} 件を使う",
+                    usable.len()
+                );
+                if usable.is_empty() {
+                    None
+                } else {
+                    Some(der_to_pem(&usable))
+                }
             }
             Ok(_) => {
                 log::warn!("Android の OS の CA が 0 件だった。設定の CA(PEM)だけで検証する");
@@ -223,6 +253,33 @@ mod tests {
         let merged = merge_root_pems(Some(a.clone()), Some(&b)).unwrap();
         assert_eq!(count(&merged), 2);
         assert!(!merged.contains("\n\n"), "blank line in {merged:?}");
+    }
+
+    fn der_of(pem: &str) -> Vec<u8> {
+        CertificateDer::pem_slice_iter(pem.as_bytes())
+            .next()
+            .unwrap()
+            .unwrap()
+            .as_ref()
+            .to_vec()
+    }
+
+    /// sqlx は、渡された PEM の証明書を 1 件でも `RootCertStore` に足せないと、接続全体を失敗させる。
+    /// OS の CA のうち rustls が使えないものは、渡す前に除く(OEM や古いユーザー CA の変則的な証明書で、
+    /// 正しい設定の接続まで巻き込まれないため)。
+    #[test]
+    fn keep_usable_roots_drops_ders_rustls_cannot_use() {
+        let good = der_of(&TestPki::new(&["127.0.0.1"]).ca_pem);
+        let other = der_of(&TestPki::unrelated_ca_pem());
+        let kept = keep_usable_roots(vec![
+            vec![1, 2, 3],
+            good.clone(),
+            vec![],
+            other.clone(),
+            b"not a certificate".to_vec(),
+        ]);
+        assert_eq!(kept, vec![good, other]);
+        assert!(keep_usable_roots(vec![vec![0xff; 8]]).is_empty());
     }
 
     fn tls(mode: DbTlsMode, ca_pem: Option<&str>) -> DbTls {
