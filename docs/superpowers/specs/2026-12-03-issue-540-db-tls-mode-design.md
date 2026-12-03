@@ -91,6 +91,8 @@ pub struct DbTls {
 
 ### Android
 
+> **更新(Issue #741)**: この節の「Android は検証系のモードで PEM 必須」は、`os_ca.rs`(JNI で `AndroidCAStore` から OS の CA を取り出す)で解消した。また、ユーザー CA の置き場所が「アプリから読めない」という記述は、`run-as` で測った誤りだった(実プロセスはグループ `everybody` を持つ)。詳細は `2026-12-03-issue-741-android-os-ca-design.md`。
+
 sqlx の `rustls-native-certs` は `openssl-probe` で CA の場所を探す。Android での探索先は Termux のパスだけ、ディレクトリは Linux 共通の `/etc/ssl/certs` で、Android の実際のシステムストア(`/system/etc/security/cacerts/`)は探さない。ユーザー CA はアプリが直接読める場所に無く(AOSP の仕様としての理解。実装前にエミュレーターで確かめる)、Java の API 経由でしか取れない。#539 の REST / WebSocket が OS の CA を使えるのは Kotlin 製の検証器(`rustls-platform-verifier`)が JNI でそれを呼ぶからで、sqlx にはその口が無い。
 
 そのため Android では、OS のルートは空のままになり、検証系のモードは CA(PEM)を入力しないと必ず失敗する。対応:
