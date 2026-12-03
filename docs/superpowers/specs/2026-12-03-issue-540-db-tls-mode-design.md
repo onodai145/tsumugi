@@ -78,7 +78,7 @@ pub struct DbTls {
 
 - `ca_pem` は `VerifyCa` / `VerifyFull` のときだけ `ssl_root_cert_from_pem` / `ssl_ca_from_pem` に渡す。`Prefer` / `Require` では渡さない。ただし `PgConnectOptions::new()` が環境変数 `PGSSLROOTCERT` を読むので、渡さないだけでは環境変数の CA が残りうる。`Require` は sqlx のコード上は CA があっても検証しないため結果は変わらないが、残るかどうかと、残る場合にそれを打ち消す方法は、計画の最初に確認する(下の「計画の最初に確認すること」)。
 - `ca_pem` は、保存する前に検証する(後述)。接続時には、その検証済みの文字列をそのまま渡す。
-- 接続エラーの扱い: `connect()` が受けた `sqlx::Error::Tls(_)` は、`Error::Db("TLS error: …")` として、`database error: …` とは別の文面にする(`From<sqlx::Error>` の一括変換より前に分ける)。`Error` に新しい variant は足さない(全モジュールの `match` に波及するため)。`commands/cache_backend.rs` の `failed to connect to …: {e}` はそのまま使えるが、UI が「検証失敗」と「接続不能」を見分けられるよう、文面に `TLS error:` を含める(`Error::Db` の表示は `db error: TLS error: …` になり、コマンドが `failed to connect to …: ` を前置するので、先頭一致ではなく部分一致で見分ける)。
+- 接続エラーの扱い: `connect()` が受けた `sqlx::Error::Tls(_)`(サーバーが TLS を断った場合など)と、rustls のエラーを包んだ `sqlx::Error::Io`(証明書の検証失敗。実 DB のテストで判明)は、`Error::Db("TLS error: …")` として、`database error: …` とは別の文面にする(`From<sqlx::Error>` の一括変換より前に分ける)。`Error` に新しい variant は足さない(全モジュールの `match` に波及するため)。`commands/cache_backend.rs` の `failed to connect to …: {e}` はそのまま使えるが、UI が「検証失敗」と「接続不能」を見分けられるよう、文面に `TLS error:` を含める(`Error::Db` の表示は `db error: TLS error: …` になり、コマンドが `failed to connect to …: ` を前置するので、先頭一致ではなく部分一致で見分ける)。
 
 ### sqlx のルート(`Cargo.toml`)
 
@@ -140,10 +140,12 @@ sqlx の `rustls-native-certs` は `openssl-probe` で CA の場所を探す。A
 - **OS のストア**(Linux): `SSL_CERT_FILE` で私的 CA を渡し、PEM を入力しなくても `VerifyFull` が通ること(sqlx が OS のストアを読むこと)を実 DB のテストで確かめる。
 - **Android**: `cargo check --lib --target aarch64-linux-android` でビルドが通ること(CI の `android-build` ジョブ)。エミュレーターで、PEM を入力した `VerifyFull` の接続が通ることと、PEM なしの検証系が即座に `Invalid` になることを確かめる。
 
-## 計画の最初に確認すること
+## 計画の最初に確認したこと(結果)
 
-- `tls-rustls-ring-native-roots` に変えたとき、`webpki-roots` が他の依存(`tokio-tungstenite`)で残ってビルドが通ること(`cargo tree -e features -i webpki-roots`)。sqlx のルート選択は `webpki-roots` と `rustls-native-certs` が両方有効なら後者が優先される(`import_root_certs` の `cfg`)。
-- Postgres の `PgConnectOptions` に、環境変数 `PGSSLROOTCERT` / `PGSSLMODE` が残るときの扱い(`Prefer` / `Require` で CA を渡さないとき、環境変数の値が効くか)。
-- `rcgen` の dev-dependency を足しても、Android を含む `cargo check --tests` に影響しないこと(テスト専用)。
-- Postgres / MySQL のコンテナで、私的 CA のサーバー証明書をどう渡すか。
-- WebKitGTK と Android の WebView で、`<input type="file">` から PEM を読めること。
+- `webpki-roots` は `tokio-tungstenite` が引くので依存木に残る。sqlx のルート選択は、`rustls-native-certs` の feature があれば `import_root_certs` がそちらになり、sqlx 側は OS のストアだけになる(`cargo tree` で `sqlx-core` が `rustls-native-certs` に依存することを確認。`aws-lc-sys` は増えない)。Android(`aarch64-linux-android`)のビルドも通る。
+- `PgConnectOptions::new()` は `PGSSLROOTCERT` / `PGSSLMODE` などの環境変数を読み、API で打ち消せない(`ssl_root_cert` は `pub(crate)`)。`Prefer` / `Require` は sqlx のコード上、証明書を検証しないので CA は使われない。検証系のモードで、ユーザー自身が設定した `PGSSLROOTCERT` が信頼に足されるのは Postgres の標準の挙動であり、打ち消さない(`PostgresBackend::connect` のコメントに残した)。
+- `rcgen` 0.14.10(`ring` のみ)で、CA とサーバー証明書をテストの中で作れる。`aws-lc-sys` は増えない。
+- Postgres のコンテナは、エントリポイントを `sh` にして、証明書のコピー・`chown postgres`・`chmod 600` をしてから `docker-entrypoint.sh` を実行する(`with_copy_to` は root 所有で、Postgres が鍵の所有者を検査するため)。MySQL / MariaDB は `--ssl-ca` / `--ssl-cert` / `--ssl-key` を渡すだけで足りる。TLS 無しは `--skip-ssl`。MySQL 8.1 と MariaDB 11.4 の両方で、実 DB のテストが通る。
+- sqlx は、証明書の検証失敗(信頼できない CA・ホスト名の不一致)を `sqlx::Error::Tls` ではなく、rustls のエラーを包んだ `sqlx::Error::Io` で返す。`Error::from_db_connect` は、この `Io` も TLS の失敗として `TLS error:` を付ける(実 DB のテストで判明)。
+- `<input type="file">` は、jsdom のテストでは動作を確かめられない。実機(WebKitGTK、Android の WebView)の確認は、最終確認で行う。
+- Android でユーザー CA が直接読めないことは、AOSP の仕様としての理解のまま、この機種では未確認。
