@@ -12,6 +12,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "licenses:rust": "node scripts/generate-rust-licenses.mjs",
+    "build:tauri": "node scripts/generate-rust-licenses.mjs && pnpm build",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",

@@ -6,6 +6,7 @@
 # Node / frontend
 node_modules
 /frontend/dist
+/frontend/.licenses/
 /frontend/node_modules
 # @misskey-dev/emoji-assets（絵文字画像）。node_modules から postinstall/pre*スクリプトでコピーされる生成物
 /frontend/public/twemoji

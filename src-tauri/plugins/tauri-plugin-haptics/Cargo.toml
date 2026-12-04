@@ -1,6 +1,7 @@
 [package]
 name = "tauri-plugin-haptics"
 version = "0.1.0"
+license = "MIT"
 authors = ["onodai145"]
 description = "Android haptics (vibration) support for tsumugi"
 edition = "2021"

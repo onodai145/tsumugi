@@ -2,6 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "build": {
     "beforeDevCommand": "pnpm --dir frontend dev",
-    "beforeBuildCommand": "pnpm --dir frontend build"
+    "beforeBuildCommand": "pnpm --dir frontend build:tauri"
   }
 }
