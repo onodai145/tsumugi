@@ -69,7 +69,7 @@
 
 - 直接の依存と推移的な依存(release の実行時クラスパス)を、Gradle プラグインで集める。手書きの一覧は作らない。
 - 出力の一覧は**コミットする**。フロントのビルド(通知の JSON を作る)と Rust のコンパイル(JSON を埋め込む)は Gradle より先に走るので、ビルド中の Gradle の出力は、同じビルドの通知に間に合わないため。
-  - Dependabot は Gradle を対象にしていないので、依存の自動更新で一覧が古くなることは少ない。例外は `rustls-platform-verifier`(バージョンが `Cargo.lock` に追従する)で、一覧にバージョンを含めないことで差分を避ける。
+  - Dependabot は Gradle を対象にしていないが、cargo の更新で一覧が変わることはある。`tauri-android` と各プラグインの Android プロジェクトはクレートに含まれるので、`tauri` やプラグインを上げると、Gradle の依存が増減しうる。`rustls-platform-verifier` のバージョンも `Cargo.lock` に追従する。一覧にバージョンを含めないことで、差分が出る場面は部品の増減に限られる。差分が出たら、その PR は一覧を作り直すまで CI が失敗する。
   - `test.yml` の `android-build` ジョブが一覧を作り直し、コミットされたものと違えば失敗する。
 - この種のプラグインは、ライセンスの名前や URL は出しても、本文は出さないことがある。その場合は、ライセンスの識別子ごとの本文(Apache-2.0 など)を `licenses/` に置いて結び付ける。本文を用意していない識別子があれば、結合の段階でビルドを失敗させる。
 - プラグインは、実装の最初に次の条件で選ぶ。候補は `cashapp/licensee` と `jaredsburrows/gradle-license-plugin`。
