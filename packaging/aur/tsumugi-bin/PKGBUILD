@@ -11,7 +11,7 @@ depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appind
          'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
 optdepends=('gst-plugins-bad: additional media formats')
 provides=('tsumugi')
-conflicts=('tsumugi')
+conflicts=('tsumugi' 'tsumugi-git')
 source=("${_pkgname}_${pkgver}_amd64.deb::$url/releases/download/v$pkgver/${_pkgname}_${pkgver}_amd64.deb"
         "LICENSE::$url/raw/v$pkgver/LICENSE")
 sha256sums=('9eb68fa206db86efe048529d78eedc570b050e8aa7018e080bc9c4b835475c14'

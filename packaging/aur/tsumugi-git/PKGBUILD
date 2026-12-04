@@ -1,0 +1,56 @@
+# Maintainer: onodai145
+pkgname=tsumugi-git
+_pkgname=tsumugi
+pkgver=0.13.1.r2613.g1a075b6
+pkgrel=1
+pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2 (latest main branch)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/onodai145/tsumugi"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
+         'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
+optdepends=('gst-plugins-bad: additional media formats')
+makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake')
+# makepkg's LTO flags make the bundled C/C++ (ring, SQLite, llama.cpp) fail to link into Rust.
+options=('!lto')
+provides=('tsumugi')
+conflicts=('tsumugi' 'tsumugi-bin')
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  # Not `git describe`: the `nightly` tag sits on main, and patch releases are tagged on hotfix
+  # branches, so the nearest v* tag on main can be older than the version in Cargo.toml.
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n1)
+  [[ -n "$version" ]] || return 1
+  printf '%s.r%s.g%s' "${version//-/_}" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$_pkgname/frontend"
+  pnpm install --frozen-lockfile
+
+  cd "../src-tauri"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_pkgname"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export CARGO_NET_OFFLINE=true
+  cargo tauri build --bundles deb -- --frozen
+}
+
+package() {
+  # Install the file tree Tauri stages for the .deb (usr/bin, usr/lib, usr/share), so that the
+  # system WebKitGTK and GStreamer are used.
+  local tree
+  tree=$(find "$srcdir/target/release/bundle/deb" -type d -path '*/data/usr' -print -quit)
+  [[ -n "$tree" ]] || { echo "deb file tree not found"; return 1; }
+
+  cp -a --no-preserve=ownership "$tree" "$pkgdir/"
+
+  install -Dm644 "$srcdir/$_pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

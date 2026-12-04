@@ -10,8 +10,10 @@ depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appind
          'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
 optdepends=('gst-plugins-bad: additional media formats')
 makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake')
+# makepkg's LTO flags make the bundled C/C++ (ring, SQLite, llama.cpp) fail to link into Rust.
+options=('!lto')
 provides=('tsumugi')
-conflicts=('tsumugi-bin')
+conflicts=('tsumugi-bin' 'tsumugi-git')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('220c59d589853e4e41de6d79594bfc414f587953538e4b04323077d63c6cef70')
 
