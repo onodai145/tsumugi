@@ -3,6 +3,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { commands } from "../../bindings/tauri.gen";
   import { app } from "../../lib/store.svelte";
+  import LicensesDialog from "./LicensesDialog.svelte";
 
   const REPO_URL = "https://github.com/onodai145/tsumugi";
   const DEVELOPER_OPTIONS_TAP_THRESHOLD = 7;
@@ -13,6 +14,7 @@
   let developerOptionsJustUnlocked = $state(false);
   let unlocking = $state(false);
   let err = $state<string | null>(null);
+  let showLicenses = $state(false);
 
   $effect(() => {
     void getVersion().then((v) => (appVersion = v));
@@ -67,7 +69,10 @@
     <dd class="m-0 break-all text-sm">{commitHash ?? "…"}</dd>
 
     <dt class="text-sm text-muted-foreground">ライセンス</dt>
-    <dd class="m-0 break-all text-sm">MIT</dd>
+    <dd class="m-0 break-all text-sm">
+      MIT
+      <button type="button" class="ml-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" data-testid="settings-open-licenses" onclick={() => (showLicenses = true)}>オープンソースライセンス</button>
+    </dd>
 
     <dt class="text-sm text-muted-foreground">リポジトリ</dt>
     <dd class="m-0 break-all text-sm">
@@ -79,6 +84,7 @@
     <p class="mt-3 mb-0 text-sm text-[var(--success)]">開発者オプションを有効にしました</p>
   {/if}
   {#if err}<p class="mt-2 mb-0 text-sm text-destructive">{err}</p>{/if}
+  {#if showLicenses}<LicensesDialog onclose={() => (showLicenses = false)} />{/if}
 </div>
 
 <style>

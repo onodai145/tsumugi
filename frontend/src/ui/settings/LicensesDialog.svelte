@@ -1,0 +1,84 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import Modal from "../Modal.svelte";
+  import { loadLicenses } from "../../lib/licenses";
+  import type { LicenseBundle, LicenseComponent, LicenseEcosystem } from "../../lib/licenseTypes";
+
+  // 第三者ライセンスの通知の一覧と本文(Issue #747)。本文は大きいので、選んだ部品の分だけ描画する。
+  let { onclose }: { onclose: () => void } = $props();
+
+  const LABELS: Record<LicenseEcosystem, string> = {
+    app: "このアプリ",
+    rust: "Rust クレート",
+    npm: "npm パッケージ",
+    android: "Android の依存",
+    other: "その他",
+  };
+
+  let bundle = $state.raw<LicenseBundle | null | undefined>(undefined);
+  let err = $state<string | null>(null);
+  let selected = $state.raw<LicenseComponent | null>(null);
+
+  // 部品は数百件ある。本文は先頭から見せ、一覧に戻ったら元の位置に戻す。
+  let scroller: HTMLDivElement | undefined;
+  let listTop = 0;
+  async function show(c: LicenseComponent | null) {
+    if (c && scroller) listTop = scroller.scrollTop;
+    selected = c;
+    await tick();
+    if (scroller) scroller.scrollTop = c ? 0 : listTop;
+  }
+
+  $effect(() => {
+    loadLicenses().then(
+      (b) => (bundle = b),
+      (e) => (err = String(e)),
+    );
+  });
+</script>
+
+<Modal title="オープンソースライセンス" {onclose} width="640px" maxHeight="80vh">
+  <div class="min-h-0 flex-1 overflow-y-auto" data-testid="licenses-scroll" bind:this={scroller}>
+    {#if err}
+      <p class="m-0 text-sm text-destructive">{err}</p>
+    {:else if bundle === undefined}
+      <p class="m-0 text-sm text-muted-foreground">読み込み中…</p>
+    {:else if bundle === null}
+      <p class="m-0 text-sm text-muted-foreground">このビルドにはライセンスの通知がありません。通知はリリースビルドで生成されます。</p>
+    {:else if selected}
+      <button type="button" class="mb-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => show(null)}>一覧に戻る</button>
+      <h3 class="m-0 break-all text-sm font-bold">{selected.name} {selected.version}</h3>
+      <p class="mt-0 mb-2 text-sm text-muted-foreground">{selected.license}</p>
+      {#if selected.authors?.length}<p class="mt-0 mb-2 break-all text-sm">{selected.authors.join(", ")}</p>{/if}
+      <div class="mb-2 flex gap-3">
+        {#if selected.url}
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => openUrl(selected!.url!)}>プロジェクト</button>
+        {/if}
+        {#if selected.sourceUrl}
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => openUrl(selected!.sourceUrl!)}>ソースコード</button>
+        {/if}
+      </div>
+      {#each selected.texts as i (i)}
+        <pre class="m-0 mb-3 whitespace-pre-wrap break-words rounded-lg border border-border p-2 text-xs">{bundle.texts[i]}</pre>
+      {/each}
+    {:else}
+      {#each Object.entries(LABELS) as [ecosystem, label] (ecosystem)}
+        {@const items = bundle.components.filter((c) => c.ecosystem === ecosystem)}
+        {#if items.length}
+          <h3 class="mb-1 mt-2 text-sm font-bold">{label}</h3>
+          <ul class="m-0 list-none p-0">
+            {#each items as c (c)}
+              <li>
+                <button type="button" class="flex w-full justify-between gap-3 border-0 bg-transparent px-0 py-1 text-left text-sm text-foreground hover:underline" onclick={() => show(c)}>
+                  <span class="min-w-0 break-all">{c.name} {c.version}</span>
+                  <span class="flex-none text-muted-foreground">{c.license}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/each}
+    {/if}
+  </div>
+</Modal>

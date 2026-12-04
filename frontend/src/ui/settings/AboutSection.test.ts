@@ -23,6 +23,8 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   dispatchEvent: () => false,
 }));
 
+vi.mock("../../lib/licenses", () => ({ loadLicenses: vi.fn().mockResolvedValue(null) }));
+
 const { default: AboutSection } = await import("./AboutSection.svelte");
 const { app } = await import("../../lib/store.svelte");
 
@@ -69,5 +71,14 @@ describe("AboutSection 開発者オプション解除(Issue #326)", () => {
     await tap(getByTestId("settings-version-tap-target"), 7);
 
     expect(invokeMock).not.toHaveBeenCalledWith("set_ui_prefs", expect.anything());
+  });
+});
+
+describe("AboutSection ライセンス(Issue #747)", () => {
+  it("ボタンでオープンソースライセンスを開く", async () => {
+    const { getByTestId } = render(AboutSection);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await fireEvent.click(getByTestId("settings-open-licenses"));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("オープンソースライセンス");
   });
 });
