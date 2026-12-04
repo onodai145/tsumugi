@@ -2,46 +2,27 @@
 pkgname=tsumugi-bin
 _pkgname=tsumugi
 pkgver=0.13.1
-pkgrel=1
-pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2 (prebuilt AppImage from GitHub Releases)"
+pkgrel=2
+pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2 (prebuilt binary from GitHub Releases)"
 arch=('x86_64')
 url="https://github.com/onodai145/tsumugi"
 license=('MIT')
-depends=('gtk3' 'libayatana-appindicator' 'librsvg' 'fuse2')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
+         'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
+optdepends=('gst-plugins-bad: additional media formats')
 provides=('tsumugi')
 conflicts=('tsumugi')
-source=("${_pkgname}_${pkgver}_amd64.AppImage::$url/releases/download/v$pkgver/${_pkgname}_${pkgver}_amd64.AppImage"
+source=("${_pkgname}_${pkgver}_amd64.deb::$url/releases/download/v$pkgver/${_pkgname}_${pkgver}_amd64.deb"
         "LICENSE::$url/raw/v$pkgver/LICENSE")
-sha256sums=('8eab990d0b127519a54eb65907b0f73ba146049c82342fba52512669ec3578f2'
+sha256sums=('9eb68fa206db86efe048529d78eedc570b050e8aa7018e080bc9c4b835475c14'
             'e1f01c812632b726afcfe397e61a769c9e6a804208506c2695af3b615feddff6')
 
 package() {
-  install -d "$srcdir/extract"
-  cd "$srcdir/extract"
-  cp "$srcdir/${_pkgname}_${pkgver}_amd64.AppImage" ./app.AppImage
-  chmod +x app.AppImage
-  ./app.AppImage --appimage-extract >/dev/null
-
-  install -d "$pkgdir/opt/$_pkgname"
-  cp -a squashfs-root/. "$pkgdir/opt/$_pkgname/"
-
-  install -d "$pkgdir/usr/bin"
-  ln -s "/opt/$_pkgname/AppRun" "$pkgdir/usr/bin/$_pkgname"
-
-  local desktop_file
-  desktop_file=$(find squashfs-root -maxdepth 1 -name '*.desktop' -print -quit)
-  if [[ -n "$desktop_file" ]]; then
-    install -Dm644 "$desktop_file" "$pkgdir/usr/share/applications/$_pkgname.desktop"
-    sed -i -e "s|^Exec=.*|Exec=$_pkgname|" \
-           -e "s|^Icon=.*|Icon=$_pkgname|" \
-           "$pkgdir/usr/share/applications/$_pkgname.desktop"
-  fi
-
-  local icon_file
-  icon_file=$(find squashfs-root -maxdepth 1 \( -name '*.png' -o -name '*.svg' \) -print -quit)
-  if [[ -n "$icon_file" ]]; then
-    install -Dm644 "$icon_file" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$_pkgname.png"
-  fi
+  # The .deb already has the layout we need (usr/bin, usr/lib, usr/share). Using the system
+  # WebKitGTK and GStreamer is required for video and audio playback.
+  install -d "$srcdir/deb"
+  bsdtar -xf "$srcdir/${_pkgname}_${pkgver}_amd64.deb" -C "$srcdir/deb"
+  bsdtar -xf "$srcdir"/deb/data.tar.* -C "$pkgdir"
 
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$_pkgname/LICENSE"
 }

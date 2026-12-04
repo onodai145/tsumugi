@@ -39,7 +39,7 @@ update(
 update(
     "packaging/aur/tsumugi-bin/PKGBUILD",
     [
-        f"{REPO}/releases/download/{TAG}/tsumugi_{VER}_amd64.AppImage",
+        f"{REPO}/releases/download/{TAG}/tsumugi_{VER}_amd64.deb",
         f"{REPO}/raw/{TAG}/LICENSE",
     ],
 )
