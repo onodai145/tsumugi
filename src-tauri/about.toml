@@ -28,17 +28,3 @@ checksum = "453745410e3be8cf25d56872ea2aec975a78e6c9f217443d0bf908a5bce7c8ff"
 path = "LICENSE-MIT"
 license = "MIT"
 checksum = "de3911c2d98c8bd2d701ee721347053d9b55995a11f9a8c955e44d3ca1b376bf"
-
-# 指定がないと、LICENSE-BoringSSL が出力に入らない。
-[ring.clarify]
-license = "Apache-2.0 AND ISC"
-
-[[ring.clarify.files]]
-path = "LICENSE-BoringSSL"
-license = "Apache-2.0"
-checksum = "005fc765ddc5115da796cca915baa9557abae13ff35e0a47c47affc56f6c414d"
-
-[[ring.clarify.files]]
-path = "LICENSE-other-bits"
-license = "ISC"
-checksum = "f025ccfb7dfb6bdfedc75ca0f67acc69e6fb4998143d834f7c2f38a29989680f"

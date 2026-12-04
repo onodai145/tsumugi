@@ -1,6 +1,6 @@
 // 第三者ライセンスの通知を結合する Vite プラグイン(Issue #747)。
 // npm の収集は Vite の build.license に任せ、ここは検査と、ほかの通知との結合だけを行う。
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import type { LicenseBundle, LicenseComponent, LicenseEcosystem } from "../src/lib/licenseTypes.ts";
@@ -19,65 +19,118 @@ const ORDER: LicenseEcosystem[] = ["app", "rust", "npm", "android", "other"];
 
 export type RawComponent = Omit<LicenseComponent, "texts"> & { texts: string[] };
 export interface ViteLicenseEntry { name: string; version: string; identifier?: string; text?: string }
+export interface CargoCrate {
+  name: string;
+  version: string;
+  license?: string | null;
+  license_file?: string | null;
+  authors?: string[];
+  repository?: string | null;
+  manifest_path: string;
+}
 export interface CargoAboutJson {
-  licenses: {
-    id: string;
-    text: string;
-    used_by: { crate: { name: string; version: string; authors?: string[]; repository?: string | null } }[];
-  }[];
+  licenses: { id: string; used_by: { crate: CargoCrate }[] }[];
 }
 export interface AndroidDependency { name: string; license: string; url: string }
 
 interface Supplement {
   components: { name: string; version?: string; license: string; url?: string; notice?: string; files: string[] }[];
   npmTextOverrides: Record<string, string>;
+  rustTextOverrides: Record<string, string[]>;
   extraNpmPackages: string[];
   androidTexts: Record<string, string>;
+}
+
+const LICENSE_FILE = /(^(licen[cs]es?|copying|copyright|notice|unlicense)([-_.].*)?$)|([-_]licen[cs]e(\.(txt|md))?$)/i;
+const NOT_A_TEXT = /\.(rs|[cm]?js|[cm]?ts|json|toml|ya?ml)$/i;
+const read = (p: string) => readFileSync(p, "utf8");
+
+/**
+ * パッケージのディレクトリにある、ライセンス・通知・著作権のファイルの中身(名前順)。
+ * `extra` は Cargo の `license-file`。直下と `LICENSES/` だけを見る。
+ */
+export function readLicenseFiles(dir: string, extra?: string | null): string[] {
+  const paths = readdirSync(dir)
+    .filter((name) => LICENSE_FILE.test(name) && !NOT_A_TEXT.test(name))
+    .flatMap((name) => {
+      const p = path.join(dir, name);
+      return statSync(p).isDirectory() ? readdirSync(p).map((child) => path.join(p, child)) : [p];
+    });
+  if (extra) paths.push(path.join(dir, extra));
+  return [...new Set(paths.map((p) => path.normalize(p)))]
+    .filter((p) => existsSync(p) && statSync(p).isFile())
+    .sort()
+    .map(read);
+}
+
+/** pnpm の配置(`node_modules/.pnpm/<名前>@<バージョン>…`)から、パッケージのディレクトリを探す。 */
+export function npmPackageDir(frontendRoot: string, name: string, version: string): string {
+  const store = path.join(frontendRoot, "node_modules", ".pnpm");
+  const prefix = `${name.replace("/", "+")}@${version}`;
+  const entry = readdirSync(store).find((e) => e === prefix || e.startsWith(`${prefix}_`) || e.startsWith(`${prefix}(`));
+  if (!entry) throw new Error(`パッケージのディレクトリが見つかりません: ${name}@${version}`);
+  return path.join(store, entry, "node_modules", name);
 }
 
 export function fromNpm(
   entries: ViteLicenseEntry[],
   allowed: ReadonlySet<string>,
+  readTexts: (name: string, version: string) => string[],
   overrides: Record<string, string>,
 ): RawComponent[] {
   return entries.map((e) => {
     const id = `${e.name}@${e.version}`;
     if (!e.identifier) throw new Error(`ライセンスの識別子がない npm パッケージ: ${id}`);
     if (!allowed.has(e.identifier)) throw new Error(`許可していないライセンス ${e.identifier}: ${id}`);
-    const text = overrides[e.name] ?? e.text;
-    if (!text) throw new Error(`ライセンスの本文がない npm パッケージ: ${id}(licenses/supplement.json の npmTextOverrides に足す)`);
-    return { ecosystem: "npm", name: e.name, version: e.version, license: e.identifier, texts: [text] };
+    let texts = readTexts(e.name, e.version);
+    if (!texts.length && overrides[e.name]) texts = [overrides[e.name]];
+    if (!texts.length) throw new Error(`ライセンスの本文がない npm パッケージ: ${id}(licenses/supplement.json の npmTextOverrides に足す)`);
+    return { ecosystem: "npm", name: e.name, version: e.version, license: e.identifier, texts };
   });
 }
 
-export function fromCargo(json: CargoAboutJson): RawComponent[] {
-  const byCrate = new Map<string, { c: RawComponent; ids: Set<string> }>();
+/**
+ * `cargo-about` の出力は、クレートの一覧として使う。本文はクレートのファイルから読む
+ * (cargo-about の本文は、ファイルを拾えないと権利者名が空欄の標準の文面になる)。
+ * `overrides` のキーはリポジトリの URL(なければクレート名)。
+ */
+export function fromCargo(
+  json: CargoAboutJson,
+  overrides: Record<string, string[]>,
+  readFiles: (dir: string, extra?: string | null) => string[] = readLicenseFiles,
+): RawComponent[] {
+  const crates = new Map<string, { crate: CargoCrate; ids: Set<string> }>();
   for (const license of json.licenses) {
     for (const { crate } of license.used_by) {
       if (OWN_CRATES.has(crate.name)) continue;
       const key = `${crate.name}@${crate.version}`;
-      let entry = byCrate.get(key);
-      if (!entry) {
-        entry = {
-          ids: new Set(),
-          c: {
-            ecosystem: "rust", name: crate.name, version: crate.version, license: "", texts: [],
-            ...(crate.authors?.length ? { authors: crate.authors } : {}),
-            ...(crate.repository ? { url: crate.repository } : {}),
-          },
-        };
-        byCrate.set(key, entry);
-      }
+      const entry = crates.get(key) ?? { crate, ids: new Set<string>() };
       entry.ids.add(license.id);
-      entry.c.texts.push(license.text);
+      crates.set(key, entry);
     }
   }
-  return [...byCrate.values()].map(({ c, ids }) => ({
-    ...c,
-    license: [...ids].sort().join(" AND "),
-    // cargo-about の source_path は同じ本文をまとめるので、リンクはクレート自身の名前から作る。
-    ...(ids.has("MPL-2.0") ? { sourceUrl: `https://static.crates.io/crates/${c.name}/${c.name}-${c.version}.crate` } : {}),
-  }));
+  return [...crates].map(([key, { crate, ids }]) => {
+    let texts = readFiles(path.dirname(crate.manifest_path), crate.license_file);
+    if (!texts.length) texts = overrides[crate.repository ?? crate.name] ?? [];
+    if (!texts.length) {
+      throw new Error(
+        `ライセンスの本文がないクレート: ${key}(${crate.repository ?? "リポジトリの記載なし"})。` +
+          "リポジトリの本文を licenses/overrides/ に置き、licenses/supplement.json の rustTextOverrides に足す。",
+      );
+    }
+    const license = crate.license ?? [...ids].sort().join(" AND ");
+    return {
+      ecosystem: "rust",
+      name: crate.name,
+      version: crate.version,
+      license,
+      texts,
+      ...(crate.authors?.length ? { authors: crate.authors } : {}),
+      ...(crate.repository ? { url: crate.repository } : {}),
+      // ソースの入手先はクレート自身の名前から作る。
+      ...(/MPL-2\.0/.test(license) ? { sourceUrl: `https://static.crates.io/crates/${crate.name}/${crate.name}-${crate.version}.crate` } : {}),
+    };
+  });
 }
 
 export function fromAndroid(list: AndroidDependency[], texts: Record<string, string>): RawComponent[] {
@@ -112,8 +165,6 @@ export function mergeBundle(raw: RawComponent[]): LicenseBundle {
   return { components, texts };
 }
 
-const read = (p: string) => readFileSync(p, "utf8");
-
 /** Vite の出力に出ないパッケージ(CSS の @import だけで取り込むもの)を、node_modules から読む。 */
 export function fromPackageDir(
   frontendRoot: string,
@@ -122,10 +173,10 @@ export function fromPackageDir(
 ): RawComponent {
   const dir = path.join(frontendRoot, "node_modules", name);
   const pkg = JSON.parse(read(path.join(dir, "package.json"))) as { version: string; license?: string };
-  const file = readdirSync(dir).find((f) => /^(license|licence|copying)|license\.(txt|md)$/i.test(f));
-  if (!pkg.license || !file) throw new Error(`ライセンスの本文がない npm パッケージ: ${name}`);
+  const texts = readLicenseFiles(dir);
+  if (!pkg.license || !texts.length) throw new Error(`ライセンスの本文がない npm パッケージ: ${name}`);
   if (!allowed.has(pkg.license)) throw new Error(`許可していないライセンス ${pkg.license}: ${name}`);
-  return { ecosystem: "npm", name, version: pkg.version, license: pkg.license, texts: [read(path.join(dir, file))] };
+  return { ecosystem: "npm", name, version: pkg.version, license: pkg.license, texts };
 }
 
 /**
@@ -165,7 +216,12 @@ export function assemble(outDir: string, frontendRoot: string): void {
 
   const components: RawComponent[] = [
     { ecosystem: "app", name: "tsumugi", version: "", license: "MIT", texts: [fromRepo("LICENSE")], url: "https://github.com/onodai145/tsumugi" },
-    ...fromNpm(npm, ALLOWED_NPM_LICENSES, mapValues(supplement.npmTextOverrides)),
+    ...fromNpm(
+      npm,
+      ALLOWED_NPM_LICENSES,
+      (name, version) => readLicenseFiles(npmPackageDir(frontendRoot, name, version)),
+      mapValues(supplement.npmTextOverrides),
+    ),
     ...supplement.extraNpmPackages.map((name) => fromPackageDir(frontendRoot, name)),
     ...fromAndroid(android, mapValues(supplement.androidTexts)),
     ...supplement.components.map((c): RawComponent => ({
@@ -180,7 +236,10 @@ export function assemble(outDir: string, frontendRoot: string): void {
 
   const rustPath = path.join(frontendRoot, ".licenses", "rust.json");
   if (!existsSync(rustPath)) return; // dev・デバッグ・tauri を経由しないビルド。検査だけ行う。
-  components.push(...fromCargo(JSON.parse(read(rustPath)) as CargoAboutJson));
+  const rustOverrides = Object.fromEntries(
+    Object.entries(supplement.rustTextOverrides).map(([repository, files]) => [repository, files.map(fromRepo)]),
+  );
+  components.push(...fromCargo(JSON.parse(read(rustPath)) as CargoAboutJson, rustOverrides));
   const bundle = mergeBundle(components);
   writeFileSync(path.join(outDir, BUNDLE_FILE), JSON.stringify(bundle));
   console.log(`${BUNDLE_FILE}: ${bundle.components.length} components, ${bundle.texts.length} texts`);

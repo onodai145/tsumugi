@@ -3,53 +3,106 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle } from "./thirdPartyLicenses.ts";
+import {
+  checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle, npmPackageDir, readLicenseFiles,
+} from "./thirdPartyLicenses.ts";
 
 const allowed = new Set(["MIT"]);
+const frontendRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** ファイル名と中身から、一時のパッケージのディレクトリを作る。 */
+function packageDir(files: Record<string, string>): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pkg-"));
+  for (const [name, body] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), body);
+  }
+  return dir;
+}
+
+describe("readLicenseFiles", () => {
+  it("ライセンス・通知・著作権のファイルを、名前順に全部読む", () => {
+    const dir = packageDir({
+      "LICENSE-MIT": "mit", "LICENSE-APACHE": "apache", NOTICE: "notice", "COPYING": "copying",
+      "COPYRIGHT-RUST.txt": "copyright", "UNLICENSE": "unlicense", "MIT-License.txt": "mit2", "LICENCE.md": "licence",
+      "LICENSES/BSD.txt": "bsd",
+      "README.md": "x", "license.rs": "x", "copyright.json": "x", "src/LICENSE": "x",
+    });
+    expect(readLicenseFiles(dir).sort()).toEqual(
+      ["apache", "bsd", "copying", "copyright", "licence", "mit", "mit2", "notice", "unlicense"],
+    );
+    rmSync(dir, { recursive: true });
+  });
+  it("Cargo の license-file が指すファイルも含め、重ねては読まない", () => {
+    const dir = packageDir({ "docs/terms.txt": "terms", LICENSE: "main" });
+    expect(readLicenseFiles(dir, "docs/terms.txt")).toEqual(["main", "terms"]);
+    expect(readLicenseFiles(dir, "LICENSE")).toEqual(["main"]);
+    rmSync(dir, { recursive: true });
+  });
+});
 
 describe("fromNpm", () => {
-  it("本文がないパッケージは、差し替えがなければ名前を出して失敗する", () => {
-    expect(() => fromNpm([{ name: "a", version: "1", identifier: "MIT" }], allowed, {})).toThrow(/a@1/);
+  const entry = { name: "a", version: "1", identifier: "MIT", text: "VITE-TEXT" };
+  it("本文はパッケージのファイル全部で、差し替えより優先する", () => {
+    expect(fromNpm([entry], allowed, () => ["F1", "F2"], { a: "OVERRIDE" })[0].texts).toEqual(["F1", "F2"]);
   });
-  it("差し替えの本文があれば通る", () => {
-    expect(fromNpm([{ name: "a", version: "1", identifier: "MIT" }], allowed, { a: "T" })[0].texts).toEqual(["T"]);
+  it("ファイルがなければ差し替えを使う", () => {
+    expect(fromNpm([entry], allowed, () => [], { a: "OVERRIDE" })[0].texts).toEqual(["OVERRIDE"]);
+  });
+  it("ファイルも差し替えもなければ、名前を出して失敗する", () => {
+    expect(() => fromNpm([entry], allowed, () => [], {})).toThrow(/a@1.*npmTextOverrides/);
   });
   it("許可していない識別子と、識別子がないものは失敗する", () => {
-    expect(() => fromNpm([{ name: "g", version: "1", identifier: "GPL-3.0", text: "x" }], allowed, {})).toThrow(/GPL-3\.0/);
-    expect(() => fromNpm([{ name: "n", version: "1", text: "x" }], allowed, {})).toThrow(/n@1/);
+    expect(() => fromNpm([{ ...entry, identifier: "GPL-3.0" }], allowed, () => ["x"], {})).toThrow(/GPL-3\.0/);
+    expect(() => fromNpm([{ name: "n", version: "1" }], allowed, () => ["x"], {})).toThrow(/n@1/);
+  });
+});
+
+describe("npmPackageDir", () => {
+  it("pnpm の配置から、そのバージョンのディレクトリを見つける", () => {
+    const version = JSON.parse(readFileSync(path.join(frontendRoot, "node_modules", "svelte", "package.json"), "utf8")).version as string;
+    expect(existsSync(path.join(npmPackageDir(frontendRoot, "svelte", version), "package.json"))).toBe(true);
+    expect(() => npmPackageDir(frontendRoot, "svelte", "0.0.0-none")).toThrow(/svelte@0\.0\.0-none/);
   });
 });
 
 describe("fromPackageDir", () => {
   it("CSS だけで取り込むパッケージも、許可していないライセンスなら失敗する", () => {
-    const frontendRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
     expect(() => fromPackageDir(frontendRoot, "tailwindcss", new Set())).toThrow(/tailwindcss/);
     expect(fromPackageDir(frontendRoot, "tailwindcss").license).toBe("MIT");
   });
 });
 
 describe("fromCargo", () => {
-  const crate = (name: string) => ({ crate: { name, version: "1.0.0", authors: ["A"], repository: "https://r.test" } });
+  const crate = (name: string, license: string, repository = "https://r.test/" + name) => ({
+    crate: { name, version: "1.0.0", license, authors: ["A"], repository, manifest_path: `/crates/${name}/Cargo.toml` },
+  });
   const json = {
     licenses: [
-      { id: "Apache-2.0", text: "AP", used_by: [crate("ring"), crate("tsumugi"), crate("tauri-plugin-haptics")] },
-      { id: "ISC", text: "ISC-TEXT", used_by: [crate("ring")] },
-      { id: "MPL-2.0", text: "MPL", used_by: [crate("symphonia")] },
+      { id: "Apache-2.0", text: "GENERIC", used_by: [crate("ring", "Apache-2.0 AND ISC"), crate("tsumugi", "MIT"), crate("tauri-plugin-haptics", "MIT")] },
+      { id: "ISC", text: "GENERIC", used_by: [crate("ring", "Apache-2.0 AND ISC")] },
+      { id: "MPL-2.0", text: "GENERIC", used_by: [crate("symphonia", "MPL-2.0")] },
     ],
   };
-  it("複数のライセンスを持つクレートは、1 件にまとめて全部の本文を持つ", () => {
-    const ring = fromCargo(json).find((c) => c.name === "ring")!;
+  const files = (dir: string) => (dir.endsWith("ring") ? ["R1", "R2"] : []);
+  const overrides = { "https://r.test/symphonia": ["MPL-FROM-REPO"] };
+
+  it("本文はパッケージのファイルで、cargo-about の本文は使わない", () => {
+    const ring = fromCargo(json, overrides, files).find((c) => c.name === "ring")!;
     expect(ring.license).toBe("Apache-2.0 AND ISC");
-    expect(ring.texts).toEqual(["AP", "ISC-TEXT"]);
+    expect(ring.texts).toEqual(["R1", "R2"]);
     expect(ring.sourceUrl).toBeUndefined();
   });
-  it("MPL-2.0 のクレートには、そのクレート自身のソースの入手先を付ける", () => {
-    expect(fromCargo(json).find((c) => c.name === "symphonia")!.sourceUrl).toBe(
-      "https://static.crates.io/crates/symphonia/symphonia-1.0.0.crate",
-    );
+  it("ファイルがなければ、リポジトリ単位の差し替えを使う。MPL のソースの入手先を付ける", () => {
+    const symphonia = fromCargo(json, overrides, files).find((c) => c.name === "symphonia")!;
+    expect(symphonia.texts).toEqual(["MPL-FROM-REPO"]);
+    expect(symphonia.sourceUrl).toBe("https://static.crates.io/crates/symphonia/symphonia-1.0.0.crate");
+  });
+  it("ファイルも差し替えもなければ、クレートとリポジトリを出して失敗する", () => {
+    expect(() => fromCargo(json, {}, files)).toThrow(/symphonia@1\.0\.0.*https:\/\/r\.test\/symphonia.*rustTextOverrides/);
   });
   it("このプロジェクトのクレートは載せない", () => {
-    expect(fromCargo(json).map((c) => c.name)).toEqual(["ring", "symphonia"]);
+    expect(fromCargo(json, overrides, files).map((c) => c.name)).toEqual(["ring", "symphonia"]);
   });
 });
 
@@ -76,7 +129,13 @@ describe("licenses/supplement.json", () => {
   const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const supplement = JSON.parse(readFileSync(path.join(repoRoot, "licenses", "supplement.json"), "utf8")) as {
     components: { name: string; files: string[] }[];
+    rustTextOverrides: Record<string, string[]>;
   };
+  it("Rust の差し替えのファイルが全部ある", () => {
+    const files = Object.values(supplement.rustTextOverrides).flat();
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(existsSync(path.join(repoRoot, f)), f).toBe(true);
+  });
   // どの収集にも出ないが、配布物に静的にリンクされるもの。
   it.each(["Rust standard library", "Microsoft Edge WebView2 Loader (Windows)"])("%s を載せる", (name) => {
     const c = supplement.components.find((x) => x.name === name);
