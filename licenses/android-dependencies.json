@@ -307,22 +307,26 @@
   {
     "name": "com.fasterxml.jackson.core:jackson-annotations",
     "license": "Apache-2.0",
-    "url": "https://github.com/FasterXML"
+    "url": "https://github.com/FasterXML",
+    "notice": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Copyright\n\nCopyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)\n\n## Licensing\n\nJackson 2.x core and extension components are licensed under Apache License 2.0\nTo find the details that apply to this artifact see the accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS(-2.x) file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses."
   },
   {
     "name": "com.fasterxml.jackson.core:jackson-core",
     "license": "Apache-2.0",
-    "url": "https://github.com/FasterXML"
+    "url": "https://github.com/FasterXML",
+    "notice": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Copyright\n\nCopyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)\n\n## Licensing\n\nJackson 2.x core and extension components are licensed under Apache License 2.0\nTo find the details that apply to this artifact see the accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS(-2.x) file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses.\n\n## FastDoubleParser\n\njackson-core bundles a shaded copy of FastDoubleParser <https://github.com/wrandelshofer/FastDoubleParser>.\nThat code is available under an MIT license <https://github.com/wrandelshofer/FastDoubleParser/blob/main/LICENSE>\nunder the following copyright.\n\nCopyright © 2023 Werner Randelshofer, Switzerland. MIT License.\n\nSee FastDoubleParser-NOTICE for details of other source code included in FastDoubleParser\nand the licenses and copyrights that apply to that code."
   },
   {
     "name": "com.fasterxml.jackson.core:jackson-databind",
     "license": "Apache-2.0",
-    "url": "https://github.com/FasterXML"
+    "url": "https://github.com/FasterXML",
+    "notice": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Copyright\n\nCopyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)\n\n## Licensing\n\nJackson 2.x core and extension components are licensed under Apache License 2.0\nTo find the details that apply to this artifact see the accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS(-2.x) file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses."
   },
   {
     "name": "com.fasterxml.jackson.datatype:jackson-datatype-json-org",
     "license": "Apache-2.0",
-    "url": "https://github.com/FasterXML/jackson-datatypes-misc"
+    "url": "https://github.com/FasterXML/jackson-datatypes-misc",
+    "notice": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Licensing\n\nJackson components are licensed under Apache (Software) License, version 2.0,\nas per accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses."
   },
   {
     "name": "com.google.android.material:material",

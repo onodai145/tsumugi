@@ -19,4 +19,12 @@ describe("convert", () => {
   it("ライセンスが分からない部品があれば失敗する", () => {
     expect(() => convert([art("x", "y", [])])).toThrow(/x:y/);
   });
+  it("成果物に付属する NOTICE を、該当する項目に入れる", () => {
+    const list = convert([art("a", "x", ["Apache-2.0"]), art("b", "y", ["Apache-2.0"])], { "b:y": "NOTICE-BODY" });
+    expect(list[0]).not.toHaveProperty("notice");
+    expect(list[1].notice).toBe("NOTICE-BODY");
+  });
+  it("一覧にない部品の NOTICE があれば失敗する", () => {
+    expect(() => convert([art("a", "x", ["Apache-2.0"])], { "c:z": "N" })).toThrow(/c:z/);
+  });
 });

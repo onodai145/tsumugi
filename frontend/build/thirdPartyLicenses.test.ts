@@ -107,6 +107,10 @@ describe("fromCargo", () => {
 });
 
 describe("fromAndroid", () => {
+  it("NOTICE があれば、ライセンスの本文に続けて載せる", () => {
+    const [c] = fromAndroid([{ name: "a:b", license: "Apache-2.0", url: "", notice: "N" }], { "Apache-2.0": "AP" });
+    expect(c.texts).toEqual(["AP", "N"]);
+  });
   it("本文を用意していないライセンスは失敗する", () => {
     expect(() => fromAndroid([{ name: "a:b", license: "EPL-1.0", url: "" }], {})).toThrow(/EPL-1\.0/);
   });

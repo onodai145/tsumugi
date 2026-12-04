@@ -31,7 +31,7 @@ export interface CargoCrate {
 export interface CargoAboutJson {
   licenses: { id: string; used_by: { crate: CargoCrate }[] }[];
 }
-export interface AndroidDependency { name: string; license: string; url: string }
+export interface AndroidDependency { name: string; license: string; url: string; notice?: string }
 
 interface Supplement {
   components: { name: string; version?: string; license: string; url?: string; notice?: string; files: string[] }[];
@@ -137,7 +137,8 @@ export function fromAndroid(list: AndroidDependency[], texts: Record<string, str
   return list.map((d) => {
     const text = texts[d.license];
     if (!text) throw new Error(`本文を用意していないライセンス ${d.license}: ${d.name}`);
-    return { ecosystem: "android", name: d.name, version: "", license: d.license, texts: [text], ...(d.url ? { url: d.url } : {}) };
+    const bodies = d.notice ? [text, d.notice] : [text];
+    return { ecosystem: "android", name: d.name, version: "", license: d.license, texts: bodies, ...(d.url ? { url: d.url } : {}) };
   });
 }
 
