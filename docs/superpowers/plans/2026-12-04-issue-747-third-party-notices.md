@@ -1189,3 +1189,27 @@ Expected: ビルドが成功し、ログに `third-party-licenses.json: … comp
 - [ ] **Step 6: 結果をまとめて報告する**
 
 確認できたことと、できなかったこと(Windows、macOS、Android の実際の配布物の画面)を分けて報告する。push と PR の作成は、指示を受けてから行う(PR 本文は `Fixes #747`、`licenses` ジョブはブランチ保護の必須チェックに含まれていないことを書く)。
+
+---
+
+## 追記(2026-12-04): 本文の規則の統一
+
+最初の実装のあと、`cargo-about` の本文が 93 クレートで権利者名の空欄の標準文面になっていた(うち 49 は、パッケージにファイルがあるのに拾えていない)ことが分かった。spec の「本文の規則」に合わせて直す。Task 1〜6 の本文の読み方の記述は、この追記が優先する。各タスクは、失敗するテストを先に書く。
+
+### Task 7: パッケージのファイルを本文にする
+- Modify: `frontend/build/thirdPartyLicenses.ts`(+ test)、`licenses/supplement.json`、`src-tauri/about.toml`(`ring` の clarification を削除)
+- Create: `licenses/overrides/`(本文と `README.md`)
+- Interfaces: `readLicenseFiles(dir: string, extra?: string): string[]`(名前順。`extra` は `license-file`)。`fromCargo(json, overrides: Record<string, string[]>, readFiles?)`、`fromNpm(entries, allowed, readTexts: (name, version) => string[], overrides: Record<string, string>)`。本文がなければ、部品名と直し方を含む `Error`。
+- テスト: 対象と対象外のファイル名、`LICENSES/`、`license-file`、差し替えの優先順位(ファイルがあれば使わない)、リポジトリ単位の差し替え、本文なしで失敗、実際の `supplement.json` の差し替えのファイルが全部ある。
+- 確認: `pnpm build:tauri` が通り、通知に `<copyright holders>` が 1 件もない。
+- 差し替えは、`gh api` でリポジトリの直下のライセンスファイルを取得して作る。中身がライセンス文であることを読んで確かめる。取得できないものがあれば止めて報告する。
+
+### Task 8: Android の `NOTICE`
+- Modify: `src-tauri/gen/android/app/build.gradle.kts`(`collectDependencyNotices` タスク)、`frontend/scripts/android-licenses.mjs`(+ test)、`licenses/android-dependencies.json`、`fromAndroid`、`.github/workflows/test.yml`
+- 一覧の項目に `notice?: string` を足す。`convert(artifacts, notices: Record<string, string>)`。
+- 確認: `jackson` の 4 件に `notice` が入る。`--check` が通る。
+
+### Task 9: ログイン前の導線と仕上げ
+- Modify: アカウント追加の画面(+ test)、`CLAUDE.md`、`docs/guide/user-guide.md`
+- 確認: `pnpm test` / `check` / `lint`、リリースビルドで、アカウントのない状態から通知が開けること、空欄の本文がないこと。
+

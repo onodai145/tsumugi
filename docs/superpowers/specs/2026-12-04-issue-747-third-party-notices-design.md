@@ -32,6 +32,16 @@
 
 ## 構成
 
+### 本文の規則
+
+Rust と npm の本文は、**パッケージに入っているファイルをそのまま載せる。なければ、リポジトリに置いた差し替えを使う。どちらもなければ、ビルドを失敗させる。**
+
+- 載せるファイルは、パッケージの直下の `LICENSE*`、`LICENCE*`、`COPYING*`、`NOTICE*`、`COPYRIGHT*`、`UNLICENSE*`、`*-LICENSE*`(`MIT-License.txt` など)の全部。`LICENSES/` ディレクトリは中のファイル。ソースコードや設定の拡張子のファイルは除く。Cargo の `license-file` が指すファイルも含める。
+- 差し替えは `licenses/supplement.json` に書く。Rust は `rustTextOverrides`(キーはリポジトリの URL。同じリポジトリの複数のクレートと、バージョンの更新に追従する)、npm は `npmTextOverrides`(キーはパッケージ名)。本文は `licenses/overrides/` にコミットし、取得元を `licenses/overrides/README.md` に書く。
+- 差し替えは、パッケージにファイルがないときだけ使う。
+- 標準の本文(権利者名が空欄のもの)には置き換えない。
+- 例外は Android の依存(下の「3.」)と、パッケージでないもの(下の「4.」)。
+
 ### 1. Rust の通知(`cargo-about`)
 
 - `beforeBuildCommand` から、フロントのビルドの前に実行する。呼び出しは、今と同じ `pnpm --dir ../frontend …` の形にする(`beforeBuildCommand` の実行ディレクトリに依存する相対パスを増やさない)。
@@ -45,20 +55,18 @@
 - 設定は `src-tauri/about.toml`。
   - `no-clearly-defined = true`、ビルド依存と開発依存は除く。
   - 許可するライセンスを列挙する。列挙にないものが入ったら、ビルドは失敗する。
-  - clarification を 2 つ足す。どちらもクレート内のファイルを SHA-256 つきで指定するので、クレートを更新してファイルが変わると失敗し、見直しが必要になる。
-    - `libdbus-sys`(`Apache-2.0 OR MIT`、`LICENSE-APACHE` / `LICENSE-MIT`)。指定がないと、同梱の `vendor/dbus` のライセンス文を非推奨の識別子 `GPL-2.0` と読み取る。`vendored` feature は無効で、このソースはコンパイルされない(システムの libdbus を使う)。
-    - `ring`(`Apache-2.0 AND ISC`、`LICENSE-BoringSSL` / `LICENSE-other-bits`)。指定がないと、`LICENSE-BoringSSL` が出力に入らず、一般的な Apache の本文で代替される。
+  - `libdbus-sys` の clarification を足す(`Apache-2.0 OR MIT`、`LICENSE-APACHE` / `LICENSE-MIT` を SHA-256 つきで指定)。指定がないと、同梱の `vendor/dbus` のライセンス文を非推奨の識別子 `GPL-2.0` と読み取って、検査が失敗する。`vendored` feature は無効で、このソースはコンパイルされない(システムの libdbus を使う)。
 - `src-tauri/plugins/tauri-plugin-haptics/Cargo.toml` に `license = "MIT"` を足す(ないと `--fail` で失敗する)。
 - 中間の出力は、`.gitignore` に入れたディレクトリに置く。
 
-出力には、クレートごとに名前、バージョン、`authors`、`repository`、ライセンス本文を含める。MPL-2.0 のクレートのソースへのリンクは、そのクレート自身の名前とバージョンから作る(`cargo-about` の `source_path` は、同じ本文をまとめるので、別のクレートを指すことがある)。
+`cargo-about` は、出荷するクレートの一覧と、ライセンスの検査(`--fail`)だけに使う。本文は、各クレートの `manifest_path` のディレクトリから、上の規則で読む(`cargo-about` の本文は、ファイルを拾えないと権利者名が空欄の標準の文面になるため使わない)。出力には、クレートごとに名前、バージョン、`authors`、`repository`、`license` の式、本文を含める。MPL-2.0 のクレートのソースへのリンクは、そのクレート自身の名前とバージョンから作る(`cargo-about` の `source_path` は、同じ本文をまとめるので、別のクレートを指すことがある)。
 
 ### 2. npm の通知(Vite の `build.license`)
 
 - 収集は、Vite 標準の `build.license` を使う(インストール済みの 7.3.8 で確認)。出力チャンクのモジュール ID から `node_modules` のパッケージを集め、名前、バージョン、`license` の識別子、ライセンスファイルの本文を出力する。`fileName` を `.json` にすると JSON になる。自作の収集は作らない。
 - `pnpm licenses --prod` は使わない(`svelte` のような開発用の依存が、成果物に入るため)。
 - 標準の機能にない次の処理を、小さな Vite プラグインにする。
-  - 識別子がないか、本文がない(`licenses/supplement.json` の差し替えもない)パッケージがあれば、ビルドを失敗させる。
+  - 識別子がないパッケージがあれば、ビルドを失敗させる。本文は、上の「本文の規則」で読む(Vite が選ぶ 1 ファイルは使わない)。
   - 識別子が、許可する一覧(完全一致の文字列で持つ。`MIT OR Apache-2.0` のような式もそのまま列挙する)になければ、ビルドを失敗させる。
   - Rust の中間出力、手書きの補足、Android の一覧との結合。
 - 標準の機能は、チャンク以外のアセットと、CSS の `@import` だけで取り込むパッケージ(`tailwindcss`、`tw-animate-css` など)を見ない可能性がある。実装で出力を確認し、出なければ手書きの補足に入れる。
@@ -71,6 +79,7 @@
 - 出力の一覧は**コミットする**。フロントのビルド(通知の JSON を作る)と Rust のコンパイル(JSON を埋め込む)は Gradle より先に走るので、ビルド中の Gradle の出力は、同じビルドの通知に間に合わないため。
   - Dependabot は Gradle を対象にしていないが、cargo の更新で一覧が変わることはある。`tauri-android` と各プラグインの Android プロジェクトはクレートに含まれるので、`tauri` やプラグインを上げると、Gradle の依存が増減しうる。`rustls-platform-verifier` のバージョンも `Cargo.lock` に追従する。一覧にバージョンを含めないことで、差分が出る場面は部品の増減に限られる。差分が出たら、その PR は一覧を作り直すまで CI が失敗する。
   - `test.yml` の `android-build` ジョブが一覧を作り直し、コミットされたものと違えば失敗する。
+- 成果物に付属する `NOTICE`(jar の直下か `META-INF/`)は、Gradle のタスクで集め、一覧の各項目に本文として入れる。AAR の中のクラスの jar 以外にある `NOTICE` は見ない。
 - この種のプラグインは、ライセンスの名前や URL は出しても、本文は出さないことがある。その場合は、ライセンスの識別子ごとの本文(Apache-2.0 など)を `licenses/` に置いて結び付ける。本文を用意していない識別子があれば、結合の段階でビルドを失敗させる。
 - プラグインは、実装の最初に次の条件で選ぶ。候補は `cashapp/licensee` と `jaredsburrows/gradle-license-plugin`。
   - Android Gradle Plugin 8.11.0 / Gradle 8.14.3 で動く。
@@ -88,7 +97,6 @@
 | `@misskey-dev/emoji-assets` のパッケージ自体 | MIT(`LICENSE-CODE`、Misskey Project)。画像は `public/` にコピーされるので、モジュール ID には出ない |
 | Twemoji の画像 | CC-BY 4.0 の帰属表示と本文 |
 | Fluent Emoji の画像 | MIT |
-| `@misskey-dev/emoji-data` の CLDR 由来のデータ | Unicode ライセンス |
 | `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` は `cargo-about` が拾う。`common` feature でコンパイルされる `vendor/` の部品(cpp-httplib、nlohmann/json、subprocess.h、xxHash、rotate-bits、SHA-1 / SHA-256。ビルド出力で確認)を足す |
 | SQLite(`libsqlite3-sys` が同梱) | パブリックドメインである旨 |
 | Rust の標準ライブラリ | MIT / Apache-2.0 と、Unicode のデータ。`cargo metadata` に出ないので手で載せる |
@@ -109,6 +117,7 @@
 - メインの JS には含めない。About の「オープンソースライセンス」ボタンを押したときに読み込む。大きさは、`cargo-about` の本文が約 380KiB(全ターゲット、631 クレート、250 種類)と、Shiki の `NOTICE` が約 760KiB で、npm の分を足すと 1MiB を超える。`cargo-about` の JSON はそのままだと約 6.5MB あるので、必要な項目だけに絞る。
 - 画面は、本文を選んだ分だけ描画する(大きい `NOTICE` を一覧と一緒に描画しない)。
 - 画面は、部品の一覧と、選んだ部品のライセンス本文を表示する。外部リンクは、About の画面と同じく `openUrl` を呼ぶボタンで開く。
+- アカウントを追加する前の画面(アカウントの追加)からも開ける。設定(About)は、アカウントがないと開けないため。
 - 通知がない場合(`cargo tauri dev`、`pnpm build` だけのビルド、デバッグビルド)は、「リリースビルドで生成されます」と表示する。npm の分だけがある状態を、完全な通知のように見せない。
 
 ## 失敗の扱い
@@ -145,9 +154,10 @@
 
 ## 既知の制限
 
-- Rust の標準ライブラリが依存する外部クレートの著作権表示は、載せていない(Rust の公式の一覧は約 1.3MB)。
-- 依存に付属する `NOTICE` ファイル(Apache-2.0 の依存。Android の AAR や Rust クレート)は、収集していない。
-- ライセンスファイルを同梱していないクレートは、標準の本文になり、著作権表示の行が落ちる(計測では、全ターゲットの 631 クレートのうち 104)。`authors` と `repository` を併記するが、補いきれない。
+- Rust の標準ライブラリが依存する外部クレートの著作権表示は、載せていない(Rust の公式の一覧は約 1.5MB)。
+- パッケージのファイルは、直下(と `LICENSES/`)だけを見る。取り込まれたソースの中にある表示は、手書きの補足で扱う。
+- 差し替えは、取得した時点の本文を持つ。依存の側でライセンスや著作権者が変わっても、気づけない。
+- Android の AAR で、クラスの jar の外にある `NOTICE` は拾わない。
 - Android の一覧はコミットするので、依存を変えたときは作り直しが要る(忘れると CI が失敗する)。
 - 全ターゲットをまとめるので、ある配布物に入っていないクレートも一覧に載る。
 - `cargo-about`、Vite、Gradle プラグインは、依存の解決結果から集める。依存の中に取り込まれた別の部品は、拾えないことがある。
@@ -155,7 +165,7 @@
 ## 事前に確認したこと(2026-12-04、`cargo-about` 0.8.4)
 
 - このマシン向けのクレートだけを取得した状態では、`--frozen` の生成が失敗する。全ターゲットを取得すれば、ネットワークを切っても成功する。
-- 全 9 ターゲットをまとめた `--frozen --fail` の生成は、次の 3 つを入れた一時コピーで、ネットワークを切って成功した: `libdbus-sys` と `ring` の clarification、`tauri-plugin-haptics` の `license`。`ring` の 2 つのファイルが、本文のまま出力に入ることも確認した。
+- 全 9 ターゲットをまとめた `--frozen --fail` の生成は、次の 3 つを入れた一時コピーで、ネットワークを切って成功した: `libdbus-sys` と `ring` の clarification、`tauri-plugin-haptics` の `license`。`ring` の 2 つのファイルが、本文のまま出力に入ることも確認した。(のちに、本文はパッケージのファイルから読むことにしたので、`ring` の clarification は使わない。)
 - 許可するライセンスは、この確認では次を指定した: MIT、Apache-2.0、Apache-2.0 WITH LLVM-exception、BSD-2-Clause、BSD-3-Clause、ISC、MPL-2.0、Zlib、Unicode-3.0、Unicode-DFS-2016、CC0-1.0、0BSD、BSL-1.0、Unlicense、MIT-0、OpenSSL、CDLA-Permissive-2.0。実装では、実際に使われるものに絞る。
 - `tm-grammars` 1.32.22 と `tm-themes` 1.12.12 のパッケージに `NOTICE` がある。
 - `TAURI_ENV_DEBUG` は、`tauri-cli` 2.11.4 にある。値の渡り方は実装で確認する。
