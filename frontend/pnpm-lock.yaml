@@ -126,6 +126,12 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
+      tm-grammars:
+        specifier: 1.32.22
+        version: 1.32.22
+      tm-themes:
+        specifier: 1.12.12
+        version: 1.12.12
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
@@ -1865,6 +1871,12 @@ packages:
   tldts@7.4.11:
     resolution: {integrity: sha512-aBiNayCfTQxuIJBm06M+xR14cYaYlDlSXZbgsnKzKNxDKUVq7KFwTjwBSsb7m9Y5xO8WfPnBc63WaYFMTGlvqw==}
     hasBin: true
+
+  tm-grammars@1.32.22:
+    resolution: {integrity: sha512-VKWL+UiqlGqbGHonRbrBc0kkqDIHUUiVO/A2rBTBz5LBXKA8Fe2f34O1YiBI7ED37tTUlT3MGmLf9+0F/H4/Ww==}
+
+  tm-themes@1.12.12:
+    resolution: {integrity: sha512-okyxQlASpDOtUA40+ZT0IGQyfObGOknntHY3kujfUlD8lj3ERMObDJNRgvlc/baVMsnJVQmtAB2nE7LFGTo0qQ==}
 
   tone@15.1.22:
     resolution: {integrity: sha512-TCScAGD4sLsama5DjvTUXlLDXSqPealhL64nsdV1hhr6frPWve0DeSo63AKnSJwgfg55fhvxj0iPPRwPN5o0ag==}
@@ -3759,6 +3771,10 @@ snapshots:
   tldts@7.4.11:
     dependencies:
       tldts-core: 7.4.11
+
+  tm-grammars@1.32.22: {}
+
+  tm-themes@1.12.12: {}
 
   tone@15.1.22:
     dependencies:

@@ -1,0 +1,6 @@
+SHA-1 in C
+By Steve Reid <steve@edmweb.com>
+100% Public Domain
+
+SHA-256
+2010-06-11 : Igor Pavlov : Public domain

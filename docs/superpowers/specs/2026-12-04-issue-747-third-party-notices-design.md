@@ -58,7 +58,7 @@
 - 収集は、Vite 標準の `build.license` を使う(インストール済みの 7.3.8 で確認)。出力チャンクのモジュール ID から `node_modules` のパッケージを集め、名前、バージョン、`license` の識別子、ライセンスファイルの本文を出力する。`fileName` を `.json` にすると JSON になる。自作の収集は作らない。
 - `pnpm licenses --prod` は使わない(`svelte` のような開発用の依存が、成果物に入るため)。
 - 標準の機能にない次の処理を、小さな Vite プラグインにする。
-  - 識別子も本文もないパッケージがあれば、ビルドを失敗させる。
+  - 識別子がないか、本文がない(`licenses/supplement.json` の差し替えもない)パッケージがあれば、ビルドを失敗させる。
   - 識別子が、許可する一覧(完全一致の文字列で持つ。`MIT OR Apache-2.0` のような式もそのまま列挙する)になければ、ビルドを失敗させる。
   - Rust の中間出力、手書きの補足、Android の一覧との結合。
 - 標準の機能は、チャンク以外のアセットと、CSS の `@import` だけで取り込むパッケージ(`tailwindcss`、`tw-animate-css` など)を見ない可能性がある。実装で出力を確認し、出なければ手書きの補足に入れる。
@@ -89,7 +89,7 @@
 | Twemoji の画像 | CC-BY 4.0 の帰属表示と本文 |
 | Fluent Emoji の画像 | MIT |
 | `@misskey-dev/emoji-data` の CLDR 由来のデータ | Unicode ライセンス |
-| `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` は `cargo-about` が拾う。`common` feature でコンパイルされる `vendor/` の部品を実装で特定して足す |
+| `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` は `cargo-about` が拾う。`common` feature でコンパイルされる `vendor/` の部品(cpp-httplib、nlohmann/json、subprocess.h、xxHash、rotate-bits、SHA-1 / SHA-256。ビルド出力で確認)を足す |
 | SQLite(`libsqlite3-sys` が同梱) | パブリックドメインである旨 |
 | Shiki の文法とテーマ | `@shikijs/langs` と `@shikijs/themes` には、パッケージの `LICENSE` しかない。`tm-grammars` と `tm-themes` を開発用の依存に足し(バージョンは、成果物に入る `@shikijs/*` に合わせる)、それぞれの `NOTICE`(約 680KB と 83KB)を取り込む |
 | `libc++_shared.so`(NDK から APK にコピー) | Apache-2.0 with LLVM exception |

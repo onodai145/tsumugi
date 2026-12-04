@@ -35,6 +35,8 @@
     "svelte": "^5.59.1",
     "svelte-check": "^4.7.8",
     "tailwindcss": "^4.3.5",
+    "tm-grammars": "1.32.22",
+    "tm-themes": "1.12.12",
     "tw-animate-css": "^1.4.0",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.74.0",
