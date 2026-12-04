@@ -23,16 +23,21 @@ export function planSteps(env) {
 }
 
 export function runSteps(steps, io) {
+  const cargo = (args) => {
+    const status = io.cargo(args);
+    if (status === "no-cargo") throw new Error("cargo が見つかりません。Rust のツールチェーンを入れて、PATH を確認してください。");
+    return status;
+  };
   for (const step of steps) {
     if (step === "remove") io.remove();
     else if (step === "check-tool") {
-      if (io.cargo(["about", "--version"]) !== 0) throw new Error(INSTALL_HINT);
+      if (cargo(["about", "--version"]) !== 0) throw new Error(INSTALL_HINT);
     } else if (step === "fetch") {
-      if (io.cargo(["fetch", "--locked", "--manifest-path", manifest]) !== 0) throw new Error("cargo fetch に失敗しました");
+      if (cargo(["fetch", "--locked", "--manifest-path", manifest]) !== 0) throw new Error("cargo fetch に失敗しました");
     } else if (step === "generate") {
       const args = ["about", "generate", "--offline", "--locked", "--fail", "--format", "json",
         "-c", config, "-m", manifest, "-o", OUTPUT];
-      if (io.cargo(args) !== 0) throw new Error("cargo about generate に失敗しました");
+      if (cargo(args) !== 0) throw new Error("cargo about generate に失敗しました");
     }
   }
 }
@@ -43,7 +48,8 @@ const realIo = {
     mkdirSync(path.dirname(OUTPUT), { recursive: true });
   },
   cargo(args) {
-    return spawnSync("cargo", args, { stdio: "inherit" }).status ?? 1;
+    const result = spawnSync("cargo", args, { stdio: "inherit" });
+    return result.error?.code === "ENOENT" ? "no-cargo" : (result.status ?? 1);
   },
 };
 

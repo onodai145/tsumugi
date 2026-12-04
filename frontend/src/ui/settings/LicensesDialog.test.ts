@@ -71,4 +71,26 @@ describe("LicensesDialog", () => {
     const { findAllByRole } = render(LicensesDialog, { onclose: () => {} });
     expect(await findAllByRole("button", { name: /twin/ })).toHaveLength(2);
   });
+  it("リンクを開けなければ、画面に出す", async () => {
+    loadLicenses.mockResolvedValue(bundle);
+    openUrl.mockRejectedValue(new Error("not allowed"));
+    const { findByRole, getByRole, findByText } = render(LicensesDialog, { onclose: () => {} });
+    await fireEvent.click(await findByRole("button", { name: /symphonia/ }));
+    await fireEvent.click(getByRole("button", { name: "ソースコード" }));
+    expect(await findByText(/not allowed/)).toBeTruthy();
+    // 本文は消さない。
+    expect(await findByText("MPL-BODY")).toBeTruthy();
+  });
+  it("長い本文は分けて描画し、内容は変えない", async () => {
+    const body = Array.from({ length: 1000 }, (_, i) => `line ${i}`).join("\n");
+    loadLicenses.mockResolvedValue({
+      components: [{ ecosystem: "other", name: "big", version: "", license: "MIT", texts: [0] }],
+      texts: [body],
+    });
+    const { findByRole, getByTestId } = render(LicensesDialog, { onclose: () => {} });
+    await fireEvent.click(await findByRole("button", { name: /big/ }));
+    const blocks = getByTestId("licenses-scroll").querySelectorAll("pre");
+    expect(blocks.length).toBeGreaterThan(1);
+    expect([...blocks].map((b) => b.textContent).join("\n")).toBe(body);
+  });
 });

@@ -35,6 +35,10 @@ describe("runSteps", () => {
     expect(() => runSteps(["remove", "check-tool", "generate"], t)).toThrow(/cargo about generate/);
     expect(t.calls[0]).toBe("remove");
   });
+  it("cargo 自体がなければ、cargo-about ではなく cargo がないと伝える", () => {
+    const t = io({ "check-tool": "no-cargo" });
+    expect(() => runSteps(["remove", "check-tool", "generate"], t)).toThrow(/^cargo が見つかりません/);
+  });
   it("cargo-about がなければ、入れ方を示して失敗する", () => {
     const t = io({ "check-tool": 101 });
     expect(() => runSteps(["remove", "check-tool", "generate"], t)).toThrow(/cargo install cargo-about --version 0\.8\.4/);

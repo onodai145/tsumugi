@@ -19,12 +19,28 @@
   let bundle = $state.raw<LicenseBundle | null | undefined>(undefined);
   let err = $state<string | null>(null);
   let selected = $state.raw<LicenseComponent | null>(null);
+  let linkError = $state<string | null>(null);
+
+  function open(url: string) {
+    linkError = null;
+    openUrl(url).catch((e) => (linkError = `リンクを開けませんでした: ${e}`));
+  }
+
+  // 数百 KB の本文がある。分けて、画面の外の分は描画を省けるようにする(content-visibility)。
+  const CHUNK_LINES = 200;
+  function chunks(text: string): string[] {
+    const lines = text.split("\n");
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i += CHUNK_LINES) out.push(lines.slice(i, i + CHUNK_LINES).join("\n"));
+    return out;
+  }
 
   // 部品は数百件ある。本文は先頭から見せ、一覧に戻ったら元の位置に戻す。
   let scroller: HTMLDivElement | undefined;
   let listTop = 0;
   async function show(c: LicenseComponent | null) {
     if (c && scroller) listTop = scroller.scrollTop;
+    linkError = null;
     selected = c;
     await tick();
     if (scroller) scroller.scrollTop = c ? 0 : listTop;
@@ -53,14 +69,19 @@
       {#if selected.authors?.length}<p class="mt-0 mb-2 break-all text-sm">{selected.authors.join(", ")}</p>{/if}
       <div class="mb-2 flex gap-3">
         {#if selected.url}
-          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => openUrl(selected!.url!)}>プロジェクト</button>
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.url!)}>プロジェクト</button>
         {/if}
         {#if selected.sourceUrl}
-          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => openUrl(selected!.sourceUrl!)}>ソースコード</button>
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.sourceUrl!)}>ソースコード</button>
         {/if}
       </div>
+      {#if linkError}<p class="mt-0 mb-2 text-sm text-destructive">{linkError}</p>{/if}
       {#each selected.texts as i (i)}
-        <pre class="m-0 mb-3 whitespace-pre-wrap break-words rounded-lg border border-border p-2 text-xs">{bundle.texts[i]}</pre>
+        <div class="mb-3 rounded-lg border border-border p-2">
+          {#each chunks(bundle.texts[i]) as part, n (n)}
+            <pre class="m-0 whitespace-pre-wrap break-words text-xs [contain-intrinsic-size:auto_3200px] [content-visibility:auto]">{part}</pre>
+          {/each}
+        </div>
       {/each}
     {:else}
       {#each Object.entries(LABELS) as [ecosystem, label] (ecosystem)}

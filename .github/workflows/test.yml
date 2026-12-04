@@ -549,11 +549,11 @@ jobs:
         working-directory: e2e
         run: docker compose down -v
 
-  # Android ターゲットがコンパイル・リンクできるかの検証のみ(署名やアーティファクト配布はしない)。
   # 許可していないライセンスの依存があると、リリースビルドが失敗する。PR の時点で気付くためのジョブ(Issue #747)。
   licenses:
     needs: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
       - uses: dtolnay/rust-toolchain@stable
@@ -583,6 +583,7 @@ jobs:
           pnpm --dir frontend build:tauri
           test -s frontend/dist/third-party-licenses.json
 
+  # Android ターゲットがコンパイル・リンクできるかの検証のみ(署名やアーティファクト配布はしない)。
   android-build:
     needs: changes
     runs-on: ubuntu-latest
