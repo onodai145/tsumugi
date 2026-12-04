@@ -1,13 +1,15 @@
 # Maintainer: onodai145
 pkgname=tsumugi
 pkgver=0.13.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2"
 arch=('x86_64' 'aarch64')
 url="https://github.com/onodai145/tsumugi"
 license=('MIT')
-depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'librsvg')
-makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'patchelf')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
+         'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
+optdepends=('gst-plugins-bad: additional media formats')
+makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake')
 provides=('tsumugi')
 conflicts=('tsumugi-bin')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
@@ -25,40 +27,17 @@ build() {
   cd "$pkgname-$pkgver"
   export CARGO_TARGET_DIR="$srcdir/target"
   export CARGO_NET_OFFLINE=true
-  cargo tauri build --bundles appimage --frozen
+  cargo tauri build --bundles deb -- --frozen
 }
 
 package() {
-  local appimage
-  appimage=$(find "$srcdir/target/release/bundle/appimage" -name '*.AppImage' -print -quit)
-  [[ -n "$appimage" ]] || { echo "AppImage bundle not found"; return 1; }
+  # Install the file tree Tauri stages for the .deb (usr/bin, usr/lib, usr/share), so that the
+  # system WebKitGTK and GStreamer are used.
+  local tree
+  tree=$(find "$srcdir/target/release/bundle/deb" -type d -path '*/data/usr' -print -quit)
+  [[ -n "$tree" ]] || { echo "deb file tree not found"; return 1; }
 
-  install -d "$srcdir/extract"
-  cd "$srcdir/extract"
-  cp "$appimage" ./app.AppImage
-  chmod +x app.AppImage
-  ./app.AppImage --appimage-extract >/dev/null
-
-  install -d "$pkgdir/opt/$pkgname"
-  cp -a squashfs-root/. "$pkgdir/opt/$pkgname/"
-
-  install -d "$pkgdir/usr/bin"
-  ln -s "/opt/$pkgname/AppRun" "$pkgdir/usr/bin/$pkgname"
-
-  local desktop_file
-  desktop_file=$(find squashfs-root -maxdepth 1 -name '*.desktop' -print -quit)
-  if [[ -n "$desktop_file" ]]; then
-    install -Dm644 "$desktop_file" "$pkgdir/usr/share/applications/$pkgname.desktop"
-    sed -i -e "s|^Exec=.*|Exec=$pkgname|" \
-           -e "s|^Icon=.*|Icon=$pkgname|" \
-           "$pkgdir/usr/share/applications/$pkgname.desktop"
-  fi
-
-  local icon_file
-  icon_file=$(find squashfs-root -maxdepth 1 \( -name '*.png' -o -name '*.svg' \) -print -quit)
-  if [[ -n "$icon_file" ]]; then
-    install -Dm644 "$icon_file" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$pkgname.png"
-  fi
+  cp -a --no-preserve=ownership "$tree" "$pkgdir/"
 
   install -Dm644 "$srcdir/$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
