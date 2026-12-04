@@ -97,7 +97,7 @@ Rust と npm の本文は、**パッケージに入っているファイルを�
 | `@misskey-dev/emoji-assets` のパッケージ自体 | MIT(`LICENSE-CODE`、Misskey Project)。画像は `public/` にコピーされるので、モジュール ID には出ない |
 | Twemoji の画像 | CC-BY 4.0 の帰属表示と本文 |
 | Fluent Emoji の画像 | MIT |
-| `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` は `cargo-about` が拾う。`common` feature でコンパイルされる `vendor/` の部品(cpp-httplib、nlohmann/json、subprocess.h、xxHash、rotate-bits、SHA-1 / SHA-256。ビルド出力で確認)を足す |
+| `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` はクレートの直下にないので、これも手で載せる。`common` feature でコンパイルされる `vendor/` の部品(cpp-httplib、nlohmann/json、subprocess.h、xxHash、rotate-bits、SHA-1 / SHA-256。ビルド出力で確認)を足す |
 | SQLite(`libsqlite3-sys` が同梱) | パブリックドメインである旨 |
 | Rust の標準ライブラリ | MIT / Apache-2.0 と、Unicode のデータ。`cargo metadata` に出ないので手で載せる |
 | WebView2 ローダー(Windows。`webview2-com-sys` が同梱するバイナリを静的にリンク) | `Microsoft.Web.WebView2` の `LICENSE.txt`(BSD-3-Clause) |

@@ -140,6 +140,12 @@ describe("licenses/supplement.json", () => {
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(existsSync(path.join(repoRoot, f)), f).toBe(true);
   });
+  // クレートの直下にない取り込みの本文は、パッケージのファイルからは読めない。
+  it("llama.cpp 本体(ggml authors)の表示を載せる", () => {
+    const c = supplement.components.find((x) => x.name === "llama.cpp and ggml");
+    expect(c).toBeDefined();
+    expect(c!.files.map((f) => readFileSync(path.join(repoRoot, f), "utf8")).join("")).toContain("The ggml authors");
+  });
   // どの収集にも出ないが、配布物に静的にリンクされるもの。
   it.each(["Rust standard library", "Microsoft Edge WebView2 Loader (Windows)"])("%s を載せる", (name) => {
     const c = supplement.components.find((x) => x.name === name);
