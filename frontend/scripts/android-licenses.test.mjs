@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { convert } from "./android-licenses.mjs";
+
+const art = (groupId, artifactId, ids, url = "https://example.test") => ({
+  groupId, artifactId, version: "1.0", scm: { url },
+  ...(ids.length ? { spdxLicenses: ids.map((identifier) => ({ identifier })) } : {}),
+});
+
+describe("convert", () => {
+  it("名前の順に並べ、バージョンを持たない", () => {
+    expect(convert([art("b", "y", ["Apache-2.0"]), art("a", "x", ["Apache-2.0"])])).toEqual([
+      { name: "a:x", license: "Apache-2.0", url: "https://example.test" },
+      { name: "b:y", license: "Apache-2.0", url: "https://example.test" },
+    ]);
+  });
+  it("POM に記載がない rustls-platform-verifier は、本体のライセンスを使う", () => {
+    expect(convert([art("org.rustls", "rustls-platform-verifier", [], "")])[0].license).toBe("Apache-2.0 OR MIT");
+  });
+  it("ライセンスが分からない部品があれば失敗する", () => {
+    expect(() => convert([art("x", "y", [])])).toThrow(/x:y/);
+  });
+});

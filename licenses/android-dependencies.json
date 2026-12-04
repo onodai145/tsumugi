@@ -1,0 +1,387 @@
+[
+  {
+    "name": "androidx.activity:activity",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.activity:activity-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.annotation:annotation",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.annotation:annotation-experimental",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.annotation:annotation-jvm",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.appcompat:appcompat",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.appcompat:appcompat-resources",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.arch.core:core-common",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.arch.core:core-runtime",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.browser:browser",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.cardview:cardview",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.collection:collection",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.collection:collection-jvm",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.concurrent:concurrent-futures",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.constraintlayout:constraintlayout",
+    "license": "Apache-2.0",
+    "url": "https://github.com/androidx/constraintlayout"
+  },
+  {
+    "name": "androidx.constraintlayout:constraintlayout-core",
+    "license": "Apache-2.0",
+    "url": "https://github.com/androidx/constraintlayout"
+  },
+  {
+    "name": "androidx.coordinatorlayout:coordinatorlayout",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.core:core",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.core:core-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.core:core-viewtree",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.cursoradapter:cursoradapter",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.customview:customview",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.drawerlayout:drawerlayout",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.dynamicanimation:dynamicanimation",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.emoji2:emoji2",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.emoji2:emoji2-views-helper",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.fragment:fragment",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.graphics:graphics-shapes",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.graphics:graphics-shapes-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.interpolator:interpolator",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-common",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-common-jvm",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-livedata",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-livedata-core",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-livedata-core-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-process",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-runtime",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-runtime-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-runtime-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-runtime-ktx-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-viewmodel",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-viewmodel-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-viewmodel-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.loader:loader",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.profileinstaller:profileinstaller",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.recyclerview:recyclerview",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.resourceinspection:resourceinspection-annotation",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.savedstate:savedstate",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.savedstate:savedstate-android",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.savedstate:savedstate-ktx",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.startup:startup-runtime",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.tracing:tracing",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.transition:transition",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "androidx.vectordrawable:vectordrawable",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.vectordrawable:vectordrawable-animated",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.versionedparcelable:versionedparcelable",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.viewpager2:viewpager2",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.viewpager:viewpager",
+    "license": "Apache-2.0",
+    "url": "http://source.android.com"
+  },
+  {
+    "name": "androidx.webkit:webkit",
+    "license": "Apache-2.0",
+    "url": "https://cs.android.com/androidx/platform/frameworks/support"
+  },
+  {
+    "name": "com.fasterxml.jackson.core:jackson-annotations",
+    "license": "Apache-2.0",
+    "url": "https://github.com/FasterXML"
+  },
+  {
+    "name": "com.fasterxml.jackson.core:jackson-core",
+    "license": "Apache-2.0",
+    "url": "https://github.com/FasterXML"
+  },
+  {
+    "name": "com.fasterxml.jackson.core:jackson-databind",
+    "license": "Apache-2.0",
+    "url": "https://github.com/FasterXML"
+  },
+  {
+    "name": "com.fasterxml.jackson.datatype:jackson-datatype-json-org",
+    "license": "Apache-2.0",
+    "url": "https://github.com/FasterXML/jackson-datatypes-misc"
+  },
+  {
+    "name": "com.google.android.material:material",
+    "license": "Apache-2.0",
+    "url": "https://github.com/material-components/material-components-android"
+  },
+  {
+    "name": "com.google.errorprone:error_prone_annotations",
+    "license": "Apache-2.0",
+    "url": "https://github.com/google/error-prone"
+  },
+  {
+    "name": "com.google.guava:listenablefuture",
+    "license": "Apache-2.0",
+    "url": "https://github.com/google/guava"
+  },
+  {
+    "name": "org.jetbrains.kotlin:kotlin-stdlib",
+    "license": "Apache-2.0",
+    "url": "https://github.com/JetBrains/kotlin"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+    "license": "Apache-2.0",
+    "url": "https://github.com/Kotlin/kotlinx.coroutines"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+    "license": "Apache-2.0",
+    "url": "https://github.com/Kotlin/kotlinx.coroutines"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+    "license": "Apache-2.0",
+    "url": "https://github.com/Kotlin/kotlinx.coroutines"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-serialization-core",
+    "license": "Apache-2.0",
+    "url": "https://github.com/Kotlin/kotlinx.serialization"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm",
+    "license": "Apache-2.0",
+    "url": "https://github.com/Kotlin/kotlinx.serialization"
+  },
+  {
+    "name": "org.jetbrains:annotations",
+    "license": "Apache-2.0",
+    "url": "https://github.com/JetBrains/java-annotations"
+  },
+  {
+    "name": "org.jspecify:jspecify",
+    "license": "Apache-2.0",
+    "url": "https://github.com/jspecify/jspecify/"
+  },
+  {
+    "name": "org.rustls:rustls-platform-verifier",
+    "license": "Apache-2.0 OR MIT",
+    "url": ""
+  }
+]

@@ -249,3 +249,14 @@ dependencies {
 }
 
 apply(from = "tauri.build.gradle.kts")
+
+// 依存のライセンスの一覧(Issue #747)。実行時の依存は増えない。
+// `./gradlew :app:licenseeAndroidUniversalRelease` の出力を frontend/scripts/android-licenses.mjs で変換する。
+apply(plugin = "app.cash.licensee")
+configure<app.cash.licensee.LicenseeExtension> {
+    allow("Apache-2.0")
+    // POM にライセンスの記載がない(本体は Apache-2.0 OR MIT)。
+    allowDependency("org.rustls", "rustls-platform-verifier", rustlsPlatformVerifierVersion.get()) {
+        because("Apache-2.0 OR MIT")
+    }
+}
