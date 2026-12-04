@@ -9,7 +9,7 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
          'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
 optdepends=('gst-plugins-bad: additional media formats')
-makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake')
+makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake' 'cargo-about')
 # makepkg's LTO flags make the bundled C/C++ (ring, SQLite, llama.cpp) fail to link into Rust.
 options=('!lto')
 provides=('tsumugi')
@@ -22,7 +22,8 @@ prepare() {
   pnpm install --frozen-lockfile
 
   cd "../src-tauri"
-  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  # All targets: the license notices (cargo-about) resolve the whole dependency graph.
+  cargo fetch --locked
 }
 
 build() {

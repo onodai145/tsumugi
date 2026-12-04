@@ -60,6 +60,7 @@ Tauri v2 + Rust コア + Svelte フロント。設計は [`docs/design/`](docs/d
 - Rust（stable/nightly）, `cargo`
 - Node.js + `pnpm`
 - `cargo-tauri` CLI（`cargo install tauri-cli` もしくは同梱）
+- リリースビルド（`cargo tauri build`）には `cargo-about` 0.8.4（`cargo install cargo-about --version 0.8.4 --locked`）。配布物に含めるライセンス通知を生成する
 - Linux は `webkit2gtk-4.1` / `libsoup-3.0` / `gtk+-3.0` 等の系ライブラリ
 
 ### 起動方法
