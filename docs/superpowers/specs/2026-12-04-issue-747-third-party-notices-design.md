@@ -91,7 +91,9 @@
 | `@misskey-dev/emoji-data` の CLDR 由来のデータ | Unicode ライセンス |
 | `llama.cpp` が取り込んでいる部品 | `llama.cpp` 本体の `LICENSE` は `cargo-about` が拾う。`common` feature でコンパイルされる `vendor/` の部品(cpp-httplib、nlohmann/json、subprocess.h、xxHash、rotate-bits、SHA-1 / SHA-256。ビルド出力で確認)を足す |
 | SQLite(`libsqlite3-sys` が同梱) | パブリックドメインである旨 |
-| Shiki の文法とテーマ | `@shikijs/langs` と `@shikijs/themes` には、パッケージの `LICENSE` しかない。`tm-grammars` と `tm-themes` を開発用の依存に足し(バージョンは、成果物に入る `@shikijs/*` に合わせる)、それぞれの `NOTICE`(約 680KB と 83KB)を取り込む |
+| Rust の標準ライブラリ | MIT / Apache-2.0 と、Unicode のデータ。`cargo metadata` に出ないので手で載せる |
+| WebView2 ローダー(Windows。`webview2-com-sys` が同梱するバイナリを静的にリンク) | `Microsoft.Web.WebView2` の `LICENSE.txt`(BSD-3-Clause) |
+| Shiki の文法とテーマ | `@shikijs/langs` と `@shikijs/themes` には、パッケージの `LICENSE` しかない。`tm-grammars` と `tm-themes` を開発用の依存に足し(バージョンは、成果物に入る `@shikijs/*` に合わせる。ずれたらビルドを失敗させ、Dependabot は単独で上げない)、それぞれの `NOTICE`(約 680KB と 83KB)を取り込む |
 | `libc++_shared.so`(NDK から APK にコピー) | Apache-2.0 with LLVM exception |
 
 通知音の WAV(`src-tauri/assets/sounds/`)は、このプロジェクトで合成したものなので、載せない。
@@ -143,6 +145,8 @@
 
 ## 既知の制限
 
+- Rust の標準ライブラリが依存する外部クレートの著作権表示は、載せていない(Rust の公式の一覧は約 1.3MB)。
+- 依存に付属する `NOTICE` ファイル(Apache-2.0 の依存。Android の AAR や Rust クレート)は、収集していない。
 - ライセンスファイルを同梱していないクレートは、標準の本文になり、著作権表示の行が落ちる(計測では、全ターゲットの 631 クレートのうち 104)。`authors` と `repository` を併記するが、補いきれない。
 - Android の一覧はコミットするので、依存を変えたときは作り直しが要る(忘れると CI が失敗する)。
 - 全ターゲットをまとめるので、ある配布物に入っていないクレートも一覧に載る。

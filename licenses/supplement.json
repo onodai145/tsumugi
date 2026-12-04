@@ -18,6 +18,8 @@
     { "name": "xxHash (llama.cpp)", "license": "BSD-2-Clause", "url": "https://github.com/Cyan4973/xxHash", "files": ["licenses/texts/xxhash-LICENSE.txt"] },
     { "name": "rotate-bits (llama.cpp)", "license": "MIT", "files": ["licenses/texts/rotate-bits-LICENSE.txt"] },
     { "name": "SHA-1 and SHA-256 (llama.cpp)", "license": "Public Domain", "files": ["licenses/texts/sha1-sha256-public-domain.txt"] },
+    { "name": "Rust standard library", "license": "(MIT OR Apache-2.0) AND Unicode-3.0", "url": "https://github.com/rust-lang/rust", "notice": "The Rust standard library is statically linked into this application. Copyright The Rust Project Developers (https://thanks.rust-lang.org), licensed under the MIT license or the Apache License 2.0. The Unicode data in library/core/src/unicode is Copyright Unicode, Inc. (Unicode-3.0).", "files": ["licenses/texts/rust-LICENSE-MIT.txt", "licenses/texts/Apache-2.0.txt", "licenses/texts/Unicode-3.0.txt"] },
+    { "name": "Microsoft Edge WebView2 Loader (Windows)", "license": "BSD-3-Clause", "url": "https://www.nuget.org/packages/Microsoft.Web.WebView2", "files": ["licenses/texts/webview2-loader-LICENSE.txt"] },
     { "name": "SQLite", "license": "Public Domain", "url": "https://www.sqlite.org/", "files": ["licenses/texts/sqlite.txt"] },
     { "name": "libc++ (Android)", "license": "Apache-2.0 WITH LLVM-exception", "url": "https://libcxx.llvm.org/", "files": ["licenses/texts/Apache-2.0-with-LLVM-exception.txt"] }
   ]

@@ -1,6 +1,6 @@
 // 第三者ライセンスの通知を結合する Vite プラグイン(Issue #747)。
 // npm の収集は Vite の build.license に任せ、ここは検査と、ほかの通知との結合だけを行う。
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import type { LicenseBundle, LicenseComponent, LicenseEcosystem } from "../src/lib/licenseTypes.ts";
@@ -128,6 +128,26 @@ export function fromPackageDir(
   return { ecosystem: "npm", name, version: pkg.version, license: pkg.license, texts: [read(path.join(dir, file))] };
 }
 
+/**
+ * Shiki の文法とテーマの表示は `tm-grammars` / `tm-themes` の NOTICE から取る。
+ * 成果物に入る `@shikijs/*` が作られた版とずれると、古い表示のまま配布されるので失敗させる。
+ */
+export function checkShikiNoticeVersions(frontendRoot: string): void {
+  // pnpm の配置では、@shikijs/* は shiki の実体の隣にある。
+  const shikiDeps = path.join(realpathSync(path.join(frontendRoot, "node_modules", "shiki")), "..", "@shikijs");
+  const json = (p: string) => JSON.parse(read(p)) as { version?: string; devDependencies?: Record<string, string> };
+  for (const [owner, notice] of [["langs", "tm-grammars"], ["themes", "tm-themes"]] as const) {
+    const wanted = json(path.join(shikiDeps, owner, "package.json")).devDependencies?.[notice]?.replace(/^[\^~]/, "");
+    const installed = json(path.join(frontendRoot, "node_modules", notice, "package.json")).version;
+    if (!wanted || wanted !== installed) {
+      throw new Error(
+        `${notice} ${installed} が @shikijs/${owner} の ${wanted ?? "(宣言なし)"} とずれています。` +
+          (wanted ? `pnpm add -D --save-exact ${notice}@${wanted} で合わせてください。` : ""),
+      );
+    }
+  }
+}
+
 /** `outDir` の Vite の出力を検査し、Rust の中間出力があれば通知を書き出す。 */
 export function assemble(outDir: string, frontendRoot: string): void {
   const repoRoot = path.join(frontendRoot, "..");
@@ -136,6 +156,7 @@ export function assemble(outDir: string, frontendRoot: string): void {
   const npm = JSON.parse(read(npmPath)) as ViteLicenseEntry[];
   rmSync(npmPath);
   rmSync(path.join(outDir, BUNDLE_FILE), { force: true });
+  checkShikiNoticeVersions(frontendRoot);
 
   const supplement = JSON.parse(fromRepo("licenses/supplement.json")) as Supplement;
   const android = JSON.parse(fromRepo("licenses/android-dependencies.json")) as AndroidDependency[];

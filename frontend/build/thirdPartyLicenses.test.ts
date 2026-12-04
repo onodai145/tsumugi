@@ -1,7 +1,9 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle } from "./thirdPartyLicenses.ts";
+import { checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle } from "./thirdPartyLicenses.ts";
 
 const allowed = new Set(["MIT"]);
 
@@ -67,5 +69,44 @@ describe("mergeBundle", () => {
     expect(b.components.map((c) => c.name)).toEqual(["tsumugi", "a", "b"]);
     expect(b.texts).toEqual(["APP", "SAME"]);
     expect(b.components[1].texts).toEqual(b.components[2].texts);
+  });
+});
+
+describe("licenses/supplement.json", () => {
+  const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const supplement = JSON.parse(readFileSync(path.join(repoRoot, "licenses", "supplement.json"), "utf8")) as {
+    components: { name: string; files: string[] }[];
+  };
+  // どの収集にも出ないが、配布物に静的にリンクされるもの。
+  it.each(["Rust standard library", "Microsoft Edge WebView2 Loader (Windows)"])("%s を載せる", (name) => {
+    const c = supplement.components.find((x) => x.name === name);
+    expect(c).toBeDefined();
+    for (const f of c!.files) expect(existsSync(path.join(repoRoot, f)), f).toBe(true);
+  });
+});
+
+describe("checkShikiNoticeVersions", () => {
+  function frontend(installed: string) {
+    const root = mkdtempSync(path.join(os.tmpdir(), "shiki-"));
+    const pkg = (name: string, json: object) => {
+      mkdirSync(path.join(root, "node_modules", name), { recursive: true });
+      writeFileSync(path.join(root, "node_modules", name, "package.json"), JSON.stringify(json));
+    };
+    pkg("shiki", { version: "4.6.0" });
+    pkg("@shikijs/langs", { devDependencies: { "tm-grammars": "^1.32.22" } });
+    pkg("@shikijs/themes", { devDependencies: { "tm-themes": "^1.12.12" } });
+    pkg("tm-grammars", { version: installed });
+    pkg("tm-themes", { version: "1.12.12" });
+    return root;
+  }
+  it("shiki が宣言する版と同じなら通る", () => {
+    const root = frontend("1.32.22");
+    expect(() => checkShikiNoticeVersions(root)).not.toThrow();
+    rmSync(root, { recursive: true });
+  });
+  it("ずれていたら、合わせるコマンドを示して失敗する", () => {
+    const root = frontend("1.33.0");
+    expect(() => checkShikiNoticeVersions(root)).toThrow(/pnpm add -D --save-exact tm-grammars@1\.32\.22/);
+    rmSync(root, { recursive: true });
   });
 });
