@@ -116,7 +116,8 @@ jobs:
         include:
           # release.yml と同じ理由で 24.04 に固定している(Issue #594, #596)。
           - platform: ubuntu-24.04
-            args: ""
+            # AppImage は配布しない(同梱するシステムのライブラリのライセンス対応が必要になるため。Issue #748)。
+            args: "--bundles deb,rpm"
           - platform: macos-latest
             args: "--target universal-apple-darwin"
           - platform: windows-latest
