@@ -2,6 +2,530 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.0] - 2026-12-05
+
+### 🚀 Features
+
+- *(settings)* 設定全体を複製・差し替える snapshot/replace を追加 (#544)
+- *(settings)* 設定ファイルの形式と読み書きの純粋ロジックを追加 (#544)
+- *(settings)* インポートの検証とアカウントIDの付け替えを追加 (#544)
+- *(settings)* 設定のエクスポート/インポートのコマンドを追加 (#544)
+- *(store)* 再認証したアカウントの未表示カラムを再起動なしで開く (#544)
+- *(settings)* 設定のエクスポート/インポートのUIを追加 (#544)
+- *(settings)* トークンを持たないアカウントに「要ログイン」を表示する (#544)
+- *(settings)* アカウント0件の新規インストールからも設定をインポートできるようにする (#544)
+- *(fence)* カラムの世代が現行かを照会するis_currentを追加 (#555)
+- *(metrics)* 起動時の境界再確定の回数をデバッグメトリクスに追加 (#555)
+- *(column)* 境界の再確定が要るカラムの判定を追加 (#555)
+- *(column)* 起動時にキャッシュ有りで境界の無いカラムの境界を再確定する (#555)
+- *(net_guard)* 許可リストでIPv6リテラルを扱えるようにする (#549)
+- *(settings)* 取得先を許可リストに配線し信頼用のコマンドを追加 (#549)
+- *(ui)* 再認証が必要なアカウントがあるとき、メイン画面に案内を出す (#553)
+- *(mute)* ユーザーミュートの期間 MutePeriod を追加 (#545)
+- *(mute)* Mute/createのAPIラッパと期限切れミュートの除外を追加 (#545)
+- *(mute)* Mute_user/unmute_userコマンドと同期結果の次の期限を追加 (#545)
+- *(mute)* UserProfileにisMutedを追加しMiAuth権限write:mutesを要求する (#545)
+- *(mute)* ストアにmuteUser/unmuteUserと期限切れの再同期タイマーを追加 (#545)
+- *(mute)* ユーザーメニューUserMenuを追加 (#545)
+- *(mute)* ProfileModalに「…」メニューとミュート中バッジを追加 (#545)
+- *(layout)* PC版の投稿欄を画面上部とカラムの下から選べるようにする (#548)
+- *(auth)* ブロックと通報の権限をMiAuthに追加 (#546)
+- *(profile)* プロフィールにブロック・リノートミュート・元ページURLを載せる (#546)
+- *(mute)* ブロックとリノートミュートのコマンドを追加 (#546)
+- *(profile)* 通報とリスト追加のコマンドを追加 (#546)
+- *(store)* ブロック・リノートミュート・通報・リストのメソッドを追加 (#546)
+- *(profile)* リスト選択パネルと通報ダイアログを追加 (#546)
+- *(profile)* ユーザーメニューにブロック・リスト・通報などの項目を追加 (#546)
+- *(profile)* プロフィールからブロック・リノートミュート・リスト・通報・ブラウザ表示を行えるようにする (#546)
+- *(ui)* カラムのタブバーを下に置けるようにする (#577)
+- *(store)* ノートキャッシュにアカウント帰属(note_account)を追加しSQLiteで実装 (#557)
+- *(store)* Note_accountをPostgreSQL backendで実装 (#557)
+- *(store)* Note_accountをMySQL backendで実装しtraitのデフォルト実装を削除 (#557)
+- *(attribution)* From cache判定・記録・埋め直しのアプリ層ロジックを追加 (#557)
+- *(cache)* 取得経路ごとにノートのアカウント帰属を記録する (#557)
+- *(cache)* アカウント削除・起動時・バックエンド切り替えで帰属を管理する (#557)
+- *(mcp)* MCP設定(既定オフ)の保存と、インポート・アカウント削除での扱い (#557)
+- *(mcp)* Bearerトークンの生成・保存・共有 (#557)
+- *(mcp)* Host・Origin・bearerの検証 (#557)
+- *(mcp)* 公開範囲とアカウントで絞った検索クエリの組み立て (#557)
+- *(mcp)* ノート返却DTO(ホワイトリスト) (#557)
+- *(mcp)* ツールの中身(公開判定・検索・取得) (#557)
+- *(mcp)* Rmcp+axumのサーバーとツール定義 (#557)
+- *(mcp)* 設定コマンドと起動時の配線 (#557)
+- *(ui)* MCPサーバーの設定画面 (#557)
+- *(filter)* TQLのSQL生成を方言ごとに分け、部分一致を実文字・大文字小文字区別にする (#583)
+- *(translate)* PFML3プロンプトと言語コード変換を追加 (#603)
+- *(translate)* ローカル翻訳のマネージャーとモデル検査を追加 (#603)
+- *(translate)* Llama.cppによるローカル翻訳エンジンを追加 (#603)
+- *(translate)* モデル置き場からローカル翻訳を読み込めるようにする (#603)
+- *(translate)* 翻訳エンジン設定と翻訳元言語の省略に対応する型を追加 (#603)
+- *(translate)* 翻訳エンジンの振り分けとローカル翻訳の配線を追加 (#603)
+- *(translate)* 翻訳のメニューと結果欄をエンジン別に表示する (#603)
+- *(settings)* ライセンスの同意版を保存し、エクスポートとインポートの対象外にする (#603)
+- *(translate)* モデルの固定値・状態の型・空き容量の判定を追加する (#603)
+- *(translate)* Range再開とSHA-256検証つきのモデルのダウンロード処理を追加する (#603)
+- *(translate)* モデルの取得・状態・削除のコマンドと進捗イベントを追加する (#603)
+- *(frontend)* モデルの状態表示用の関数を追加する (#603)
+- *(settings)* 翻訳エンジンの選択、モデルカード、ライセンス同意ダイアログを追加する (#603)
+- *(translate)* Androidでもllama.cppをビルドする (#603)
+- *(android)* 回線の種類と従量制をKotlinからRustへ渡し、get_network_statusで読めるようにする (#603)
+- *(settings)* モバイル通信・従量制・回線不明のとき、ダウンロードの前に確認する (#603)
+- *(translate)* Androidではモデルのアイドル解放を3分にする (#603)
+- *(sound)* Ogg の触覚チャンネル(ANDROID_HAPTIC)を判定する(Issue #592)
+- *(haptics)* 触覚入りの音声を MediaPlayer で再生する play_haptic_audio を追加(Issue #592)
+- *(sound)* Androidで触覚入りoggの通知音を触覚つきで再生する(Issue #592)
+- *(settings)* UiPrefsに低帯域幅モードを追加し端末依存として扱う(Issue #591)
+- *(settings)* 外観に低帯域幅モードのトグルを追加(Issue #591)
+- *(media)* 低帯域幅モードで添付をタップで読み込む(Issue #591)
+- *(avatar)* 低帯域幅モードでタイムラインのアバターを描画しない(Issue #591)
+- *(render)* 低帯域幅モードでカスタム絵文字とURLプレビューを取得しない(Issue #591)
+- *(tts)* 読み上げの設定の型とストアを追加(Issue #625)
+- *(tts)* 音声合成エンジンの抽象とVOICEVOX互換クライアントを追加(Issue #625)
+- *(tts)* 上限付きの読み上げキューを追加(Issue #625)
+- *(tts)* SoundPlayerに読み上げレーンを追加(Issue #625)
+- *(tts)* 読み上げのワーカーと状態管理を追加(Issue #625)
+- *(tts)* 読み上げのコマンドとイベントを追加(Issue #625)
+- *(tts)* 読み上げ文の整形を追加(Issue #625)
+- *(tts)* 新着ノートの読み上げ発火とストアの設定を追加(Issue #625)
+- *(tts)* 読み上げの設定画面とカラム設定を追加(Issue #625)
+- *(tts)* 読み上げのドキュメント追加と、実環境で見つけた通知の不具合を修正(Issue #625)
+- *(tts)* 内蔵エンジンのカタログ・規約の写し・スパイクノートを追加し、specを実測値に合わせる(Issue #625)
+- *(tts)* 内蔵VOICEVOX COREのカタログと規約の版を追加(Issue #625)
+- *(tts)* 内蔵エンジンの取得物の置き場と状態の検査を追加(Issue #625)
+- *(tts)* 取得物(zip・tgz)の安全な展開を追加(Issue #625)
+- *(tts)* VOICEVOX COREのC APIを動的ロードするFFIラッパを追加(Issue #625)
+- *(tts)* 内蔵VOICEVOX COREのSpeechEngineを追加(Issue #625)
+- *(tts)* 内蔵エンジンと声の取得・削除・進捗の状態機械を追加(Issue #625)
+- *(tts)* 読み上げのエンジンに内蔵を足し、規約の同意版を保存する(Issue #625)
+- *(tts)* 内蔵エンジンの取得・状態・削除のコマンドとイベントを配線する(Issue #625)
+- *(tts)* 内蔵エンジンの取得・削除と規約確認のUIを追加(Issue #625)
+- *(tts)* 設定画面で外部と内蔵のエンジンを切り替え、声の選択肢を内蔵に対応させる(Issue #625)
+- *(tts)* 声のモデルの一覧に、説明・キャラクター名での絞り込み・含まれるスタイルの表示を足す(Issue #625)
+- *(tts)* 内蔵 VOICEVOX CORE のカタログに Android の取得物を足す(Issue #625)
+- *(tts)* 内蔵 VOICEVOX CORE のネイティブのロードを Android でも有効にする(Issue #625)
+- *(tts)* 内蔵エンジンのアイドル解放を Android では 3 分にする(Issue #625)
+- *(tts)* Android で内蔵エンジンを取得する前に回線の確認を出す(Issue #625)
+- *(column)* Errorのカラムのストリームを張り直すreconnect_columnを追加する(Issue #622)
+- *(frontend)* 認証失敗の再認証導線と、再認証後のストリーム再接続を追加する(Issue #622)
+- *(webext)* YouTubeの埋め込みにRefererを足す拡張を追加
+- *(security)* WebViewのCSPを設定する
+- *(tts)* 音声を断片で受け渡す型を追加する
+- *(tts)* 内蔵エンジンで約1秒ごとに逐次生成する
+- *(tts)* 断片を受け取りながら鳴る音源を追加する
+- *(tts)* 再生を始める時点の判定とキューののぞき見を追加する
+- *(tts)* 生成しながら読み上げを再生する
+- *(tts)* 次のノートを先読みして合成する
+- *(tts)* 読み上げを声の高さを変えずに引き伸ばす処理を追加する
+- *(tts)* 生成が追いつかないときに読み上げを少し遅く再生する
+- *(tls)* 暗号プロバイダとWebSocket用のOS検証コネクタを追加(Issue #539)
+- *(stream)* WebSocketの検証をOSの検証器に任せる(Issue #539)
+- *(android)* プラットフォーム検証器の初期化とユーザーCAの信頼を追加(Issue #539)
+- *(domain)* DB接続のTLS設定(DbTls)とCA(PEM)の検証を追加
+- *(cache)* DB接続のTLSモードとCAを設定・接続・コマンドに通す
+- *(ui)* キャッシュDBのTLSモードとCA(PEM)を設定画面で選べるようにする
+- *(cache)* 検証系のTLSでOSのCAと設定のCAを連結して渡す(Androidの取り出しは次)
+- *(android)* JNIでAndroidCAStoreのOSのCAを取り出す
+- *(ui)* AndroidでもPEMなしで検証系のTLSモードを保存できるようにする
+- *(aur)* 最新のmainをビルドするtsumugi-gitを追加し、ソースビルドのLTOを無効にする
+- *(licenses)* リリースビルドでRustクレートのライセンス通知を生成する(Issue #747)
+- *(licenses)* Androidの依存の一覧をlicenseeで作り、CIで確認する(Issue #747)
+- *(licenses)* 通知を結合してthird-party-licenses.jsonに出力する(Issue #747)
+- *(licenses)* Aboutからオープンソースライセンスを表示する(Issue #747)
+- *(licenses)* アカウントを追加する前の画面からも通知を開けるようにする(Issue #747)
+
+### 🐛 Bug Fixes
+
+- *(settings)* 保存ボタンをスクロール領域の下端に固定して常に見えるようにする
+- *(settings)* 長いタブでモーダル外に画面全体のスクロールが出るのを直す
+- *(search)* 検索結果が長いときモーダル外に画面全体のスクロールが出るのを直す
+- *(net-guard)* 取得先の許可リストにトークンを持つアカウントのホストだけを入れる (#544)
+- *(settings)* 孤立トークンとのID衝突を拒否し、新規アカウントの外部URLを除去する (#544)
+- *(settings)* インポートでポート付きホストのアカウントを受け付ける (#544)
+- *(column)* 境界の再確定を、取得失敗時の世代確認・空ページ・時間切れに対して安全にする (#555)
+- *(domain)* 外部サービスURLの検証関数を追加 (#549)
+- *(frontend)* 外部サービスURLの検証と検索URLのフォールバックを追加 (#549)
+- *(settings)* 外部サービスURLの検証と取得先の由来の記録を追加 (#549)
+- *(note)* URLプレビューの取得を net_guard 経由にする (#549)
+- *(settings)* インポートで外部サービスURLを検証し取得先の由来を記録する (#549)
+- *(settings)* 外部連携の保存前検証とインポート由来の取得先の表示を追加 (#549)
+- *(settings)* 外部サービスURL検証のレビュー指摘を反映する (#549)
+- *(net_guard)* URLプレビューの取得先をメディア取得の許可リストから分ける (#549)
+- *(note)* Androidでメディア保存が content:// に書けない問題を直す (#551)
+- *(import)* 確認ダイアログの再認証件数を取り込み後のトークンなし全体にする (#553)
+- *(ipc)* エラー文から kind と Error: の接頭辞を外す (#553)
+- *(store)* トークンなしアカウントの同期・取得・復元を起動時にスキップする (#553)
+- *(account)* 再認証画面の文言をトークンなしの場合に切り替える (#553)
+- *(account)* Keyringを読めないときは、全アカウントをトークンなし扱いにしない (#553)
+- *(store)* 再認証の完了後にそのアカウントのインスタンス情報を取得する (#553)
+- *(import)* 設定インポート時にグループの幅・並び順・ペインのサイズを範囲検証する (#550)
+- *(import)* キーリングを読めないときは設定インポートを拒否する (#552)
+- *(mute)* NextExpiryAtが欠けた同期結果で再同期タイマーが連打されないようにする (#545)
+- *(mute)* 期限後の再同期が失敗したら間隔を空けて再試行する (#545)
+- *(mute)* 同期結果が前後して届いても新しい期限タイマーを消さない (#545)
+- *(mute)* ProfileModalのミュート表示の食い違いとEscapeの扱いを直す (#545)
+- *(profile)* 通報ダイアログが開いた時に入力欄へフォーカスし、送信中は閉じられないようにする (#546)
+- *(ui)* ConfirmDialog がフォーカスを取り、ダイアログ表示中はグローバルショートカットを無効にする (#570)
+- *(profile)* リスト追加の ALREADY_ADDED 補正、メニュー表示条件、ブロック中のフォロー無効化 (#571)
+- *(ui)* ConfirmDialog / ReportUserDialog もモバイルの戻る履歴に参加させる (#573)
+- *(attribution)* 埋め直しを一度きりの移行にし帰属先の配線テストを追加 (#557)
+- *(attribution)* 埋め直しをnoteと突き合わせ、切り替え後の埋め直しを非同期にする (#557)
+- *(ui)* MCP設定の説明文の改行が空白として表示される問題を直す (#557)
+- *(mcp)* 起動・停止を直列にし、トークン用意の失敗を状態に残す (#557)
+- *(mcp)* ロック付きのstart・stopをテスト専用にして警告を消す (#557)
+- *(mcp)* 同じホストのユーザー指定・日付のみの範囲・HTTP/2のauthorityを扱えるようにする (#557)
+- *(ui)* MCP設定のポート検証・読み込み失敗の表示・再試行ボタンを追加する (#557)
+- *(test)* ReplyTargetCardのテストが実時間に依存して不安定になるのを直す (#581)
+- *(store)* Search_cacheのページ境界をID順に揃える (#583)
+- *(filter)* MySQLの部分一致でBINARYを列の側に付けて大文字小文字を区別する (#583)
+- *(filter)* TQLのmatchをSQLiteで動かし、MySQLでも大文字小文字を区別する (#598)
+- *(translate)* 読み込めないモデルファイルをLOCAL_MODEL_NOT_READYにする (#603)
+- *(translate)* 訳文に残るゼロ幅スペースを取り除く (#603)
+- *(translate)* ダウンロードの応答待ちにもタイムアウトとキャンセルを効かせる (#603)
+- *(settings)* モデルカードがイベントの取りこぼしで状態を固めないようにする (#603)
+- *(frontend)* モデル未取得の翻訳エラーに、設定からのダウンロードを案内する (#603)
+- *(translate)* 削除の排他、.partのリビジョン別管理、失敗ログ、書き込みのバッファリングなどを直す (#603)
+- *(settings)* ダウンロードの連打を防ぎ、再開できる途中のファイルを表示し、カードの角丸を揃える (#603)
+- *(ci)* NightlyのWindowsで短いCARGO_HOMEを使い、macOSの最低バージョンをllama.cppが動く10.15にする (#603)
+- *(android)* Llama.cppを別版のNDKでコンパイルして起動時にクラッシュするのを防ぐ (#603)
+- *(android)* Libc++の検査が失敗しても緑になる問題を直し、配布物のビルドでも検査する (#603)
+- *(android)* Llama.cppをminSdkと同じAPI 26でコンパイルし、CLAUDE.mdとspecの記述を実装に合わせる (#603)
+- *(android)* 64bitのlibtsumugi_lib.soを16KBでアラインし、16KBページ端末の警告ダイアログを出さない (#603)
+- *(note)* Content-Lengthの無い応答でも添付取得の上限を超えたら読み切る前に打ち切る
+- *(filter)* TQLパーサの入れ子と式の深さ・入力長に上限を設ける
+- *(filter)* TQLの除算のゼロ除算と整数除算をSQL方言間で揃える
+- *(filter)* MariaDBでTQLのmatchが動くようにREGEXP_LIKEをREGEXPに変える
+- *(api)* API・取得用のHTTPクライアントにタイムアウトを設定する
+- *(filter)* MySQLでacctの連結が論理ORにならないようCONCATを使う
+- *(sound)* 触覚入りoggのfixtureをAndroid標準と同じ2chにする(Issue #592)
+- *(haptics)* Android 9以前では触覚の指定なしで通常の音声として再生する(Issue #592)
+- *(haptics)* MediaPlayerの生成とstartの例外を捕まえて失敗として返す(Issue #592)
+- 触覚入りoggの案内文を実際の画面の表示に合わせる(Issue #592)
+- *(render)* 低帯域幅モードで本文中のメンションのアバターも取得しない(Issue #591)
+- *(render)* 低帯域幅モードのカバー表示・URLプレビュー・ティッカーを改善(Issue #591)
+- *(frontend)* モーダル内の外部リンクもWebViewで遷移せずOS側で開く(Issue #657)
+- *(android)* メインWebViewの外部オリジンへの遷移をon_navigationで止めてOS側で開く(Issue #660)
+- *(tts)* 再生が終わらない出力と、長い空白での整形の遅延を直す(Issue #625)
+- *(tts)* 停止の割り込みで音声が鳴る隙間と、ワーカーのpanicによる停止を直す(Issue #625)
+- *(tts)* カラムの読み上げ設定を丸めた値で表示し、失敗時は元に戻す(Issue #625)
+- *(tts)* エンジンの応答サイズに上限を付け、基準URLのクエリを拒否する(Issue #625)
+- *(tts)* 読み上げの重複排除を通知と分け、投稿者名の長さに上限を付ける(Issue #625)
+- *(tts)* 内蔵エンジンのときURL未設定を理由に読み上げを拒否しない(Issue #625)
+- *(tts)* 対応しない環境では内蔵エンジンのラジオを選べないようにする(Issue #625)
+- *(tts)* 内蔵エンジンの取得・解放まわりのレビュー指摘(競合・再取得・ログ・上限)を直す(Issue #625)
+- *(tts)* 内蔵への切り替え直後に、外部エンジンの状態と声の ID を引きずらない(Issue #625)
+- *(tts)* 声の選択をネイティブのselectからテーマの効くDropdownに替える(Issue #625)
+- *(tts)* 回線の確認の再入を防ぎ、取りやめたらフォーカスを戻す(Issue #625)
+- *(filter)* 空集合リテラルと不正な match パターンを PostgreSQL/MySQL でも不一致にする(Issue #608)
+- *(account)* MiAuth開始時に不正なホスト入力でパニックしないようにする(Issue #610)
+- *(column)* ギャップ埋めでノートのキャッシュ書き込みに失敗したら境界を引き上げない(Issue #611)
+- *(store)* 表示設定の保存を直列化する updateUiPrefs を追加する(Issue #614)
+- *(settings)* 設定画面の保存を updateUiPrefs に移し、編集した項目だけ送る(Issue #614)
+- *(store)* AddColumn で配置の再取得に失敗しても例外にせず重複作成を防ぐ(Issue #615)
+- *(ui)* DrivePicker・ProfileModal・ScheduledModalで古い応答を世代で捨てる(Issue #616)
+- *(ui)* ComposeBarのアンマウント時に貼り付け画像のblob URLをrevokeする(Issue #617)
+- *(store)* SQLiteキャッシュの列追加マイグレーションをトランザクションで包む(Issue #618)
+- *(store)* Shrink_to_sizeの削除をトランザクションで包みprune_idsの残留を防ぐ(Issue #619)
+- *(store)* 予約投稿の保存失敗時にメモリとディスクがずれて二重投稿しうる問題を直す(Issue #620)
+- *(stream)* コマンドチャネルを無制限にして購読の追加・解除が無言で失われないようにする(Issue #621)
+- *(stream)* ハンドシェイクが401のときは再接続を止めてErrorにする(Issue #622)
+- *(stream)* 認証失敗で止まったアカウントのタスクを購読の追加時に作り直す(Issue #622)
+- *(frontend)* 再接続したカラムの表示中ノートをキャプチャし直す(Issue #622)
+- *(column)* Reconnect_columnが古い定義のストリームを開かないよう世代で守る(Issue #622)
+- *(frontend)* 認証失敗ログの重複抑止をログの有無で判定し、タブ挿入前のErrorにも導線を出す(Issue #622)
+- *(settings)* 旧backgroundImageの書き出しに失敗したらキーを残して次回起動で再試行する(Issue #623)
+- *(filter)* フォロー未取得の following を PostgreSQL でも真偽値の恒偽にする(Issue #670)
+- *(stream)* 認証失敗から復帰した通知カラムが停止中に届いた通知を補完する(Issue #684)
+- *(store)* アカウント削除の保存に失敗したらメモリを変えない(Issue #694)
+- *(account)* アカウント削除が途中で失敗しても中途半端な状態を残さない(Issue #694)
+- *(scheduler)* アカウント削除の途中に予約の時刻が来ても失敗扱いにしない(Issue #694)
+- *(scheduler)* 予約の追加・取り消し・削除は保存に失敗したらメモリを元に戻す(Issue #682)
+- *(settings)* 旧backgroundImageの移行に失敗した起動では書き直す前に設定ファイルを退避する(Issue #687)
+- *(settings)* 保存に失敗した設定の変更をメモリに残さない(Issue #696)
+- *(draft)* 保存に失敗した手動下書きの変更をメモリに残さない(Issue #696)
+- *(account)* ログインの保存に失敗したら token を元に戻す(Issue #696)
+- *(translate)* 同意の保存に失敗しても開始済みの取得をエラーにしない(Issue #696)
+- *(account)* Token が読めなくても再ログインでき、削除と直列にする(Issue #696)
+- *(ui)* フォーカスが外れた後も Escape でモーダルを閉じる(Issue #698)
+- *(ui)* 個別ダイアログもフォーカスが外れた後の Escape で閉じる(Issue #700)
+- *(sound)* 複数ページにまたがるコメントヘッダの触覚タグを検出する(Issue #654)
+- URLプレビューのiframeでアプリ自身が起動しないようにする(Issue #613)
+- *(preview)* LinuxでYouTubeの埋め込みを再生できるようにする
+- *(webext)* レビューの軽微な指摘に対応
+- *(media)* HLS/DASHの添付をファイルとして扱う
+- *(media)* 波形取得の失敗が[object Object]と表示される問題を直す
+- *(tts)* Zip 9 でエントリ名の取得が Result になったのに対応する
+- *(tts)* 出力が失敗しても生成を最後まで進めて成否を数える
+- *(tts)* 消えた項目の先読みをすぐ捨てて作り直す
+- *(tts)* 読み込み中に打ち切られたら生成を始めない
+- *(tts)* 鳴らし始める条件に1断片ぶんの余裕を足す
+- *(tts)* 打ち切った後の異常終了でも内蔵エンジンを作り直す
+- *(tts)* 今渡す断片も溜めに数えて、足りているときは遅くしない
+- *(tts)* 遅くする上限を10%に上げる
+- *(android)* ライブラリのNSCを上書きせず、ユーザーCA入りのNSCをビルド時に生成する(Issue #539)
+- *(tls)* 起動時にCAの有無を確かめ、Android初期化失敗でWebSocketが落ちないようにし、system-proxyを外す(Issue #539)
+- *(tls)* レビューの持ち越しを直す(wss のみコネクタ・connect_async の禁止・Maven の絞り込みなど)(Issue #539)
+- *(cache)* CA(PEM)は読めた証明書だけを保存し、テストの一時ファイルをtargetに置く
+- *(ui)* DBエラーの見出しを原因別にし、CAファイルの読み込み失敗を別に出す
+- *(cache)* デスクトップでもos_ca_pemを呼び、未使用の警告を出さない
+- *(cache)* AndroidのOSのCAのうちrustlsが使えないものを渡す前に除く
+- *(aur)* AURのパッケージをdebの配置にしてシステムのGStreamerで再生できるようにする
+- *(licenses)* Rust標準ライブラリとWebView2ローダーの通知を足し、Shikiの表示の版ずれを検出する(Issue #747)
+- *(licenses)* レビューの軽微な指摘を直す(Issue #747)
+- *(licenses)* 本文をパッケージのファイルから読み、なければ差し替え、どちらもなければ失敗にする(Issue #747)
+- *(licenses)* Androidの依存に付属するNOTICEを通知に載せる(Issue #747)
+- *(licenses)* 本文の規則の変更で抜けたllama.cpp本体の表示を戻す(Issue #747)
+- *(shiki)* 使う文法とテーマだけを読み込み、GPLの文法とテーマを配布物から外す(Issue #747)
+- *(licenses)* TauriのnpmプラグインとCの取り込みの本文の抜けを直す(Issue #747)
+- *(licenses)* パッケージの場所をバンドルのモジュールから求め、本文の読み取りとShikiの差し替えの検査を厳しくする(Issue #747)
+
+### 💼 Other
+
+- *(translate)* ローカル翻訳用のCargo featureとビルド基盤を追加 (#603)
+- *(translate)* CIからlibclang-devを外す (#603)
+- *(translate)* Windowsのビルドで短いCARGO_HOMEを使う (#603)
+- *(android)* 内蔵 VOICEVOX CORE が要る libc++_shared.so を APK に入れる(Issue #625)
+- *(android)* Libc++_shared.so のコピー元の NDK を入力にし、r27c でなければ止める(Issue #625)
+- Llama_target.rs を mod で読み込み cargo fmt の対象にする(Issue #672)
+- Frontend に ESLint を追加する(Issue #707)
+- *(deps)* Bump zip from 2.6.1 to 9.0.5 in /src-tauri
+- *(deps)* Bump rustls from 0.23.41 to 0.23.46 in /src-tauri
+- *(deps)* Bump the minor-and-patch group across 1 directory with 26 updates
+- *(deps)* Bump the minor-and-patch group across 1 directory with 19 updates
+- *(deps-dev)* Bump vite from 7.3.6 to 7.3.7 in /frontend
+- *(deps-dev)* Vite の更新は他の依存を上げず 7.3.8 にする
+- *(deps)* Bump ip-address from 10.5.0 to 10.7.7 in /e2e
+- *(deps)* Bump fast-xml-parser from 5.10.1 to 5.12.1 in /e2e
+- *(deps)* Bump smol-toml from 1.8.0 to 1.9.1 in /e2e
+- *(deps)* Bump js-yaml from 4.3.1 to 4.3.2 in /e2e
+- *(e2e)* Ts-node をやめて TypeScript 7 に上げる
+- *(e2e)* 型チェックの対象にすべての TS ファイルを含める
+- *(tts)* 引き伸ばしのライブラリはデバッグ版でも最適化する
+- *(deps)* Reqwestを0.13に上げてTLS検証をOSに任せる(Issue #539)
+- *(deps)* Bump Swatinem/rust-cache
+- *(deps)* SqlxのTLSルートをOSのストアにする
+
+### 🚜 Refactor
+
+- *(column)* 初回取得の書き込みとストリーム開始をcommit_initial_fetchに切り出す (#555)
+- *(column)* Resume_columnの本体をresume_column_coreに切り出して特性化テストを足す (#555)
+- *(accounts)* 要ログインの表示を app.needsLogin に一本化する (#553)
+- *(mute)* 効果のなかったプロフィールのミュート表示の取り直しを外す (#545)
+- *(filter)* MySQLの非推奨BINARY演算子をCAST(.. AS BINARY)に置き換える (#583)
+- *(filter)* RegexTable を newtype にして空の表を外から作れないようにする(Issue #609)
+- *(store)* 全量置換の setUiPrefs を公開から外す(Issue #614)
+- *(ui)* フォーカス喪失後の Escape の受け口をアクションに切り出す(Issue #700)
+- Clippy の指摘を直す(Issue #707)
+- 未使用の警告が出る項目に使われる構成の cfg を付ける(Issue #707)
+- 呼びっぱなしの Promise に void を付ける(Issue #707)
+- ESLint の指摘を直す(Issue #707)
+- *(cache)* 検証系のTLSでAndroidのPEM必須をやめる
+- *(cache)* 未使用のca_pem_for_connectを削除し、AndroidのCA取り出しの警告とspecを整える
+
+### 📚 Documentation
+
+- *(style-guide)* モーダルの高さ上限は Modal の maxHeight に任せる規約を追記
+- *(spec)* 設定のインポート/エクスポートの設計書を追加 (#544)
+- *(spec)* 設定インポートの設計書を実コードの確認結果に合わせて修正 (#544)
+- *(plan)* 設定のインポート/エクスポートの実装計画を追加 (#544)
+- 設定インポートの確認ダイアログに送信先URL変更の注意を追加 (#544)
+- 設定のエクスポート/インポートの使い方と構成を追記 (#544)
+- *(spec)* 設定インポートの設計書にポート付きホストとアカウント0件からの導線を追記 (#544)
+- *(spec)* 起動時にキャッシュ有りで境界の無いカラムの backfill 境界を再確定する設計を追加
+- *(spec)* Backfill境界再確定の設計書をIssue #555に紐づける
+- *(spec)* 境界が無い理由を「元々未作成」と「後から消失」に分けて記述する (#555)
+- *(spec)* 再確定の取得失敗をソース単位の失敗まで含めて定義し直す (#555)
+- *(plan)* 起動時の境界再確定の実装計画を追加 (#555)
+- *(spec)* 実機確認の期待を再確定直後と2回目の起動に分けて実測値を記す (#555)
+- *(spec)* 外部サービスURLの検証の設計と計画 (#549)
+- 外部サービスURLの検証と取得先の扱いを追記 (#549)
+- *(spec)* レビュー指摘の反映とプレビュー専用許可リストの改訂案 (#549)
+- *(spec)* プレビュー専用許可リストの実装計画 (#549)
+- *(spec)* Issue #553 インポート後の案内とエラー表示の設計を追加
+- *(plan)* Issue #553 の実装計画を追加
+- *(guide)* インポート後の再認証の案内を反映する (#553)
+- *(spec)* 時限ミュートの設計を追加 (#545)
+- *(plan)* 時限ミュートの実装計画を追加 (#545)
+- *(guide)* 時限ミュートの使い方を追加 (#545)
+- *(mute)* 時限ミュートの仕様に、エラー時の表示補正とサーバーの掃除の遅れを反映 (#545)
+- *(mute)* サーバーの期限切れ掃除は約5分後と確認した結果を反映 (#545)
+- *(profile)* プロフィールからのフォロー以外の操作の設計を追加 (#546)
+- *(profile)* プロフィール操作の実装planを追加し、設計に上流確認の結果を反映 (#546)
+- *(guide)* プロフィールの「…」メニューの操作を追記 (#546)
+- *(spec)* ノートキャッシュのアカウント帰属(note_account)の設計 (#557)
+- *(plan)* ノートのアカウント帰属の実装planとspec修正 (#557)
+- ノートのアカウント帰属(note_account)をCLAUDE.mdに追記 (#557)
+- *(spec)* MCPサーバー(読み取り専用)の設計 (#557)
+- *(plan)* MCPサーバーの実装planとspec修正 (#557)
+- MCPサーバーをCLAUDE.mdとユーザーガイドに追記 (#557)
+- *(spec)* ノートキャッシュ検索のページ境界とLIKEの設計 (#583)
+- *(plan)* ノートキャッシュ検索のページ境界とLIKEの実装計画 (#583)
+- 部分一致の方言ごとの生成とID順の境界を設計書に反映する (#583)
+- *(translate)* ローカル翻訳(PLaMo 3 Translate)のspecを追加 (#603)
+- *(translate)* ローカル翻訳specに出力の取り扱い(5条)を追記 (#603)
+- *(translate)* ローカル翻訳specの言語判別とptの扱いを訂正 (#603)
+- *(translate)* ローカル翻訳 段階1(Rustコア)の実装planを追加 (#603)
+- *(translate)* ローカル翻訳の構成とビルド時の注意をCLAUDE.mdに追記 (#603)
+- *(translate)* Specのエラー文言とCI依存の記述を実装に合わせる (#603)
+- *(translate)* 翻訳コマンドの説明コメントを生成バインディングに残す (#603)
+- Windowsでllama-cpp-2をビルドするときは短いCARGO_HOMEを使うことを書く (#603)
+- *(translate)* ローカル翻訳 段階2（モデル取得・ライセンス同意・設定UI）の実装planを追加する (#603)
+- *(translate)* ローカル翻訳のモデル取得と同意をユーザーガイドとCLAUDE.mdに書く (#603)
+- *(translate)* .partのリビジョン別管理と待機中のキャンセルをCLAUDE.mdに書く (#603)
+- *(translate)* READMEにBuilt with PLaMoを載せ、ライセンス解釈の判断をspecに記録する (#603)
+- *(translate)* ローカル翻訳の段階3(Android)の実装planを追加する (#603)
+- *(translate)* Android対応をCI・ユーザーガイド・CLAUDE.md・specに反映する (#603)
+- *(translate)* Androidエミュレーターでの実測値をspecに記録する (#603)
+- *(translate)* Pixel 8 Proの実機でのメモリ実測値をspecに記録する (#603)
+- *(translate)* VPN接続中のモバイル通信の確認をPixel 8 Proの実機で確認した結果をspecに記録する (#603)
+- *(translate)* 実機での翻訳の確認結果と、OOMを未確認のままにする判断をspecに記録する (#603)
+- *(readme)* MacOSとAndroidの最低バージョンを動作環境として書く
+- *(readme)* WindowsとLinuxの動作環境も書く
+- *(readme)* 確かめていないdebの依存の記述を外す
+- 外部DBの対応バージョンとMariaDBの制限をガイドに追記
+- Android版で触覚入りoggの通知音を振動つきで鳴らす設計を追加(Issue #592)
+- 触覚入りoggの設計にOS通知の実機調査とマナーモードの確認を反映(Issue #592)
+- 触覚入りoggの通知音の実装計画を追加(Issue #592)
+- 触覚入りoggの通知音をユーザーガイドに追加し、実機の確認結果を反映(Issue #592)
+- 触覚入りoggの作り方を2chに改め、Android 9以前の扱いを追記する(Issue #592)
+- *(spec)* 低帯域幅モードの設計を追加(Issue #591)
+- *(spec)* 低帯域幅モードの背景から未確認の参照を削除(Issue #591)
+- *(plan)* 低帯域幅モードの実装計画を追加しspecを実コードに合わせる(Issue #591)
+- *(guide)* 低帯域幅モードの説明を追加(Issue #591)
+- *(tts)* カラム読み上げの設計specを追加(Issue #625)
+- *(tts)* 読み上げspecの永続化の記述を実態に合わせて訂正(Issue #625)
+- *(tts)* 読み上げ段階1の実装計画を追加(Issue #625)
+- *(tts)* 読み上げのスパイクの記録を追加(Issue #625)
+- *(tts)* Androidエミュレーターでの読み上げ確認の結果を記録(Issue #625)
+- *(tts)* 重複排除の枠とエンジンURLのリスクをspecに追記し、構成の説明を更新(Issue #625)
+- *(tts)* 読み上げ段階2(デスクトップ向けの内蔵VOICEVOX CORE)のspecを追加(Issue #625)
+- *(tts)* 読み上げ段階2(内蔵VOICEVOX CORE)の実装planを追加(Issue #625)
+- *(tts)* 内蔵エンジンのユーザーガイドとCLAUDE.mdを更新し、実物の通しテストを追加(Issue #625)
+- *(tts)* 段階3 Android 向け内蔵 VOICEVOX CORE の spec を追加(Issue #625)
+- *(tts)* 段階3 Android 向け内蔵 VOICEVOX CORE の plan を追加(Issue #625)
+- *(tts)* 内蔵 VOICEVOX CORE の Android 対応を、ガイド・CLAUDE.md・確認結果に反映する(Issue #625)
+- *(tts)* 段階3 の実機(Pixel 8 Pro)での確認結果を spec に追記する(Issue #625)
+- *(tts)* 段階3 の関門 3(16KB ページ)の確認結果を spec に追記する(Issue #625)
+- *(filter)* 空集合と不正な match パターンの SQL 射影の扱いを設計書に反映する(Issue #608)
+- *(filter)* Match の正規表現の事前コンパイルの spec と plan を追加する(Issue #609)
+- *(filter)* リテラルの match の事前コンパイルを CLAUDE.md と設計書に反映する(Issue #609)
+- Issue #614 の spec と plan を追加する
+- *(stream)* ストリーミング認証失敗の停止と復帰のspecとplanを追加(Issue #622)
+- 認証失敗時の挙動をCLAUDE.mdとユーザーガイドに追記する(Issue #622)
+- *(stream)* Specを実装に合わせる(close後に回収・世代の確認・ログ抑止・再キャプチャ)(Issue #622)
+- *(spec)* 旧backgroundImage移行の失敗時の扱いを追記(Issue #623)
+- *(spec)* アカウント削除の部分失敗を防ぐ設計を追加(Issue #694)
+- *(plan)* アカウント削除の部分失敗を防ぐ実装計画を追加(Issue #694)
+- *(spec)* 削除中の予約投稿との排他を設計と計画に追加(Issue #694)
+- *(spec)* 設定・下書きの保存失敗時の巻き戻しの設計を追加(Issue #696)
+- *(plan)* 設定・下書きの保存失敗時の巻き戻しの実装計画を追加(Issue #696)
+- *(spec)* 保存失敗時の呼び出し元の後始末を追加(Issue #696)
+- *(plan)* 保存失敗時の呼び出し元の後始末のタスクを追加(Issue #696)
+- *(spec)* 個別ダイアログのフォーカス喪失後の Escape の設計(Issue #700)
+- *(plan)* 個別ダイアログのフォーカス喪失後の Escape の実装計画(Issue #700)
+- *(style-guide)* ダイアログの Escape の受け口の規約を更新する(Issue #700)
+- Rust のコードを rustfmt で整形する設計を追加する(Issue #672)
+- Rustfmt 適用の実装計画を追加する(Issue #672)
+- Llama_target.rs を cargo fmt の対象にする設計を追記する(Issue #672)
+- Clippy と ESLint を CI に追加する設計を追加する(Issue #707)
+- Clippy と ESLint の実装計画を追加する(Issue #707)
+- ESLint の検出範囲の限界と vitest の型の import を明記する(Issue #707)
+- *(spec)* LinuxのYouTube埋め込みにRefererを足す設計を追加
+- *(spec)* YouTube埋め込み設計の検証と制限を補足
+- *(plan)* YouTube埋め込みのReferer対応の実装計画を追加
+- *(plan)* YouTube対応計画の関門と確認手順を補強
+- YouTube埋め込みのReferer対応を追記
+- AppImage版とAUR版では再生できないことを明記
+- *(spec)* Issue #612 WebViewのCSP設定の設計を追加
+- *(spec)* Issue #612 CSP設計の検証条件を明確化
+- *(plan)* Issue #612 CSP設定の実装計画を追加
+- *(plan)* Issue #612 CSP計画の検証手順を補強
+- *(security)* CSPの注意点を追記
+- *(spec)* Issue #612 CSPの検証結果を追記
+- *(spec)* Issue #612 Androidの検証結果と修正を反映
+- YouTube埋め込みの検証結果をmain取り込み後の内容にする
+- *(spec)* 読み上げの逐次生成と先読みの設計を追加する(Issue #703)
+- *(spec)* 読み上げの設計に CORE の実測結果を反映する(Issue #703)
+- *(plan)* 読み上げの逐次生成と先読みの実装計画を追加する(Issue #703)
+- *(plan)* 読み上げの実装計画の型の扱いを直す(Issue #703)
+- 読み上げの逐次生成と先読みを CLAUDE.md に反映する
+- *(tts)* 断片を解放する時点のコメントを正確にする
+- *(spec)* 追いつかないときに読み上げを少し遅く再生する設計を追加する(Issue #703)
+- *(plan)* 追いつかないときに読み上げを少し遅くする実装計画を追加する(Issue #703)
+- *(tts)* 追いつかないときの低速再生を反映する
+- *(tls)* 全OSでTLS検証をOSに任せる設計を追加(Issue #539)
+- *(tls)* OS検証への移行の実装計画を追加(Issue #539)
+- *(tls)* Tls.rsの説明を追加し、私的CAのテスト方針をE2Eに改める(Issue #539)
+- *(spec)* Issue #540 DBのTLSモード設計を追加
+- *(plan)* Issue #540 DBのTLSモードの実装計画を追加
+- *(cache)* DBのTLSモードをユーザーガイドとspecに反映する
+- *(spec)* AndroidでsqlxがOSのCAを読めないことの実測結果を記録する
+- *(spec)* Issue #741 AndroidのOSのCAをDB接続に使う設計を追加
+- *(plan)* Issue #741 AndroidのOSのCAを使う実装計画を追加
+- *(cache)* AndroidでOSのCAを使えるようになった記述に直す
+- *(spec)* 配布物に第三者ライセンスの通知を含める設計(Issue #747)
+- *(plan)* 第三者ライセンスの通知の実装計画(Issue #747)
+- *(spec)* 通知の本文はパッケージのファイルから読み、なければ差し替え、どちらもなければ失敗にする(Issue #747)
+- *(licenses)* WsolaをMITとして扱う理由の記述を直す(Issue #747)
+- *(spec)* 本文がない依存はクレートの宣言に従いMITの許諾文を使うことを記す(Issue #747)
+
+### ⚡ Performance
+
+- *(filter)* リテラルの match パターンを事前コンパイルして評価に使えるようにする(Issue #609)
+- *(filter)* CompiledFilter の生成時にリテラルの match を事前コンパイルする(Issue #609)
+- *(tts)* 出し終えた音声の断片を再生中に解放しない
+
+### 🎨 Styling
+
+- *(tts)* 1行に並べたColumnリテラルの初期化を分割する(Issue #625)
+
+### 🧪 Testing
+
+- *(mcp)* スコープ条件をPostgreSQL・MySQLの実DBで確認する (#557)
+- *(mcp)* %が実文字になったことに合わせてservice側のテストを直す (#583)
+- *(store)* 部分一致とページ境界の契約をPostgreSQL・MySQLの実DBで固定する (#583)
+- *(store)* 契約テストに非ASCIIの大文字小文字と末尾空白のケースを足す (#583)
+- *(column)* Search_cache_coreの順序テストをIDとcreated_atが逆のデータにする (#583)
+- *(android)* Libc++の検査が const メンバ・vtable・素の __1 も拾うようにする (#603)
+- *(settings)* 同意と回線警告の組み合わせ、連打、開始失敗、従量制の有線のテストを足す (#603)
+- *(translate)* 回線状態の静的変数を触るテストの競合を直し、llama_targetの判定を単体テストして古いコメントを直す (#603)
+- *(e2e)* 予約後に作成欄が空にならないとき、画面のエラー文とスクリーンショットを残す
+- *(e2e)* 予約E2Eの診断が__nameで失敗するのを直す(Issue #641)
+- *(stream)* 403のあとにも再試行が続くことを確認する(Issue #622)
+- *(e2e)* 予約E2Eのクリックをレイアウトの遷移が落ち着いてから行う(Issue #641)
+- *(e2e)* ノート投稿のクリックを位置が落ち着いてから行い、失敗時に画面の状態を残す(Issue #664)
+- *(account)* 空グループの掃除の失敗と、残るストリームを確認する(Issue #694)
+- *(store)* 保存失敗のテストを BrokenDisk にそろえる(Issue #696)
+- *(ui)* ダイアログ単体の Escape の確認を足し、後片付けを1回にする(Issue #700)
+- *(e2e)* 作成欄の遷移を無効にしてから予約・投稿をクリックする(Issue #690)
+- *(security)* CSP違反を記録してE2Eで検知する
+- *(security)* CSPの検知と設定テストの抜けを塞ぐ
+- *(e2e)* 解除後の境界が起動時に作り直されることを期待する
+- *(tts)* 再生の打ち切りの時計の起点を固定する
+- *(tts)* 再生の途中で断片が使えない場合を固定する
+- *(tts)* 開始条件のコメントを今の式に合わせる
+- *(cache)* PostgresのTLSモードを実DBで確かめる
+- *(cache)* MySQL/MariaDBのTLSモードを実DBで確かめる
+- *(licenses)* OpenUrlの代役をPromiseを返すものにし、テストの未捕捉の例外を直す(Issue #747)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(bindings)* Fetch_url_preview のドキュメントコメントの変更を反映する (#549)
+- *(ci)* 必須チェックを起動するための空コミット (#574)
+- Apt を使うジョブを ubuntu-24.04 に固定しタイムアウトを足す (#594)
+- Release・nightlyのLinuxビルドをubuntu-24.04に固定しタイムアウトを足す (#596)
+- *(android)* APK に libc++_shared.so が入っていることを確かめる(Issue #625)
+- Rustfmt のチェックを追加する(Issue #672)
+- Pre-commit に rustfmt のチェックを追加する(Issue #672)
+- 版を固定した clippy を CI と pre-push に追加する(Issue #707)
+- Clippy のキャッシュ保存を main だけにし、pre-push の並列度を抑える(Issue #707)
+- ESLint を CI と pre-push に追加する(Issue #707)
+- Rust-cache の保存を main だけにして、キャッシュの追い出しを防ぐ(Issue #710)
+- *(release)* V0.13.1
+- Update PKGBUILD for v0.13.1
+- *(nightly)* Cronを毎時0分から17分にずらし、scheduleの破棄を避ける
+- *(test)* Cargo installに--forceを付け、rust-cacheが復元したバイナリとの衝突を避ける
+- *(licenses)* リリースとAURのビルドにcargo-aboutを足し、PRで検出する(Issue #747)
+- *(release)* AppImageの配布をやめる(Issue #748)
 ## [0.13.1] - 2026-11-27
 
 ### 🐛 Bug Fixes
