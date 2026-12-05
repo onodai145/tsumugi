@@ -1,0 +1,55 @@
+{
+  "npmTextOverrides": { "@tauri-apps/plugin-dialog": "licenses/overrides/tauri-apps-plugins-workspace-LICENSE_MIT.txt", "@tauri-apps/plugin-notification": "licenses/overrides/tauri-apps-plugins-workspace-LICENSE_MIT.txt", "@tauri-apps/plugin-opener": "licenses/overrides/tauri-apps-plugins-workspace-LICENSE_MIT.txt", "@tauri-apps/plugin-os": "licenses/overrides/tauri-apps-plugins-workspace-LICENSE_MIT.txt" },
+  "shikiNoticeOverrides": {
+    "yaml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/yaml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" },
+    "toml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/toml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" }
+  },
+  "rustTextOverrides": {
+    "https://github.com/DoumanAsh/clipboard-win": ["licenses/overrides/DoumanAsh-clipboard-win-LICENSE.txt"],
+    "https://github.com/OpenByteDev/dlopen2": ["licenses/overrides/OpenByteDev-dlopen2-LICENSE.txt"],
+    "https://github.com/SeaQL/sea-query": ["licenses/overrides/SeaQL-sea-query-LICENSE-APACHE.txt", "licenses/overrides/SeaQL-sea-query-LICENSE-MIT.txt"],
+    "https://github.com/dropbox/rust-alloc-no-stdlib": ["licenses/overrides/dropbox-rust-alloc-no-stdlib-LICENSE.txt"],
+    "https://github.com/h4llow3En/mac-notification-sys": ["licenses/overrides/h4llow3En-mac-notification-sys-LICENSE-Apache.txt", "licenses/overrides/h4llow3En-mac-notification-sys-LICENSE-MIT.txt"],
+    "https://github.com/jhheider/pdcst": ["licenses/overrides/MIT-without-holder.txt"],
+    "https://github.com/jni-rs/jni-rs": ["licenses/overrides/jni-rs-jni-rs-LICENSE-APACHE.txt", "licenses/overrides/jni-rs-jni-rs-LICENSE-MIT.txt"],
+    "https://github.com/jni-rs/jni-sys": ["licenses/overrides/jni-rs-jni-sys-LICENSE-APACHE.txt", "licenses/overrides/jni-rs-jni-sys-LICENSE-MIT.txt"],
+    "https://github.com/madsmtm/objc2": ["licenses/overrides/madsmtm-objc2-LICENSE.md", "licenses/overrides/MIT-without-holder.txt"],
+    "https://github.com/pdeljanov/Symphonia": ["licenses/overrides/pdeljanov-Symphonia-LICENSE.txt"],
+    "https://github.com/rust-mobile/ndk": ["licenses/overrides/rust-mobile-ndk-LICENSE-APACHE.txt", "licenses/overrides/rust-mobile-ndk-LICENSE-MIT.txt"],
+    "https://github.com/rust-windowing/android-ndk-rs": ["licenses/overrides/rust-windowing-android-ndk-rs-LICENSE-APACHE.txt", "licenses/overrides/rust-windowing-android-ndk-rs-LICENSE-MIT.txt"],
+    "https://github.com/rustaudio/sample.git": ["licenses/overrides/rustaudio-sample-LICENSE-APACHE.txt", "licenses/overrides/rustaudio-sample-LICENSE-MIT.txt"],
+    "https://github.com/rustls/rustls-platform-verifier": ["licenses/overrides/rustls-rustls-platform-verifier-LICENSE-APACHE.txt", "licenses/overrides/rustls-rustls-platform-verifier-LICENSE-MIT.txt"],
+    "https://github.com/servo/stylo": ["licenses/overrides/MPL-2.0.txt"],
+    "https://github.com/specta-rs/specta": ["licenses/overrides/specta-rs-specta-LICENSE.txt"],
+    "https://github.com/specta-rs/tauri-specta": ["licenses/overrides/specta-rs-tauri-specta-LICENSE.txt"],
+    "https://github.com/utilityai/llama-cpp-rs": ["licenses/overrides/utilityai-llama-cpp-rs-LICENSE-APACHE.txt", "licenses/overrides/utilityai-llama-cpp-rs-LICENSE-MIT.txt"],
+    "https://github.com/whatisinternet/inflector": ["licenses/overrides/whatisinternet-inflector-LICENSE.md"],
+    "https://github.com/wravery/webview2-rs": ["licenses/overrides/wravery-webview2-rs-LICENSE.txt"]
+  },
+  "extraNpmPackages": ["tailwindcss", "tw-animate-css", "shadcn-svelte"],
+  "androidTexts": {
+    "Apache-2.0": "licenses/texts/Apache-2.0.txt",
+    "Apache-2.0 OR MIT": "licenses/texts/Apache-2.0.txt"
+  },
+  "components": [
+    { "name": "@misskey-dev/emoji-assets", "license": "MIT", "url": "https://github.com/misskey-dev/emoji-assets", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE", "frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-CODE"] },
+    { "name": "Twemoji (graphics)", "license": "CC-BY-4.0", "url": "https://github.com/twitter/twemoji", "notice": "Twemoji by Twitter, Inc., Jason Sofonia and Justine De Caires, licensed under CC-BY 4.0: https://creativecommons.org/licenses/by/4.0/", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-TWEMOJI"] },
+    { "name": "Fluent Emoji (graphics)", "license": "MIT", "url": "https://github.com/microsoft/fluentui-emoji", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-FLUENT-EMOJI"] },
+    { "name": "llama.cpp and ggml", "license": "MIT", "url": "https://github.com/ggml-org/llama.cpp", "files": ["licenses/texts/llama-cpp-LICENSE.txt"] },
+    { "name": "JSON for Modern C++ (llama.cpp)", "license": "MIT", "url": "https://github.com/nlohmann/json", "files": ["licenses/texts/nlohmann-json-LICENSE.txt"] },
+    { "name": "cpp-httplib (llama.cpp)", "license": "MIT", "url": "https://github.com/yhirose/cpp-httplib", "files": ["licenses/texts/cpp-httplib-LICENSE.txt"] },
+    { "name": "subprocess.h (llama.cpp)", "license": "Unlicense", "url": "https://github.com/sheredom/subprocess.h", "files": ["licenses/texts/sheredom-subprocess-LICENSE.txt"] },
+    { "name": "xxHash (llama.cpp)", "license": "BSD-2-Clause", "url": "https://github.com/Cyan4973/xxHash", "files": ["licenses/texts/xxhash-LICENSE.txt"] },
+    { "name": "rotate-bits (llama.cpp)", "license": "MIT", "files": ["licenses/texts/rotate-bits-LICENSE.txt"] },
+    { "name": "SHA-1 and SHA-256 (llama.cpp)", "license": "Public Domain", "files": ["licenses/texts/sha1-sha256-public-domain.txt"] },
+    { "name": "Rust standard library", "license": "(MIT OR Apache-2.0) AND Unicode-3.0", "url": "https://github.com/rust-lang/rust", "notice": "The Rust standard library is statically linked into this application. Copyright The Rust Project Developers (https://thanks.rust-lang.org), licensed under the MIT license or the Apache License 2.0. The Unicode data in library/core/src/unicode is Copyright Unicode, Inc. (Unicode-3.0).", "files": ["licenses/texts/rust-LICENSE-MIT.txt", "licenses/texts/Apache-2.0.txt", "licenses/texts/Unicode-3.0.txt"] },
+    { "name": "Microsoft Edge WebView2 Loader (Windows)", "license": "BSD-3-Clause", "url": "https://www.nuget.org/packages/Microsoft.Web.WebView2", "files": ["licenses/texts/webview2-loader-LICENSE.txt"] },
+    { "name": "Vite runtime helpers", "license": "MIT", "url": "https://github.com/vitejs/vite", "notice": "Small helper functions inserted by Vite (including @rollup/plugin-commonjs) are part of the built frontend.", "files": ["frontend/node_modules/vite/LICENSE.md"] },
+    { "name": "fiat-crypto (ring)", "license": "Apache-2.0", "url": "https://github.com/mit-plv/fiat-crypto", "files": ["licenses/texts/fiat-crypto-LICENSE.txt", "licenses/texts/Apache-2.0.txt"] },
+    { "name": "once_cell polyfill (ring)", "license": "MIT", "url": "https://github.com/briansmith/ring", "files": ["licenses/texts/ring-once-cell-LICENSE-MIT.txt"] },
+    { "name": "Unicode data tables (regex-syntax)", "license": "Unicode-DFS", "url": "https://github.com/rust-lang/regex", "files": ["licenses/texts/unicode-tables-LICENSE.txt"] },
+    { "name": "Wayland protocol definitions", "license": "MIT", "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols", "files": ["licenses/texts/wayland-protocols-COPYING.txt"] },
+    { "name": "SQLite", "license": "Public Domain", "url": "https://www.sqlite.org/", "files": ["licenses/texts/sqlite.txt"] },
+    { "name": "libc++ (Android)", "license": "Apache-2.0 WITH LLVM-exception", "url": "https://libcxx.llvm.org/", "files": ["licenses/texts/Apache-2.0-with-LLVM-exception.txt"] }
+  ]
+}

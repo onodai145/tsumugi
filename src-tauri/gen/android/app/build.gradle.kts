@@ -249,3 +249,36 @@ dependencies {
 }
 
 apply(from = "tauri.build.gradle.kts")
+
+// 依存のライセンスの一覧(Issue #747)。実行時の依存は増えない。
+// `./gradlew :app:licenseeAndroidUniversalRelease` の出力を frontend/scripts/android-licenses.mjs で変換する。
+apply(plugin = "app.cash.licensee")
+configure<app.cash.licensee.LicenseeExtension> {
+    allow("Apache-2.0")
+    // POM にライセンスの記載がない(本体は Apache-2.0 OR MIT)。
+    allowDependency("org.rustls", "rustls-platform-verifier", rustlsPlatformVerifierVersion.get()) {
+        because("Apache-2.0 OR MIT")
+    }
+}
+
+// 依存に付属する NOTICE を集める(Issue #747)。Apache-2.0 の依存が引き継ぎを求めることがある。
+// AAR は中のクラスの jar だけを見る。出力は frontend/scripts/android-licenses.mjs が一覧に入れる。
+tasks.register("collectDependencyNotices") {
+    val output = layout.buildDirectory.file("reports/dependency-notices.json")
+    outputs.file(output)
+    outputs.upToDateWhen { false }
+    doLast {
+        val artifacts = configurations.getByName("universalReleaseRuntimeClasspath").incoming.artifactView {
+            attributes.attribute(Attribute.of("artifactType", String::class.java), "android-classes-jar")
+            componentFilter { it is ModuleComponentIdentifier }
+        }.artifacts
+        val notices = sortedMapOf<String, String>()
+        for (artifact in artifacts) {
+            val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+            val texts = zipTree(artifact.file).matching { include("NOTICE*", "META-INF/NOTICE*") }
+                .files.sortedBy { it.name }.map { it.readText().trim() }
+            if (texts.isNotEmpty()) notices["${id.group}:${id.module}"] = texts.joinToString("\n\n")
+        }
+        output.get().asFile.apply { parentFile.mkdirs() }.writeText(groovy.json.JsonOutput.toJson(notices))
+    }
+}

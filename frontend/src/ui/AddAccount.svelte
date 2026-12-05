@@ -5,6 +5,7 @@
   import { X } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import SettingsImport from "./settings/SettingsImport.svelte";
+  import LicensesDialog from "./settings/LicensesDialog.svelte";
 
   // onclose があれば「戻る」導線を出す（ログイン済みで設定経由で開いた場合）。
   // 初回（アカウント0件）は onclose 未指定で戻る先が無いため非表示。
@@ -27,6 +28,7 @@
   let busy = $state(false);
   let err = $state<string | null>(null);
   let importErr = $state<string | null>(null);
+  let showLicenses = $state(false);
 
   onMount(() => {
     if (reauthAccount) void start();
@@ -132,5 +134,10 @@
         <p class="mb-0 mt-3 text-sm break-words text-destructive" data-testid="add-account-import-error">{importErr}</p>
       {/if}
     </div>
+  {/if}
+  <!-- 設定(About)はアカウントがないと開けないため、ログイン前はここからライセンスの通知を開く(Issue #747)。 -->
+  {#if app.accounts.length === 0}
+    <button type="button" class="mt-4 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => (showLicenses = true)}>オープンソースライセンス</button>
+    {#if showLicenses}<LicensesDialog onclose={() => (showLicenses = false)} />{/if}
   {/if}
 </div>

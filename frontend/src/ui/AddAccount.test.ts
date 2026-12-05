@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 
+vi.mock("../lib/licenses", () => ({ loadLicenses: vi.fn().mockResolvedValue(null) }));
+
 const dialog = await import("@tauri-apps/plugin-dialog");
 const { commands } = await import("../lib/ipc");
 const { default: AddAccount } = await import("./AddAccount.svelte");
@@ -134,5 +136,20 @@ describe("AddAccount: 再認証画面の文言(Issue #553)", () => {
 
     await vi.waitFor(() => expect(screen.getByText(/スコープが更新されたトークンを取得します/)).toBeTruthy());
     expect(screen.queryByText(/まだログインしていません/)).toBeNull();
+  });
+});
+
+describe("AddAccount: ライセンスの導線(Issue #747)", () => {
+  // 設定(About)はアカウントがないと開けないので、ログイン前はここから開く。
+  it("アカウント0件では、オープンソースライセンスを開ける", async () => {
+    render(AddAccount);
+    await fireEvent.click(screen.getByText("オープンソースライセンス"));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("オープンソースライセンス");
+  });
+
+  it("アカウントがあるときは出さない(設定から開ける)", () => {
+    app.accounts = [account("a1")];
+    render(AddAccount);
+    expect(screen.queryByText("オープンソースライセンス")).toBeNull();
   });
 });

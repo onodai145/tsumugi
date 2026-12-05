@@ -172,6 +172,11 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      # 配布物に含めるライセンス通知を、beforeBuildCommand が生成する(Issue #747)。
+      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+        with:
+          tool: cargo-about@0.8.4
+
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -280,6 +285,11 @@ jobs:
       - name: pnpm install
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+
+      # 配布物に含めるライセンス通知を、beforeBuildCommand が生成する(Issue #747)。
+      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+        with:
+          tool: cargo-about@0.8.4
 
       # https://tauri.app/distribute/sign/android/ の CI 手順どおり、署名鍵を
       # 都度 keystore.properties として生成する(リポジトリには含めない・.gitignore済み)。

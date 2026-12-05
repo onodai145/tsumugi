@@ -1,0 +1,4 @@
+SQLite is in the public domain.
+https://www.sqlite.org/copyright.html
+
+tsumugi statically links the SQLite source that is bundled with the libsqlite3-sys crate.

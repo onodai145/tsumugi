@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import { coverageConfigDefaults } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
+import { NPM_LICENSE_FILE, thirdPartyLicenses } from "./build/thirdPartyLicenses.ts";
 
 // Tauri 推奨の dev サーバ設定。
 // host/port を IPv4(127.0.0.1) に固定し、strictPort でポートずれを防ぐ。
@@ -12,7 +13,9 @@ import tailwindcss from "@tailwindcss/vite";
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
-  plugins: [tailwindcss(), svelte()],
+  plugins: [tailwindcss(), svelte(), thirdPartyLicenses(__dirname)],
+  // npm の依存の一覧は Vite に出させ、thirdPartyLicenses がほかの通知とまとめる(Issue #747)。
+  build: { license: { fileName: NPM_LICENSE_FILE } },
   clearScreen: false,
   // 依存を起動時に事前バンドルし、実行時の再最適化→フルリロードを防ぐ
   // （再最適化が vite-plugin-svelte の仮想CSSモジュール読込を壊すため）

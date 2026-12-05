@@ -8,6 +8,11 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    # ライセンス表示の元(Issue #747)。shiki が作られた版に固定する必要があるので、単独では上げない。
+    # shiki を上げてビルドが失敗したら、エラーが示す版に合わせる。
+    ignore:
+      - dependency-name: "tm-grammars"
+      - dependency-name: "tm-themes"
     groups:
       minor-and-patch:
         update-types:
