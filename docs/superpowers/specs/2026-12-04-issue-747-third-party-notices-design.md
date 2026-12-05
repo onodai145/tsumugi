@@ -101,20 +101,20 @@ Rust と npm の本文は、**パッケージに入っているファイルを�
 | SQLite(`libsqlite3-sys` が同梱) | パブリックドメインである旨 |
 | Rust の標準ライブラリ | MIT / Apache-2.0 と、Unicode のデータ。`cargo metadata` に出ないので手で載せる |
 | WebView2 ローダー(Windows。`webview2-com-sys` が同梱するバイナリを静的にリンク) | `Microsoft.Web.WebView2` の `LICENSE.txt`(BSD-3-Clause) |
-| Shiki の文法とテーマ | `@shikijs/langs` と `@shikijs/themes` には、パッケージの `LICENSE` しかない。`tm-grammars` と `tm-themes` を開発用の依存に足し(バージョンは、成果物に入る `@shikijs/*` に合わせる。ずれたらビルドを失敗させ、Dependabot は単独で上げない)、それぞれの `NOTICE`(約 680KB と 83KB)を取り込む |
+| Shiki の文法とテーマ | `@shikijs/langs` と `@shikijs/themes` には、パッケージの `LICENSE` しかない。`tm-grammars` / `tm-themes`(開発用の依存。バージョンは `@shikijs/*` に合わせ、ずれたらビルドを失敗させる)の `NOTICE` から、**バンドルに入った分だけ**を取り出す。`MIT`、`Apache-2.0`、`BSD`、`ISC` 以外が入るか、表示がなければ、ビルドを失敗させる。`NOTICE` にない `yaml` と `toml` は、出どころの TextMate バンドルの表示を `shikiNoticeOverrides` で指定する |
 | `libc++_shared.so`(NDK から APK にコピー) | Apache-2.0 with LLVM exception |
 
 通知音の WAV(`src-tauri/assets/sounds/`)は、このプロジェクトで合成したものなので、載せない。
 
 **テンプレートの残りを消す。** `frontend/public/icons.svg` はどこからも参照されておらず、外部サービスのロゴ(Bluesky など)を含む。`favicon.svg` は `index.html` が参照するだけで、同じコミット(Phase 1)で追加されている。どちらも Vite のテンプレート由来とみられるので、`index.html` の `<link rel="icon">` と一緒に削除し、通知の対象にしない。
 
-**Shiki の読み込み方は変えない。** `lib/shiki.ts` が読み込む言語は 22 個の指定(別名を含む)だけだが、`shiki` の全部入りを読み込むので、使わない言語の文法も成果物に入る。そのため `NOTICE` は全体を載せる。読み込みを絞れば成果物と通知は小さくなるが、この Issue では扱わない。
+**Shiki は、使う文法とテーマだけを読み込む。** `shiki`(全部入り)を読み込むと、使わない文法とテーマまで成果物に入り、その中に GPL のもの(`ada`、`gnuplot`、`nginx`、`org`、`racket`、`ahk2` の文法と `aurora-x` のテーマ)があった。`lib/shiki.ts` は `shiki/core` と個別の読み込みを使う(`@shikijs/langs` と `@shikijs/themes` を直接の依存にする)。対応する言語とテーマは変えない。
 
 ### 5. 出力と表示
 
 - Vite プラグインが、Rust の中間出力、npm の一覧(`build.license` の出力)、手書きの補足、Android の一覧をまとめて、`dist/third-party-licenses.json` を 1 つ出力する。Android の分は、Rust と同じく全配布物に入る。同じ本文は 1 回だけ持ち、部品の側から参照する。
 - npm の収集と検査は、すべての `vite build` で行う(PR の CI でも失敗に気づける)。`dist/third-party-licenses.json` を出力するのは、Rust の中間出力があるときだけ。古い中間出力が混ざらないように、リリースビルドの生成は毎回作り直し、デバッグビルドは中間出力を消す。`tauri` を経由しない手元の `pnpm build` には、以前の中間出力が残っていれば使われる(配布には使わない経路なので許容する)。
-- メインの JS には含めない。About の「オープンソースライセンス」ボタンを押したときに読み込む。大きさは、`cargo-about` の本文が約 380KiB(全ターゲット、631 クレート、250 種類)と、Shiki の `NOTICE` が約 760KiB で、npm の分を足すと 1MiB を超える。`cargo-about` の JSON はそのままだと約 6.5MB あるので、必要な項目だけに絞る。
+- メインの JS には含めない。About の「オープンソースライセンス」ボタンを押したときに読み込む。大きさは、`cargo-about` の本文が約 380KiB(全ターゲット、631 クレート、250 種類)。出力は、全体で約 1.4MiB。`cargo-about` の JSON はそのままだと約 6.5MB あるので、必要な項目だけに絞る。
 - 画面は、本文を選んだ分だけ描画する(大きい `NOTICE` を一覧と一緒に描画しない)。
 - 画面は、部品の一覧と、選んだ部品のライセンス本文を表示する。外部リンクは、About の画面と同じく `openUrl` を呼ぶボタンで開く。
 - アカウントを追加する前の画面(アカウントの追加)からも開ける。設定(About)は、アカウントがないと開けないため。

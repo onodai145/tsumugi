@@ -1,5 +1,9 @@
 {
   "npmTextOverrides": {},
+  "shikiNoticeOverrides": {
+    "yaml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/yaml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" },
+    "toml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/toml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" }
+  },
   "rustTextOverrides": {
     "https://github.com/DoumanAsh/clipboard-win": ["licenses/overrides/DoumanAsh-clipboard-win-LICENSE.txt"],
     "https://github.com/OpenByteDev/dlopen2": ["licenses/overrides/OpenByteDev-dlopen2-LICENSE.txt"],
@@ -31,8 +35,6 @@
     { "name": "@misskey-dev/emoji-assets", "license": "MIT", "url": "https://github.com/misskey-dev/emoji-assets", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE", "frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-CODE"] },
     { "name": "Twemoji (graphics)", "license": "CC-BY-4.0", "url": "https://github.com/twitter/twemoji", "notice": "Twemoji by Twitter, Inc., Jason Sofonia and Justine De Caires, licensed under CC-BY 4.0: https://creativecommons.org/licenses/by/4.0/", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-TWEMOJI"] },
     { "name": "Fluent Emoji (graphics)", "license": "MIT", "url": "https://github.com/microsoft/fluentui-emoji", "files": ["frontend/node_modules/@misskey-dev/emoji-assets/LICENSE-FLUENT-EMOJI"] },
-    { "name": "Shiki grammars (tm-grammars)", "license": "文法ごとに異なる", "url": "https://github.com/shikijs/textmate-grammars-themes", "files": ["frontend/node_modules/tm-grammars/NOTICE"] },
-    { "name": "Shiki themes (tm-themes)", "license": "テーマごとに異なる", "url": "https://github.com/shikijs/textmate-grammars-themes", "files": ["frontend/node_modules/tm-themes/NOTICE"] },
     { "name": "llama.cpp and ggml", "license": "MIT", "url": "https://github.com/ggml-org/llama.cpp", "files": ["licenses/texts/llama-cpp-LICENSE.txt"] },
     { "name": "JSON for Modern C++ (llama.cpp)", "license": "MIT", "url": "https://github.com/nlohmann/json", "files": ["licenses/texts/nlohmann-json-LICENSE.txt"] },
     { "name": "cpp-httplib (llama.cpp)", "license": "MIT", "url": "https://github.com/yhirose/cpp-httplib", "files": ["licenses/texts/cpp-httplib-LICENSE.txt"] },

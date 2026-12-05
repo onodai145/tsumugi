@@ -35,6 +35,12 @@ importers:
       '@shikijs/engine-javascript':
         specifier: ^4.6.0
         version: 4.6.0
+      '@shikijs/langs':
+        specifier: ^4.6.0
+        version: 4.6.0
+      '@shikijs/themes':
+        specifier: ^4.6.0
+        version: 4.6.0
       '@tauri-apps/api':
         specifier: ^2.12.0
         version: 2.12.5

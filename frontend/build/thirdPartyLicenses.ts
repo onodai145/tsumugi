@@ -34,6 +34,7 @@ export interface CargoAboutJson {
 export interface AndroidDependency { name: string; license: string; url: string; notice?: string }
 
 interface Supplement {
+  shikiNoticeOverrides: Record<string, { license: string; url?: string; file: string }>;
   components: { name: string; version?: string; license: string; url?: string; notice?: string; files: string[] }[];
   npmTextOverrides: Record<string, string>;
   rustTextOverrides: Record<string, string[]>;
@@ -200,8 +201,52 @@ export function checkShikiNoticeVersions(frontendRoot: string): void {
   }
 }
 
+/** Shiki の文法とテーマに許すライセンス。ほかのもの(GPL など)が入ったら、ビルドを失敗させる。 */
+const ALLOWED_SHIKI_LICENSES: ReadonlySet<string> = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"]);
+
+/** バンドルに入った Shiki の文法とテーマの名前。 */
+export function shikiModules(moduleIds: Iterable<string>): { langs: string[]; themes: string[] } {
+  const found = { langs: new Set<string>(), themes: new Set<string>() };
+  for (const id of moduleIds) {
+    const m = /[\\/]@shikijs[\\/](langs|themes)[\\/]dist[\\/]([^\\/]+)\.mjs$/.exec(id);
+    if (m) found[m[1] as "langs" | "themes"].add(m[2]);
+  }
+  return { langs: [...found.langs].sort(), themes: [...found.themes].sort() };
+}
+
+/** `tm-grammars` / `tm-themes` の NOTICE から、入る分の表示を取り出す。 */
+export function shikiNotices(
+  kind: "grammar" | "theme",
+  names: string[],
+  notice: string,
+  overrides: Record<string, { license: string; url?: string; text: string }>,
+): RawComponent[] {
+  const entries = new Map<string, { license: string; url?: string; text: string }>();
+  for (const block of notice.replaceAll("\r\n", "\n").split(/\n={20,}\n/)) {
+    const m = /^\s*Files:([\s\S]*?)\nLicense:\s*(\S+)\s*\nSPDX:\s*(\S+)[^\n]*\n-{20,}\n([\s\S]*)$/.exec(block);
+    if (!m) continue;
+    for (const file of m[1].split(/[,\s]+/)) {
+      if (file.endsWith(".json")) entries.set(file.slice(0, -".json".length), { url: m[2], license: m[3], text: m[4].trim() });
+    }
+  }
+  return names.map((name) => {
+    const fromNotice = entries.get(name);
+    if (fromNotice && !ALLOWED_SHIKI_LICENSES.has(fromNotice.license)) {
+      throw new Error(`許可していないライセンスの Shiki の ${kind} が入っています: ${name} (${fromNotice.license})`);
+    }
+    const entry = fromNotice ?? overrides[name];
+    if (!entry) {
+      throw new Error(`Shiki の ${kind} の表示がありません: ${name}(ライセンスを確認して licenses/supplement.json の shikiNoticeOverrides に足す)`);
+    }
+    return {
+      ecosystem: "other", name: `Shiki ${kind}: ${name}`, version: "", license: entry.license, texts: [entry.text],
+      ...(entry.url ? { url: entry.url } : {}),
+    };
+  });
+}
+
 /** `outDir` の Vite の出力を検査し、Rust の中間出力があれば通知を書き出す。 */
-export function assemble(outDir: string, frontendRoot: string): void {
+export function assemble(outDir: string, frontendRoot: string, moduleIds: Iterable<string>): void {
   const repoRoot = path.join(frontendRoot, "..");
   const fromRepo = (p: string) => read(path.join(repoRoot, p));
   const npmPath = path.join(outDir, NPM_LICENSE_FILE);
@@ -215,7 +260,15 @@ export function assemble(outDir: string, frontendRoot: string): void {
   const mapValues = (m: Record<string, string>) =>
     Object.fromEntries(Object.entries(m).map(([k, p]) => [k, fromRepo(p)]));
 
+  const shiki = shikiModules(moduleIds);
+  const shikiOverrides = Object.fromEntries(
+    Object.entries(supplement.shikiNoticeOverrides).map(([name, o]) => [name, { license: o.license, url: o.url, text: fromRepo(o.file) }]),
+  );
+  const notice = (pkg: string) => read(path.join(frontendRoot, "node_modules", pkg, "NOTICE"));
+
   const components: RawComponent[] = [
+    ...shikiNotices("grammar", shiki.langs, notice("tm-grammars"), shikiOverrides),
+    ...shikiNotices("theme", shiki.themes, notice("tm-themes"), shikiOverrides),
     { ecosystem: "app", name: "tsumugi", version: "", license: "MIT", texts: [fromRepo("LICENSE")], url: "https://github.com/onodai145/tsumugi" },
     ...fromNpm(
       npm,
@@ -248,14 +301,20 @@ export function assemble(outDir: string, frontendRoot: string): void {
 
 export function thirdPartyLicenses(frontendRoot: string): Plugin {
   let outDir = "";
+  const moduleIds = new Set<string>();
   return {
     name: "tsumugi:third-party-licenses",
     apply: "build",
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === "chunk") for (const id of chunk.moduleIds) moduleIds.add(id);
+      }
+    },
     writeBundle() {
-      assemble(outDir, frontendRoot);
+      assemble(outDir, frontendRoot, moduleIds);
     },
   };
 }

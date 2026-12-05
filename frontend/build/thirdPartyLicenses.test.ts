@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle, npmPackageDir, readLicenseFiles,
+  shikiModules, shikiNotices,
 } from "./thirdPartyLicenses.ts";
 
 const allowed = new Set(["MIT"]);
@@ -177,5 +178,38 @@ describe("checkShikiNoticeVersions", () => {
     const root = frontend("1.33.0");
     expect(() => checkShikiNoticeVersions(root)).toThrow(/pnpm add -D --save-exact tm-grammars@1\.32\.22/);
     rmSync(root, { recursive: true });
+  });
+});
+
+describe("shikiModules", () => {
+  it("バンドルに入った文法とテーマの名前を、モジュール ID から集める", () => {
+    expect(shikiModules([
+      "/x/node_modules/.pnpm/@shikijs+langs@4.6.0/node_modules/@shikijs/langs/dist/rust.mjs",
+      "C:\\x\\node_modules\\@shikijs\\themes\\dist\\nord.mjs",
+      "/x/node_modules/@shikijs/langs/dist/rust.mjs",
+      "/x/node_modules/@shikijs/core/dist/index.mjs",
+    ])).toEqual({ langs: ["rust"], themes: ["nord"] });
+  });
+});
+
+describe("shikiNotices", () => {
+  const block = (files: string, spdx: string, body: string) =>
+    `Files:   ${files}\nLicense: https://l.test/LICENSE\nSPDX:    ${spdx}\n${"-".repeat(105)}\n${body}`;
+  const notice = ["preamble", block("a.json, b.json", "MIT", "MIT-BODY"), block("g.json", "GPL-3.0", "GPL-BODY")]
+    .join(`\n${"=".repeat(105)}\n`);
+
+  it("入る分の表示だけを返す(まとめて書かれた項目も読む)", () => {
+    expect(shikiNotices("grammar", ["b"], notice, {})).toEqual([
+      { ecosystem: "other", name: "Shiki grammar: b", version: "", license: "MIT", texts: ["MIT-BODY"], url: "https://l.test/LICENSE" },
+    ]);
+  });
+  it("許可していないライセンスの文法が入ったら、名前を出して失敗する", () => {
+    expect(() => shikiNotices("grammar", ["a", "g"], notice, {})).toThrow(/g.*GPL-3\.0/);
+  });
+  it("表示がないものは、差し替えがなければ失敗する", () => {
+    expect(() => shikiNotices("theme", ["z"], notice, {})).toThrow(/z.*shikiNoticeOverrides/);
+    expect(shikiNotices("theme", ["z"], notice, { z: { license: "L", text: "T" } })).toEqual([
+      { ecosystem: "other", name: "Shiki theme: z", version: "", license: "L", texts: ["T"] },
+    ]);
   });
 });
