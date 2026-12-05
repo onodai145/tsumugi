@@ -1,7 +1,7 @@
 # Maintainer: onodai145
 pkgname=tsumugi
-pkgver=0.13.1
-pkgrel=2
+pkgver=0.14.0
+pkgrel=1
 pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2"
 arch=('x86_64' 'aarch64')
 url="https://github.com/onodai145/tsumugi"
@@ -15,7 +15,7 @@ options=('!lto')
 provides=('tsumugi')
 conflicts=('tsumugi-bin' 'tsumugi-git')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('220c59d589853e4e41de6d79594bfc414f587953538e4b04323077d63c6cef70')
+sha256sums=('d59264d4ba2d19a1756fe3a77afe88811fb499f7874370da5c883a2e90bdf228')
 
 prepare() {
   cd "$pkgname-$pkgver/frontend"
