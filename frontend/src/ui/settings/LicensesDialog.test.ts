@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 
@@ -11,6 +11,10 @@ const loadLicenses = vi.fn();
 vi.mock("../../lib/licenses", () => ({ loadLicenses }));
 
 const { default: LicensesDialog } = await import("./LicensesDialog.svelte");
+// 本物の openUrl は常に Promise を返す。代役も同じにする(返さないと、クリックの処理で例外になる)。
+beforeEach(() => {
+  openUrl.mockResolvedValue(undefined);
+});
 afterEach(() => {
   cleanup();
   loadLicenses.mockReset();
