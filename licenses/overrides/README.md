@@ -2,7 +2,7 @@
 
 `licenses/supplement.json` の `rustTextOverrides`(キーはリポジトリの URL)から参照する。パッケージにファイルがあるときは使わない。
 
-新しく足すときは、クレートの `Cargo.toml` の `license` と本文の種類が一致することを確かめる(リポジトリ直下のファイルは、別の成果物のものであることがある)。公開時のコミットは、クレートの `.cargo_vcs_info.json` にある。
+新しく足すときは、クレートの `Cargo.toml` の `license` と本文の種類が一致することを確かめる(リポジトリ直下のファイルが、宣言と食い違うことがある)。公開時のコミットは、クレートの `.cargo_vcs_info.json` にある。
 
 | ファイル | 取得元(コミット) |
 |---|---|
@@ -39,4 +39,4 @@
 `MIT-without-holder.txt` を使うもの(上流に、そのクレートの著作権者の行を持つ本文がない。作者名は画面に併記される):
 
 - `madsmtm/objc2`: リポジトリの `LICENSE.md` は説明だけで、本文を配布していない。
-- `jhheider/pdcst`(`wsola`): `Cargo.toml` と README は MIT だが、リポジトリ直下の `LICENSE` は Apache-2.0(別の成果物)。
+- `jhheider/pdcst`(`wsola`): 公開されたクレートの `Cargo.toml` と README は MIT なので、MIT として扱う。リポジトリ直下の `LICENSE` の中身は Apache-2.0 で、ルートの README(「MIT. See LICENSE.」)と食い違うため、使わない(2026-12-05 に確認)。
