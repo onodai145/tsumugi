@@ -30,14 +30,16 @@
 
 ## ダウンロード
 
+> v0.8.0〜v0.13.1 の配布ファイルは、ライセンス上の問題があったため取り下げました。下のリンクが開けない場合は、修正版のリリースをお待ちください。
+
 <!-- release-download-links:start -->
 最新版 v0.13.1（[Releases ページ](https://github.com/onodai145/tsumugi/releases/latest)）
 
 | Windows | macOS | Linux | Android |
 |---|---|---|---|
-| [msi（標準）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_x64_en-US.msi) | [dmg（標準）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_universal.dmg) | [AppImage（インストール不要）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_amd64.AppImage) | [universal](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-universal.apk)（不明な場合はこれ） |
-| [exe（NSIS）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_x64-setup.exe) | [tar.gz](https://github.com/onodai145/tsumugi/releases/latest/download/tsumugi_universal.app.tar.gz) | [deb（Debian/Ubuntu）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_amd64.deb) | [arm64-v8a](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-arm64-v8a.apk) |
-| [ポータブル（インストール不要）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-portable-windows-x64.exe) | | [rpm（Fedora/RHEL）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-0.13.1-1.x86_64.rpm) | [armeabi-v7a](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-armeabi-v7a.apk) |
+| [msi（標準）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_x64_en-US.msi) | [dmg（標準）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_universal.dmg) | [deb（Debian/Ubuntu）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_amd64.deb) | [universal](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-universal.apk)（不明な場合はこれ） |
+| [exe（NSIS）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi_0.13.1_x64-setup.exe) | [tar.gz](https://github.com/onodai145/tsumugi/releases/latest/download/tsumugi_universal.app.tar.gz) | [rpm（Fedora/RHEL）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-0.13.1-1.x86_64.rpm) | [arm64-v8a](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-arm64-v8a.apk) |
+| [ポータブル（インストール不要）](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-portable-windows-x64.exe) | | | [armeabi-v7a](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-armeabi-v7a.apk) |
 | | | | [x86_64](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-x86_64.apk) |
 | | | | [x86](https://github.com/onodai145/tsumugi/releases/download/v0.13.1/tsumugi-v0.13.1-android-x86.apk) |
 <!-- release-download-links:end -->
