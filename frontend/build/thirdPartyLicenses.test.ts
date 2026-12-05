@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,16 @@ describe("readLicenseFiles", () => {
     expect(readLicenseFiles(dir).sort()).toEqual(
       ["apache", "bsd", "copying", "copyright", "licence", "mit", "mit2", "notice", "unlicense"],
     );
+    rmSync(dir, { recursive: true });
+  });
+  it("SPDX のメタ情報は本文として数えない", () => {
+    const dir = packageDir({ "LICENSE.spdx": "SPDXVersion: SPDX-2.1" });
+    expect(readLicenseFiles(dir)).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+  it("THIRDPARTYNOTICES のような名前の表示も読む", () => {
+    const dir = packageDir({ THIRDPARTYNOTICES: "t", "third-party-notices.txt": "u" });
+    expect(readLicenseFiles(dir).sort()).toEqual(["t", "u"]);
     rmSync(dir, { recursive: true });
   });
   it("Cargo の license-file が指すファイルも含め、重ねては読まない", () => {
@@ -141,6 +151,13 @@ describe("licenses/supplement.json", () => {
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(existsSync(path.join(repoRoot, f)), f).toBe(true);
   });
+  it.each([
+    "fiat-crypto (ring)", "once_cell polyfill (ring)", "Unicode data tables (regex-syntax)", "Wayland protocol definitions",
+  ])("クレートの下位ディレクトリの表示 %s を載せる", (name) => {
+    const c = supplement.components.find((x) => x.name === name);
+    expect(c).toBeDefined();
+    for (const f of c!.files) expect(existsSync(path.join(repoRoot, f)), f).toBe(true);
+  });
   // クレートの直下にない取り込みの本文は、パッケージのファイルからは読めない。
   it("llama.cpp 本体(ggml authors)の表示を載せる", () => {
     const c = supplement.components.find((x) => x.name === "llama.cpp and ggml");
@@ -171,6 +188,23 @@ describe("checkShikiNoticeVersions", () => {
   }
   it("shiki が宣言する版と同じなら通る", () => {
     const root = frontend("1.32.22");
+    expect(() => checkShikiNoticeVersions(root)).not.toThrow();
+    rmSync(root, { recursive: true });
+  });
+  it("バンドルされるのは直接の依存なので、shiki の隣ではなく直接の依存の版と比べる", () => {
+    const root = frontend("1.32.22");
+    // shiki の実体を別の場所に置き、その隣に古い版を宣言する @shikijs を置く。
+    const store = path.join(root, "store", "node_modules");
+    for (const [name, json] of [
+      ["shiki", { version: "4.0.0" }],
+      ["@shikijs/langs", { devDependencies: { "tm-grammars": "^1.0.0" } }],
+      ["@shikijs/themes", { devDependencies: { "tm-themes": "^1.0.0" } }],
+    ] as const) {
+      mkdirSync(path.join(store, name), { recursive: true });
+      writeFileSync(path.join(store, name, "package.json"), JSON.stringify(json));
+    }
+    rmSync(path.join(root, "node_modules", "shiki"), { recursive: true });
+    symlinkSync(path.join(store, "shiki"), path.join(root, "node_modules", "shiki"), "dir");
     expect(() => checkShikiNoticeVersions(root)).not.toThrow();
     rmSync(root, { recursive: true });
   });

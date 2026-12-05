@@ -1,6 +1,6 @@
 // 第三者ライセンスの通知を結合する Vite プラグイン(Issue #747)。
 // npm の収集は Vite の build.license に任せ、ここは検査と、ほかの通知との結合だけを行う。
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import type { LicenseBundle, LicenseComponent, LicenseEcosystem } from "../src/lib/licenseTypes.ts";
@@ -42,8 +42,9 @@ interface Supplement {
   androidTexts: Record<string, string>;
 }
 
-const LICENSE_FILE = /(^(licen[cs]es?|copying|copyright|notice|unlicense)([-_.].*)?$)|([-_]licen[cs]e(\.(txt|md))?$)/i;
-const NOT_A_TEXT = /\.(rs|[cm]?js|[cm]?ts|json|toml|ya?ml)$/i;
+const LICENSE_FILE = /(^(licen[cs]es?|copying|copyright|notice|unlicense)([-_.].*)?$)|([-_]licen[cs]e(\.(txt|md))?$)|third[-_]?party[-_]?notices?/i;
+// `.spdx` はメタ情報で、本文ではない。
+const NOT_A_TEXT = /\.(rs|[cm]?js|[cm]?ts|json|toml|ya?ml|spdx)$/i;
 const read = (p: string) => readFileSync(p, "utf8");
 
 /**
@@ -186,8 +187,8 @@ export function fromPackageDir(
  * 成果物に入る `@shikijs/*` が作られた版とずれると、古い表示のまま配布されるので失敗させる。
  */
 export function checkShikiNoticeVersions(frontendRoot: string): void {
-  // pnpm の配置では、@shikijs/* は shiki の実体の隣にある。
-  const shikiDeps = path.join(realpathSync(path.join(frontendRoot, "node_modules", "shiki")), "..", "@shikijs");
+  // lib/shiki.ts が直接の依存の @shikijs/* を読み込むので、バンドルされるのはこちら。
+  const shikiDeps = path.join(frontendRoot, "node_modules", "@shikijs");
   const json = (p: string) => JSON.parse(read(p)) as { version?: string; devDependencies?: Record<string, string> };
   for (const [owner, notice] of [["langs", "tm-grammars"], ["themes", "tm-themes"]] as const) {
     const wanted = json(path.join(shikiDeps, owner, "package.json")).devDependencies?.[notice]?.replace(/^[\^~]/, "");
