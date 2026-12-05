@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle, npmPackageDir, readLicenseFiles,
+  checkShikiNoticeVersions, fromAndroid, fromCargo, fromNpm, fromPackageDir, mergeBundle, packageDirs, readLicenseFiles,
   shikiModules, shikiNotices,
 } from "./thirdPartyLicenses.ts";
 
@@ -44,6 +44,17 @@ describe("readLicenseFiles", () => {
     expect(readLicenseFiles(dir).sort()).toEqual(["t", "u"]);
     rmSync(dir, { recursive: true });
   });
+  it("LICENSES/ 以外の、名前が当てはまるディレクトリの中は読まない", () => {
+    const dir = packageDir({ "license-checker/data.txt": "x", "LICENSES/MIT.txt": "mit", "LICENSES/gen.js": "x", "LICENSES/sub/deep.txt": "x" });
+    expect(readLicenseFiles(dir)).toEqual(["mit"]);
+    rmSync(dir, { recursive: true });
+  });
+  it("壊れたシンボリックリンクは読み飛ばす", () => {
+    const dir = packageDir({ LICENSE: "main" });
+    symlinkSync(path.join(dir, "missing"), path.join(dir, "LICENSE-MIT"));
+    expect(readLicenseFiles(dir)).toEqual(["main"]);
+    rmSync(dir, { recursive: true });
+  });
   it("Cargo の license-file が指すファイルも含め、重ねては読まない", () => {
     const dir = packageDir({ "docs/terms.txt": "terms", LICENSE: "main" });
     expect(readLicenseFiles(dir, "docs/terms.txt")).toEqual(["main", "terms"]);
@@ -69,11 +80,29 @@ describe("fromNpm", () => {
   });
 });
 
-describe("npmPackageDir", () => {
-  it("pnpm の配置から、そのバージョンのディレクトリを見つける", () => {
-    const version = JSON.parse(readFileSync(path.join(frontendRoot, "node_modules", "svelte", "package.json"), "utf8")).version as string;
-    expect(existsSync(path.join(npmPackageDir(frontendRoot, "svelte", version), "package.json"))).toBe(true);
-    expect(() => npmPackageDir(frontendRoot, "svelte", "0.0.0-none")).toThrow(/svelte@0\.0\.0-none/);
+describe("packageDirs", () => {
+  // pnpm のディレクトリ名の付け方に頼らず、バンドルに入ったモジュールの実パスから求める。
+  it("モジュールの上にある、名前を持つ package.json のディレクトリを返す", () => {
+    const root = packageDir({
+      "node_modules/.store/xx-hash/node_modules/@a/b/package.json": '{"name":"@a/b","version":"1.2.3"}',
+      "node_modules/.store/xx-hash/node_modules/@a/b/dist/esm/package.json": '{"type":"module"}',
+      "node_modules/.store/xx-hash/node_modules/@a/b/dist/esm/index.js": "",
+      "node_modules/c/package.json": '{"name":"c"}',
+      "node_modules/c/index.js": "",
+      "src/main.ts": "",
+    });
+    const at = (p: string) => path.join(root, p);
+    const dirs = packageDirs([
+      at("node_modules/.store/xx-hash/node_modules/@a/b/dist/esm/index.js") + "?v=1",
+      at("node_modules/c/index.js"),
+      at("src/main.ts"),
+      "\0virtual:x",
+    ]);
+    expect([...dirs]).toEqual([
+      ["@a/b@1.2.3", at("node_modules/.store/xx-hash/node_modules/@a/b")],
+      ["c@0.0.0", at("node_modules/c")],
+    ]);
+    rmSync(root, { recursive: true });
   });
 });
 
@@ -240,10 +269,14 @@ describe("shikiNotices", () => {
   it("許可していないライセンスの文法が入ったら、名前を出して失敗する", () => {
     expect(() => shikiNotices("grammar", ["a", "g"], notice, {})).toThrow(/g.*GPL-3\.0/);
   });
+  it("差し替えのライセンスも、許可したものでなければ失敗する", () => {
+    expect(() => shikiNotices("grammar", ["z"], notice, { z: { license: "GPL-3.0", text: "T" } })).toThrow(/z.*GPL-3\.0/);
+    expect(shikiNotices("grammar", ["z"], notice, { z: { license: "TextMate bundle license", text: "T" } })).toHaveLength(1);
+  });
   it("表示がないものは、差し替えがなければ失敗する", () => {
     expect(() => shikiNotices("theme", ["z"], notice, {})).toThrow(/z.*shikiNoticeOverrides/);
-    expect(shikiNotices("theme", ["z"], notice, { z: { license: "L", text: "T" } })).toEqual([
-      { ecosystem: "other", name: "Shiki theme: z", version: "", license: "L", texts: ["T"] },
+    expect(shikiNotices("theme", ["z"], notice, { z: { license: "MIT", text: "T" } })).toEqual([
+      { ecosystem: "other", name: "Shiki theme: z", version: "", license: "MIT", texts: ["T"] },
     ]);
   });
 });

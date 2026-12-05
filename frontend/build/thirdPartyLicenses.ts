@@ -53,10 +53,16 @@ const read = (p: string) => readFileSync(p, "utf8");
  */
 export function readLicenseFiles(dir: string, extra?: string | null): string[] {
   const paths = readdirSync(dir)
-    .filter((name) => LICENSE_FILE.test(name) && !NOT_A_TEXT.test(name))
+    .filter((name) => LICENSE_FILE.test(name))
     .flatMap((name) => {
       const p = path.join(dir, name);
-      return statSync(p).isDirectory() ? readdirSync(p).map((child) => path.join(p, child)) : [p];
+      if (!existsSync(p)) return []; // 壊れたシンボリックリンク
+      if (statSync(p).isDirectory()) {
+        // 名前が当てはまるだけのディレクトリ(`license-checker/` など)の中は読まない。
+        if (!/^licen[cs]es?$/i.test(name)) return [];
+        return readdirSync(p).filter((child) => !NOT_A_TEXT.test(child)).map((child) => path.join(p, child));
+      }
+      return NOT_A_TEXT.test(name) ? [] : [p];
     });
   if (extra) paths.push(path.join(dir, extra));
   return [...new Set(paths.map((p) => path.normalize(p)))]
@@ -65,13 +71,26 @@ export function readLicenseFiles(dir: string, extra?: string | null): string[] {
     .map(read);
 }
 
-/** pnpm の配置(`node_modules/.pnpm/<名前>@<バージョン>…`)から、パッケージのディレクトリを探す。 */
-export function npmPackageDir(frontendRoot: string, name: string, version: string): string {
-  const store = path.join(frontendRoot, "node_modules", ".pnpm");
-  const prefix = `${name.replace("/", "+")}@${version}`;
-  const entry = readdirSync(store).find((e) => e === prefix || e.startsWith(`${prefix}_`) || e.startsWith(`${prefix}(`));
-  if (!entry) throw new Error(`パッケージのディレクトリが見つかりません: ${name}@${version}`);
-  return path.join(store, entry, "node_modules", name);
+/**
+ * バンドルに入った npm パッケージのディレクトリ(`名前@バージョン` → 場所)。
+ * パッケージマネージャーの配置の決まりに頼らず、モジュールの上にある、名前を持つ package.json を探す
+ * (Vite の build.license がパッケージを決めるのと同じ探し方)。
+ */
+export function packageDirs(moduleIds: Iterable<string>): Map<string, string> {
+  const dirs = new Map<string, string>();
+  for (const id of moduleIds) {
+    if (id.startsWith("\0") || !/[\\/]node_modules[\\/]/.test(id)) continue;
+    for (let dir = path.dirname(id.split("?")[0]); path.dirname(dir) !== dir; dir = path.dirname(dir)) {
+      const manifest = path.join(dir, "package.json");
+      if (!existsSync(manifest)) continue;
+      const pkg = JSON.parse(read(manifest)) as { name?: string; version?: string };
+      if (!pkg.name) continue;
+      const key = `${pkg.name}@${pkg.version ?? "0.0.0"}`;
+      if (!dirs.has(key)) dirs.set(key, dir);
+      break;
+    }
+  }
+  return dirs;
 }
 
 export function fromNpm(
@@ -204,6 +223,8 @@ export function checkShikiNoticeVersions(frontendRoot: string): void {
 
 /** Shiki の文法とテーマに許すライセンス。ほかのもの(GPL など)が入ったら、ビルドを失敗させる。 */
 const ALLOWED_SHIKI_LICENSES: ReadonlySet<string> = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"]);
+/** `shikiNoticeOverrides` に書けるライセンス。NOTICE にないものを手で足すときも、同じ検査を通す。 */
+const ALLOWED_SHIKI_OVERRIDE_LICENSES: ReadonlySet<string> = new Set([...ALLOWED_SHIKI_LICENSES, "TextMate bundle license"]);
 
 /** バンドルに入った Shiki の文法とテーマの名前。 */
 export function shikiModules(moduleIds: Iterable<string>): { langs: string[]; themes: string[] } {
@@ -232,12 +253,12 @@ export function shikiNotices(
   }
   return names.map((name) => {
     const fromNotice = entries.get(name);
-    if (fromNotice && !ALLOWED_SHIKI_LICENSES.has(fromNotice.license)) {
-      throw new Error(`許可していないライセンスの Shiki の ${kind} が入っています: ${name} (${fromNotice.license})`);
-    }
     const entry = fromNotice ?? overrides[name];
     if (!entry) {
       throw new Error(`Shiki の ${kind} の表示がありません: ${name}(ライセンスを確認して licenses/supplement.json の shikiNoticeOverrides に足す)`);
+    }
+    if (!(fromNotice ? ALLOWED_SHIKI_LICENSES : ALLOWED_SHIKI_OVERRIDE_LICENSES).has(entry.license)) {
+      throw new Error(`許可していないライセンスの Shiki の ${kind} が入っています: ${name} (${entry.license})`);
     }
     return {
       ecosystem: "other", name: `Shiki ${kind}: ${name}`, version: "", license: entry.license, texts: [entry.text],
@@ -247,7 +268,7 @@ export function shikiNotices(
 }
 
 /** `outDir` の Vite の出力を検査し、Rust の中間出力があれば通知を書き出す。 */
-export function assemble(outDir: string, frontendRoot: string, moduleIds: Iterable<string>): void {
+export function assemble(outDir: string, frontendRoot: string, moduleIds: ReadonlySet<string>): void {
   const repoRoot = path.join(frontendRoot, "..");
   const fromRepo = (p: string) => read(path.join(repoRoot, p));
   const npmPath = path.join(outDir, NPM_LICENSE_FILE);
@@ -262,6 +283,12 @@ export function assemble(outDir: string, frontendRoot: string, moduleIds: Iterab
     Object.fromEntries(Object.entries(m).map(([k, p]) => [k, fromRepo(p)]));
 
   const shiki = shikiModules(moduleIds);
+  const dirs = packageDirs(moduleIds);
+  const bundledTexts = (name: string, version: string) => {
+    const dir = dirs.get(`${name}@${version}`);
+    if (!dir) throw new Error(`パッケージのディレクトリが見つかりません: ${name}@${version}`);
+    return readLicenseFiles(dir);
+  };
   const shikiOverrides = Object.fromEntries(
     Object.entries(supplement.shikiNoticeOverrides).map(([name, o]) => [name, { license: o.license, url: o.url, text: fromRepo(o.file) }]),
   );
@@ -274,7 +301,7 @@ export function assemble(outDir: string, frontendRoot: string, moduleIds: Iterab
     ...fromNpm(
       npm,
       ALLOWED_NPM_LICENSES,
-      (name, version) => readLicenseFiles(npmPackageDir(frontendRoot, name, version)),
+      bundledTexts,
       mapValues(supplement.npmTextOverrides),
     ),
     ...supplement.extraNpmPackages.map((name) => fromPackageDir(frontendRoot, name)),
