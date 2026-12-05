@@ -40,6 +40,7 @@ Rust と npm の本文は、**パッケージに入っているファイルを�
 - 差し替えは `licenses/supplement.json` に書く。Rust は `rustTextOverrides`(キーはリポジトリの URL。同じリポジトリの複数のクレートと、バージョンの更新に追従する)、npm は `npmTextOverrides`(キーはパッケージ名)。本文は `licenses/overrides/` にコミットし、取得元を `licenses/overrides/README.md` に書く。
 - 差し替えは、パッケージにファイルがないときだけ使う。
 - 標準の本文(権利者名が空欄のもの)には置き換えない。
+- リポジトリにも使える本文がないもの(`madsmtm/objc2` は本文を配布していない。`jhheider/pdcst` の `wsola` は MIT と宣言しているが、リポジトリの `LICENSE` は Apache-2.0)は、公開されたクレートの宣言に従って MIT とし、著作権者の行がない MIT の許諾文(`licenses/overrides/MIT-without-holder.txt`)を使う(2026-12-05 に利用者が承認)。`objc2` の選べるクレートも MIT を選ぶ。
 - 例外は Android の依存(下の「3.」)と、パッケージでないもの(下の「4.」)。
 
 ### 1. Rust の通知(`cargo-about`)
