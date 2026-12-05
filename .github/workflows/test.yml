@@ -237,7 +237,7 @@ jobs:
           workspaces: src-tauri
           save-if: ${{ github.ref == 'refs/heads/main' }} # 保存は main だけ(Issue #710)
 
-      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         if: needs.changes.outputs.code == 'true'
         with:
           tool: cargo-llvm-cov
@@ -558,7 +558,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
       - uses: dtolnay/rust-toolchain@stable
         if: needs.changes.outputs.code == 'true'
-      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         if: needs.changes.outputs.code == 'true'
         with:
           tool: cargo-about@0.8.4
