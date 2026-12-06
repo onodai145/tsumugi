@@ -50,7 +50,7 @@ pub use reaction::{EmojiDef, ReactionSummary, ReactionUser};
 pub use schedule::{schedule_capabilities, ScheduleCapabilities};
 pub use scheduled::{LocalScheduleStatus, LocalScheduledNote, ScheduledNote};
 pub use search::{parse_misskey_version, search_capabilities, SearchCapabilities};
-pub use share::ShareReceived;
+pub use share::{ShareReceived, SharedContent};
 pub use speech::{ColumnSpeech, SpeechEngineKind, SpeechSettings};
 pub use ui::{BackgroundKind, UiPrefs};
 pub use url_preview::{UrlPlayer, UrlPreview};

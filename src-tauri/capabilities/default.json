@@ -12,8 +12,6 @@
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }]
     },
-    "dialog:allow-open",
-    "dialog:allow-save",
     "notification:default",
     "os:allow-platform",
     "clipboard-manager:allow-read-image"

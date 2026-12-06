@@ -9,10 +9,10 @@ import { app } from "./store.svelte";
 export async function pollPendingShare(): Promise<void> {
   const share = await commands.getPendingShare();
   if (!share) return;
-  if (!share.text && share.filePaths.length === 0) return;
+  if (!share.text && share.files.length === 0) return;
   app.openCompose(app.defaultAccountId(), {
     text: share.text ?? undefined,
-    filePaths: share.filePaths,
+    files: share.files,
   });
 }
 

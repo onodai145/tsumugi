@@ -4,7 +4,6 @@ import type { ImportPreview } from "../../bindings/tauri.gen";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn().mockResolvedValue(true),
   requestPermission: vi.fn().mockResolvedValue("granted"),
@@ -13,7 +12,6 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 
-const dialog = await import("@tauri-apps/plugin-dialog");
 const { commands } = await import("../../lib/ipc");
 const { default: SettingsTransfer } = await import("./SettingsTransfer.svelte");
 
@@ -26,6 +24,9 @@ const preview: ImportPreview = {
   hasCustomEndpoints: false,
 };
 
+const picked = (p: ImportPreview = preview) =>
+  ({ status: "ok", data: { file: { id: "g1", name: "in.json" }, preview: p } }) as never;
+
 let reload: Mock<() => void>;
 
 beforeEach(() => {
@@ -35,37 +36,30 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.mocked(dialog.open).mockReset();
-  vi.mocked(dialog.save).mockReset();
 });
 
 describe("SettingsTransfer: エクスポート", () => {
-  it("保存先を選ぶと書き出し、完了を表示する", async () => {
-    vi.mocked(dialog.save).mockResolvedValue("/tmp/out.json");
-    const spy = vi.spyOn(commands, "exportSettings").mockResolvedValue({ status: "ok", data: null } as never);
+  it("書き出すと、日付入りの名前を提案して完了を表示する", async () => {
+    const spy = vi.spyOn(commands, "exportSettings").mockResolvedValue({ status: "ok", data: true } as never);
     render(SettingsTransfer, { props: { reload } });
 
     await fireEvent.click(screen.getByText("エクスポート…"));
 
     await vi.waitFor(() => expect(screen.getByText("書き出しました")).toBeTruthy());
-    expect(spy).toHaveBeenCalledWith("/tmp/out.json");
-    const options = vi.mocked(dialog.save).mock.calls[0][0]!;
-    expect(options.defaultPath).toMatch(/^tsumugi-settings-\d{8}\.json$/);
+    expect(spy.mock.calls[0][0]).toMatch(/^tsumugi-settings-\d{8}\.json$/);
   });
 
-  it("保存先を選ばずに閉じたら、何もしない", async () => {
-    vi.mocked(dialog.save).mockResolvedValue(null);
-    const spy = vi.spyOn(commands, "exportSettings");
+  it("保存先を選ばずに閉じたら、完了を表示しない", async () => {
+    const spy = vi.spyOn(commands, "exportSettings").mockResolvedValue({ status: "ok", data: false } as never);
     render(SettingsTransfer, { props: { reload } });
 
     await fireEvent.click(screen.getByText("エクスポート…"));
 
-    await vi.waitFor(() => expect(dialog.save).toHaveBeenCalled());
-    expect(spy).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByText("書き出しました")).toBeNull();
   });
 
   it("書き出しに失敗したらエラーを表示する", async () => {
-    vi.mocked(dialog.save).mockResolvedValue("/tmp/out.json");
     vi.spyOn(commands, "exportSettings").mockResolvedValue({
       status: "error",
       error: { kind: "invalid", message: "cannot write file" },
@@ -79,9 +73,8 @@ describe("SettingsTransfer: エクスポート", () => {
 });
 
 describe("SettingsTransfer: インポート", () => {
-  it("検証の概要を確認ダイアログに出し、承認すると取り込んでリロードする", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({ status: "ok", data: preview } as never);
+  it("検証の概要を確認ダイアログに出し、承認すると識別子で取り込んでリロードする", async () => {
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
     const importSpy = vi
       .spyOn(commands, "importSettings")
       .mockResolvedValue({ status: "ok", data: { columnCount: 3, accountsNeedingLogin: ["a2"] } } as never);
@@ -98,15 +91,11 @@ describe("SettingsTransfer: インポート", () => {
     await fireEvent.click(screen.getByText("インポート"));
 
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    expect(importSpy).toHaveBeenCalledWith("/tmp/in.json");
+    expect(importSpy).toHaveBeenCalledWith("g1");
   });
 
   it("送信先URLが初期値から変えられているときは、確認ダイアログで知らせる", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({
-      status: "ok",
-      data: { ...preview, hasCustomEndpoints: true },
-    } as never);
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked({ ...preview, hasCustomEndpoints: true }));
     render(SettingsTransfer, { props: { reload } });
 
     await fireEvent.click(screen.getByText("インポート…"));
@@ -117,8 +106,7 @@ describe("SettingsTransfer: インポート", () => {
   });
 
   it("送信先URLが初期値のままなら、その注意書きは出さない", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({ status: "ok", data: preview } as never);
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
     render(SettingsTransfer, { props: { reload } });
 
     await fireEvent.click(screen.getByText("インポート…"));
@@ -128,8 +116,7 @@ describe("SettingsTransfer: インポート", () => {
   });
 
   it("確認でキャンセルしたら、取り込まない", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({ status: "ok", data: preview } as never);
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
     const importSpy = vi.spyOn(commands, "importSettings");
     render(SettingsTransfer, { props: { reload } });
     await fireEvent.click(screen.getByText("インポート…"));
@@ -142,20 +129,18 @@ describe("SettingsTransfer: インポート", () => {
     expect(screen.queryByText(/カラム3件/)).toBeNull();
   });
 
-  it("ファイルを選ばずに閉じたら、検証しない", async () => {
-    vi.mocked(dialog.open).mockResolvedValue(null);
-    const inspect = vi.spyOn(commands, "inspectSettingsFile");
+  it("ファイルを選ばずに閉じたら、確認ダイアログを出さない", async () => {
+    const pick = vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({ status: "ok", data: null } as never);
     render(SettingsTransfer, { props: { reload } });
 
     await fireEvent.click(screen.getByText("インポート…"));
 
-    await vi.waitFor(() => expect(dialog.open).toHaveBeenCalled());
-    expect(inspect).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(pick).toHaveBeenCalled());
+    expect(screen.queryByText(/現在の設定とカラムは置き換えられます/)).toBeNull();
   });
 
   it("検証に落ちたらエラーを表示し、確認ダイアログは出さない", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/bad.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({
       status: "error",
       error: { kind: "invalid", message: "tsumugiの設定ファイルではありません" },
     } as never);
@@ -167,9 +152,25 @@ describe("SettingsTransfer: インポート", () => {
     expect(screen.queryByText(/現在の設定とカラムは置き換えられます/)).toBeNull();
   });
 
+  it("許可が消えていたら(FILE_NOT_GRANTED)、生のコードではなくファイルを選び直す案内を出す", async () => {
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
+    vi.spyOn(commands, "importSettings").mockResolvedValue({
+      status: "error",
+      error: { kind: "invalid", message: "FILE_NOT_GRANTED" },
+    } as never);
+    render(SettingsTransfer, { props: { reload } });
+    await fireEvent.click(screen.getByText("インポート…"));
+    await vi.waitFor(() => expect(screen.getByText(/カラム3件/)).toBeTruthy());
+
+    await fireEvent.click(screen.getByText("インポート"));
+
+    await vi.waitFor(() => expect(screen.getByText(/ファイルを選び直してください/)).toBeTruthy());
+    expect(screen.queryByText(/FILE_NOT_GRANTED/)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("取り込みに失敗したらリロードせず、エラーを表示する", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({ status: "ok", data: preview } as never);
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
     vi.spyOn(commands, "importSettings").mockResolvedValue({
       status: "error",
       error: { kind: "invalid", message: "disk full" },

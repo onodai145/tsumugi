@@ -6,7 +6,6 @@ import type { LocalModelInfo, LocalModelStatus } from "../../lib/ipc";
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 const openUrl = vi.fn();
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (u: string) => openUrl(u) }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn().mockResolvedValue(true),
   requestPermission: vi.fn().mockResolvedValue("granted"),

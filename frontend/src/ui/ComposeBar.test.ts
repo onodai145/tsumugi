@@ -8,7 +8,6 @@ import { epochSecToLocalInput, localInputToEpochSec } from "../lib/schedule";
 // Tauri ランタイム外(jsdom)で import が失敗しないようスタブする(NoteCard.test.tsと同じパターン)。
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn().mockResolvedValue(true),
   requestPermission: vi.fn().mockResolvedValue("granted"),
@@ -181,7 +180,7 @@ describe("ComposeBar 下書き", () => {
     try {
       render(ComposeBar);
       await vi.advanceTimersByTimeAsync(0); // マウント時のget_auto_draft(非同期)を先に消化する
-      app.openCompose("acc1", { text: "写真の説明", filePaths: ["/tmp/doc.txt"] });
+      app.openCompose("acc1", { text: "写真の説明", files: [{ id: "g-doc", name: "doc.txt" }] });
       await vi.advanceTimersByTimeAsync(0); // addLocalAttachmentの非同期処理を消化する
       await waitFor(() => {
         expect(screen.getByDisplayValue("写真の説明")).toBeTruthy();
@@ -283,22 +282,19 @@ describe("ComposeBar 下書き", () => {
     });
   });
 
-  it("app.composeのtextとfilePathsをコンポーズ欄に反映する(Issue #116)", async () => {
+  it("app.composeのtextとfilesをコンポーズ欄に反映する(Issue #116)", async () => {
     setupAccount();
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "read_attachment_preview") return Promise.resolve("data:image/png;base64,xx");
       return Promise.resolve(null);
     });
     render(ComposeBar);
-    app.openCompose("acc1", { text: "共有されたテキスト", filePaths: ["/tmp/shared-intents/photo.png"] });
+    app.openCompose("acc1", { text: "共有されたテキスト", files: [{ id: "g-photo", name: "photo.png" }] });
     await waitFor(() => {
       expect(screen.getByDisplayValue("共有されたテキスト")).toBeTruthy();
     });
     await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith(
-        "read_attachment_preview",
-        expect.objectContaining({ path: "/tmp/shared-intents/photo.png" }),
-      );
+      expect(invokeMock).toHaveBeenCalledWith("read_attachment_preview", expect.objectContaining({ fileId: "g-photo" }));
     });
   });
 
@@ -330,7 +326,7 @@ describe("ComposeBar 下書き", () => {
     });
     render(ComposeBar);
     // テキストを伴わない共有(例: キャプション無しの画像共有)を模す。
-    app.openCompose("acc1", { filePaths: ["/tmp/shared-intents/shared.txt"] });
+    app.openCompose("acc1", { files: [{ id: "g-shared", name: "shared.txt" }] });
     await waitFor(() => {
       expect(screen.getAllByTitle("削除")).toHaveLength(1);
     });
@@ -399,7 +395,7 @@ describe("ComposeBar 下書き", () => {
       );
     });
     // fileIds読み込みが宙ぶらりんの間に共有(キャプション無し画像)が届く。
-    app.openCompose("acc1", { filePaths: ["/tmp/shared-intents/photo.png"] });
+    app.openCompose("acc1", { files: [{ id: "g-photo", name: "photo.png" }] });
     await waitFor(() => {
       expect(screen.getAllByTitle("削除")).toHaveLength(1);
     });
@@ -428,7 +424,10 @@ describe("ComposeBar 貼り付け(Issue #117)", () => {
   // files に { kind, message } を渡すと IPC 失敗を模す。Tauri の実エラーはプレーンオブジェクトで
   // reject される(生成 bindings の typedError は Error インスタンスだけを再 throw するため、
   // new Error(...) を reject させると status: "error" にならない)。
-  function mockClipboard(opts: { files?: string[] | { kind: string; message: string }; text?: string }) {
+  function mockClipboard(opts: {
+    files?: { id: string; name: string }[] | { kind: string; message: string };
+    text?: string;
+  }) {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "list_drafts") return Promise.resolve([]);
       if (cmd === "read_clipboard_files") {
@@ -445,13 +444,18 @@ describe("ComposeBar 貼り付け(Issue #117)", () => {
     invokeMock.mock.calls.map((c) => c[0] as string).filter((c) => c.startsWith("read_clipboard_"));
 
   it("ファイル参照を貼り付けると、複数ファイルが順序どおり添付される", async () => {
-    mockClipboard({ files: ["/home/u/a b.mp4", "/home/u/日本語.png"] });
+    mockClipboard({
+      files: [
+        { id: "g1", name: "a b.mp4" },
+        { id: "g2", name: "日本語.png" },
+      ],
+    });
     const { getByTestId } = render(ComposeBar);
     await paste(getByTestId("compose-textarea"), ["text/uri-list"]);
     await waitFor(() => expect(screen.getAllByTitle("削除")).toHaveLength(2));
     // 画像拡張子のファイルだけプレビューが読まれ、動画は拡張子バッジになる
-    expect(invokeMock).toHaveBeenCalledWith("read_attachment_preview", expect.objectContaining({ path: "/home/u/日本語.png" }));
-    expect(invokeMock).not.toHaveBeenCalledWith("read_attachment_preview", expect.objectContaining({ path: "/home/u/a b.mp4" }));
+    expect(invokeMock).toHaveBeenCalledWith("read_attachment_preview", expect.objectContaining({ fileId: "g2" }));
+    expect(invokeMock).not.toHaveBeenCalledWith("read_attachment_preview", expect.objectContaining({ fileId: "g1" }));
     expect(screen.getByText("MP4")).toBeTruthy();
     // ファイルが取れた場合は画像・テキストの読み取りに進まない
     expect(clipboardCalls()).toEqual(["read_clipboard_files"]);
@@ -549,6 +553,51 @@ describe("ComposeBar 貼り付け(Issue #117)", () => {
 
       expect(revoked).toEqual([created[0]]);
     });
+  });
+});
+
+describe("ComposeBar 添付(Issue #612)", () => {
+  it("添付ボタンはRust側のダイアログを開き、識別子と表示名だけを受け取る", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_drafts") return Promise.resolve([]);
+      if (cmd === "pick_attachments") return Promise.resolve([{ id: "g1", name: "report.pdf" }]);
+      return Promise.resolve(null);
+    });
+    render(ComposeBar);
+    await fireEvent.click(screen.getByTitle("画像を添付"));
+    await fireEvent.click(await screen.findByText("ローカルから選択"));
+    await waitFor(() => expect(screen.getAllByTitle("削除")).toHaveLength(1));
+    expect(invokeMock).toHaveBeenCalledWith("pick_attachments");
+    expect(screen.getByText("PDF")).toBeTruthy();
+  });
+
+  it("投稿時は識別子でアップロードする(パスを渡さない)", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_drafts") return Promise.resolve([]);
+      if (cmd === "upload_file") return Promise.reject({ kind: "invalid", message: "stop here" });
+      return Promise.resolve(null);
+    });
+    render(ComposeBar);
+    app.openCompose("acc1", { files: [{ id: "g9", name: "doc.txt" }] });
+    await waitFor(() => expect(screen.getAllByTitle("削除")).toHaveLength(1));
+    await fireEvent.click(screen.getByTestId("compose-submit"));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("upload_file", { accountId: "acc1", fileId: "g9" });
+    });
+  });
+
+  it("識別子が見つからないときは、ファイルを選び直すよう案内する", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_drafts") return Promise.resolve([]);
+      if (cmd === "upload_file") return Promise.reject({ kind: "invalid", message: "FILE_NOT_GRANTED" });
+      return Promise.resolve(null);
+    });
+    render(ComposeBar);
+    app.openCompose("acc1", { files: [{ id: "gone", name: "doc.txt" }] });
+    await waitFor(() => expect(screen.getAllByTitle("削除")).toHaveLength(1));
+    await fireEvent.click(screen.getByTestId("compose-submit"));
+    await waitFor(() => expect(screen.getByText(/ファイルを選び直してください/)).toBeTruthy());
+    expect(screen.queryByText(/FILE_NOT_GRANTED/)).toBeNull();
   });
 });
 

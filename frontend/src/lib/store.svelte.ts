@@ -1,6 +1,7 @@
 // アプリの ViewModel（Svelte 5 runes）。視覚カラム(GroupView)=タブ(TabView)の集合を保持し、
 // Rust からの columnNote / columnNotification / columnConnectionState を購読して更新する。
 import { commands, events, playNotifySound, speakNote, unwrap, unwrapAcc, formatError, ForbiddenError, vibrate } from "./ipc";
+import type { GrantedFile } from "./ipc";
 import {
   DEFAULT_SPEECH_SETTINGS,
   withColumnSpeechDefaults,
@@ -12,7 +13,6 @@ import { speechTextForColumnNote } from "./speechText";
 import { RecentIds } from "./recentIds";
 import { invalidateReactionUsers } from "./reactionUsersCache";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { loadAssetBlobUrl } from "./assetBlob";
 import { prewarmSoundChoice } from "./soundChoice";
@@ -148,8 +148,8 @@ export interface ComposeState {
   quoteOf?: Note;
   /// 共有インテント等から受け取った初期本文(Issue #116)。既存の入力があれば上書きしない。
   text?: string;
-  /// 共有インテント等から受け取った添付ファイルのローカルパス(Issue #116)。
-  filePaths?: string[];
+  /// 共有インテントや貼り付けで受け取った添付ファイル(Issue #116)。パスではなく、Rust が持つ識別子と表示名(Issue #612)。
+  files?: GrantedFile[];
 }
 
 export type LogLevel = "info" | "success" | "warn" | "error";
@@ -706,13 +706,9 @@ class AppStore {
   }
 
   /// 音声ファイルを選んで通知音として読み込む（data URL化のみ。保存は setColumnNotify/setNotify で）。
+  /// ダイアログは Rust 側で開く(Issue #612)。キャンセルなら null。
   async pickNotifySoundFile(): Promise<string | null> {
-    const path = await openDialog({
-      multiple: false,
-      filters: [{ name: "音声", extensions: ["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"] }],
-    });
-    if (!path || Array.isArray(path)) return null;
-    return unwrap(commands.readAudioDataUrl(path));
+    return unwrap(commands.pickNotifySound());
   }
 
   // ---- キーボード操作 ----
@@ -1984,16 +1980,8 @@ class AppStore {
   /// 戻り値は種類とコピー後の絶対パス。旧ファイルの削除は行わない(未保存で閉じた場合に
   /// 備えて残しておき、起動時のGCでまとめて掃除する。Issue #46 I1)。
   async pickBackgroundMedia(): Promise<{ kind: "image" | "video"; absolutePath: string } | null> {
-    const path = await openDialog({
-      multiple: false,
-      filters: [
-        { name: "画像", extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"] },
-        { name: "動画", extensions: ["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv"] },
-      ],
-    });
-    if (!path || Array.isArray(path)) return null;
-    const media = await unwrap(commands.importBackgroundMedia(path));
-    return { kind: media.kind, absolutePath: media.absolutePath };
+    const media = await unwrap(commands.pickBackgroundMedia());
+    return media ? { kind: media.kind, absolutePath: media.absolutePath } : null;
   }
 
   /// キーバインドの上書きを保存（他の表示設定は据え置き）。
@@ -2466,7 +2454,7 @@ class AppStore {
 
   openCompose(
     accountId: string,
-    opts: { replyTo?: Note; quoteOf?: Note; text?: string; filePaths?: string[] } = {},
+    opts: { replyTo?: Note; quoteOf?: Note; text?: string; files?: GrantedFile[] } = {},
   ) {
     this.compose = { accountId, ...opts };
     // モバイル版UIは投稿欄がモーダル内にしか無いため、シグナルを消費できるよう先に開いておく

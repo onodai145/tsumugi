@@ -4,7 +4,6 @@ import { cleanup, render } from "@testing-library/svelte";
 // isMobilePlatform はモジュール読み込み時に決まるので、android 固定のモックで別ファイルにしている。
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "android" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn().mockResolvedValue(true),
   requestPermission: vi.fn().mockResolvedValue("granted"),

@@ -36,14 +36,14 @@ export const commands = {
 	 */
 	logFrontendEvent: (level: string, message: string) => __TAURI_INVOKE<void>("log_frontend_event", { level, message }),
 	/**
-	 *  他アプリの共有シート(Android の ACTION_SEND/ACTION_SEND_MULTIPLE)から受け取った
-	 *  テキスト/添付ファイルパスを取り出す。フロントは起動時と `visibilitychange` のたびに
-	 *  これを呼びポーリングする(Issue #116)。無ければ `None`。一度取り出すと消費され、
-	 *  同じ内容が2回返ることはない。非Androidでは常に `None`。
+	 *  他アプリの共有シート(Android の ACTION_SEND/ACTION_SEND_MULTIPLE)から受け取ったテキストと添付ファイルを
+	 *  取り出す。フロントは起動時と `visibilitychange` のたびにこれを呼びポーリングする(Issue #116)。
+	 *  添付ファイルは、パスではなく許可の表の識別子と表示名で返す(Issue #612)。無ければ `None`。
+	 *  一度取り出すと消費され、同じ内容が2回返ることはない。非Androidでは常に `None`。
 	 */
 	getPendingShare: () => __TAURI_INVOKE<{
 	text: string | null,
-	filePaths: string[],
+	files: GrantedFile[],
 } | null>("get_pending_share"),
 	/**
 	 *  Android の回線の種類と従量制（Issue #603 段階3）。Kotlin から届いた最新の値で、まだ届いていなければ、
@@ -284,7 +284,14 @@ export const commands = {
 	 *  `app.path().file_name()`（Tauri core が Android では ContentResolver 経由で本来の
 	 *  表示名を解決する、デスクトップでは `Path::file_name` と同じ）を使う。
 	 */
-	uploadFile: (accountId: string, path: string) => typedError<DriveFile, Error>(__TAURI_INVOKE("upload_file", { accountId, path })),
+	uploadFile: (accountId: string, fileId: string) => typedError<DriveFile, Error>(__TAURI_INVOKE("upload_file", { accountId, fileId })),
+	/**
+	 *  添付するファイルを、Rust 側のダイアログで選ばせる(Issue #612)。画面はパスを持たず、識別子と表示名だけを受け取る。
+	 *  フィルターは付けない: Misskey のドライブは任意のファイル種別を添付できる。加えて Android では、画像/動画の
+	 *  MIME タイプに絞ると OS が自動的にフォトピッカーへリダイレクトし、選択後の content:// URI から
+	 *  本来のファイル名を復元できなくなる(Google Issue Tracker #268079113, #330118234)。
+	 */
+	pickAttachments: () => typedError<GrantedFile[], Error>(__TAURI_INVOKE("pick_attachments")),
 	/**  クリップボードから貼り付けたバイト列をドライブへアップロードし、DriveFile を返す。 */
 	uploadBytes: (accountId: string, filename: string, bytes: number[]) => typedError<DriveFile, Error>(__TAURI_INVOKE("upload_bytes", { accountId, filename, bytes })),
 	/**
@@ -294,13 +301,16 @@ export const commands = {
 	 */
 	readClipboardImage: () => typedError<ClipboardImage, Error>(__TAURI_INVOKE("read_clipboard_image")),
 	/**
-	 *  ファイルマネージャでコピーしたファイルのパス一覧を返す(アップロードはしない。Issue #117)。
-	 *  取得したパスはフロントが `addLocalAttachment` に渡し、投稿時に既存の `upload_file` で
-	 *  アップロードされる。ファイル参照が無い・読み取りに失敗した・モバイルの場合は空配列を返す
+	 *  ファイルマネージャでコピーしたファイルを、許可の表に登録して返す(アップロードはしない。Issue #117)。
+	 *  画面にはパスを返さず、識別子と表示名だけを返す(Issue #612)。投稿時に `upload_file` が識別子で読む。
+	 * 
+	 *  このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
+	 *  持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
+	 *  ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
 	 *  (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
 	 *  エラーシグナルにはしない)。
 	 */
-	readClipboardFiles: () => typedError<string[], Error>(__TAURI_INVOKE("read_clipboard_files")),
+	readClipboardFiles: () => typedError<GrantedFile[], Error>(__TAURI_INVOKE("read_clipboard_files")),
 	/**
 	 *  クリップボードのテキストを返す。無い・読み取りに失敗した場合は空文字列(エラーにしない)。
 	 *  `text/uri-list` が付いたコピーでは WebKitGTK が DOM に `text/plain` を見せないため、
@@ -317,12 +327,16 @@ export const commands = {
 	 *  folder_id: None はルート直下のフォルダ一覧。
 	 */
 	listDriveFolders: (accountId: string, folderId: string | null) => typedError<SourceItem[], Error>(__TAURI_INVOKE("list_drive_folders", { accountId, folderId })),
-	saveUrlToFile: (url: string, path: string) => typedError<null, Error>(__TAURI_INVOKE("save_url_to_file", { url, path })),
+	/**
+	 *  添付ファイルのURLを取得し、Rust 側の保存ダイアログで選ばれた場所へ書く(Issue #612)。画面は保存先のパスを持たない。
+	 *  `suggested_name` は画面が提案する名前で、ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。
+	 */
+	saveUrlToFile: (url: string, suggestedName: string) => typedError<boolean, Error>(__TAURI_INVOKE("save_url_to_file", { url, suggestedName })),
 	/**
 	 *  投稿添付の未アップロードローカル画像を data URL(base64) に変換する(投稿前プレビュー用)。
 	 *  動画や未知拡張子は `application/octet-stream` を返す(呼び出し側でバッジ表示にフォールバックする想定)。
 	 */
-	readAttachmentPreview: (path: string) => typedError<string, Error>(__TAURI_INVOKE("read_attachment_preview", { path })),
+	readAttachmentPreview: (fileId: string) => typedError<string, Error>(__TAURI_INVOKE("read_attachment_preview", { fileId })),
 	/**  メンション補完用のユーザー検索。 */
 	searchUsers: (accountId: string, query: string) => typedError<User[], Error>(__TAURI_INVOKE("search_users", { accountId, query })),
 	/**  ハッシュタグ補完用のハッシュタグ検索。 */
@@ -386,17 +400,21 @@ export const commands = {
 	 *  `expected_url` は設定画面が保存した取得先で、いま保存されている値と違えば拒否する。
 	 */
 	trustSummalyProxy: (expectedUrl: string) => typedError<null, Error>(__TAURI_INVOKE("trust_summaly_proxy", { expectedUrl })),
-	/**  ローカル音声ファイルを data URL(base64)へ変換する（通知音設定用）。 */
-	readAudioDataUrl: (path: string) => typedError<string, Error>(__TAURI_INVOKE("read_audio_data_url", { path })),
 	/**
-	 *  背景画像/動画として選んだファイルを `app_data_dir()/backgrounds/` にコピーし、
-	 *  種類判定した上でコピー後の絶対パスを返す。`backgroundKind`/`backgroundPath` の永続化は
-	 *  フロント側の「保存」(`setUiPrefs`)まで行われないため、ここでは旧ファイルの削除は行わない
-	 *  (未保存のまま閉じられた場合に備えて残しておく)。使われなくなった旧ファイルは起動時の
-	 *  `gc_unused_background_files` でまとめて掃除する。
-	 *  サイズ上限は設けない（コピーは非同期コマンドなのでUIをブロックしない）。
+	 *  音声ファイルを Rust 側のダイアログで選ばせ、data URL(base64)にして返す(通知音設定用。Issue #612)。
+	 *  キャンセルなら `None`。
 	 */
-	importBackgroundMedia: (path: string) => typedError<BackgroundMedia, Error>(__TAURI_INVOKE("import_background_media", { path })),
+	pickNotifySound: () => typedError<string | null, Error>(__TAURI_INVOKE("pick_notify_sound")),
+	/**
+	 *  背景画像/動画を Rust 側のダイアログで選ばせ、`backgrounds/` へコピーする(Issue #612)。キャンセルなら `None`。
+	 *  `backgroundKind`/`backgroundPath` の永続化はフロント側の「保存」(`setUiPrefs`)まで行われないため、
+	 *  ここでは旧ファイルの削除は行わない(未保存のまま閉じられた場合に備えて残しておく)。
+	 *  使われなくなった旧ファイルは起動時の `gc_unused_background_files` でまとめて掃除する。
+	 */
+	pickBackgroundMedia: () => typedError<{
+	kind: BackgroundKind,
+	absolutePath: string,
+} | null, Error>(__TAURI_INVOKE("pick_background_media")),
 	/**
 	 *  通知音を鳴らす。choice は プリセットID / data URL(カスタム音声)。
 	 *  失敗しても通知フロー全体を止めないため、常に Ok を返す(失敗はログのみ)。
@@ -466,12 +484,24 @@ export const commands = {
 	renoteMuteUser: (accountId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("renote_mute_user", { accountId, userId })),
 	/**  ユーザーのリノートミュートを解除する。 */
 	unrenoteMuteUser: (accountId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("unrenote_mute_user", { accountId, userId })),
-	/**  設定を `path` に書き出す。Androidでは `path` は `content://` URI でもよい。 */
-	exportSettings: (path: string) => typedError<null, Error>(__TAURI_INVOKE("export_settings", { path })),
-	/**  設定ファイルを検証して概要を返す。何も書き込まない。 */
-	inspectSettingsFile: (path: string) => typedError<ImportPreview, Error>(__TAURI_INVOKE("inspect_settings_file", { path })),
-	/**  設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。 */
-	importSettings: (path: string) => typedError<ImportResult, Error>(__TAURI_INVOKE("import_settings", { path })),
+	/**
+	 *  設定を、Rust 側の保存ダイアログで選ばれた場所に書き出す(Issue #612)。`suggested_name` は日付入りの提案で、
+	 *  ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。Android では保存先は `content://` でもよい。
+	 */
+	exportSettings: (suggestedName: string) => typedError<boolean, Error>(__TAURI_INVOKE("export_settings", { suggestedName })),
+	/**
+	 *  設定ファイルを Rust 側のダイアログで選ばせ、検証して概要を返す。何も書き込まない(Issue #612)。
+	 *  キャンセルなら `None`。検証に通ったときだけ、許可の表に登録する。
+	 */
+	pickSettingsImport: () => typedError<{
+	file: GrantedFile,
+	preview: ImportPreview,
+} | null, Error>(__TAURI_INVOKE("pick_settings_import")),
+	/**
+	 *  選んだ設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。
+	 *  確認から読み込みの間にファイルが変わっても、ここで読み直して検証してから取り込む。
+	 */
+	importSettings: (fileId: string) => typedError<ImportResult, Error>(__TAURI_INVOKE("import_settings", { fileId })),
 	/**  トークンを持たないアカウントのID一覧。UIの「要ログイン」表示に使う。 */
 	accountsWithoutToken: () => typedError<string[], Error>(__TAURI_INVOKE("accounts_without_token")),
 	/**  自分のクリップ一覧を取得。 */
@@ -919,6 +949,12 @@ export type Glide = {
 	ms: number,
 };
 
+/**  画面に返す、許可済みファイルの識別子と表示名。パスは含まない。 */
+export type GrantedFile = {
+	id: string,
+	name: string,
+};
+
 /**
  *  振動パターン。値はAndroid Kotlin側(HapticsPlugin.kt)のVibrationEffectマッピングと対応する。
  *  Light/Medium のみ現時点で呼び出し元があり、Success/Warning/Errorは将来の用途
@@ -1321,14 +1357,16 @@ export type SearchCapabilities = {
 	dateRange: boolean,
 };
 
-/**
- *  他アプリの共有シート(Android の ACTION_SEND/ACTION_SEND_MULTIPLE)から受け取った内容
- *  (Issue #116)。`text` はテキスト共有時のみ、`file_paths` は画像/動画共有時のみ埋まる
- *  (アプリの一時キャッシュディレクトリへコピー済みの絶対パス)。
- */
-export type ShareReceived = {
+/**  `pick_settings_import` の戻り値。許可の表の識別子と、検証した概要。 */
+export type SettingsImportPick = {
+	file: GrantedFile,
+	preview: ImportPreview,
+};
+
+/**  共有で受け取った内容を、画面に返す形にしたもの。パスは含まず、許可の表の識別子と表示名だけを持つ。 */
+export type SharedContent = {
 	text: string | null,
-	filePaths: string[],
+	files: GrantedFile[],
 };
 
 /**  id + 表示名の軽量参照（アンテナ/チャンネル等のソース選択用）。 */

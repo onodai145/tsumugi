@@ -131,6 +131,8 @@ apple-native-keyring-store = { version = "1.0.1", features = ["keychain"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1.1.0"
+# クリップボードの持ち主のプロセスを調べる(clipboard_owner.rs、Issue #612)。
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
@@ -150,6 +152,8 @@ llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "955aa2
 # 再度有効化するために使う(lib.rs 参照)。wry-0.55.1 が依存する webkit2gtk と同じ
 # バージョンに固定する。
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+# クリップボードの持ち主の窓を調べる(clipboard_owner.rs、Issue #612)。webkit2gtk が使う gtk と同じ 0.18 系(Cargo.lock に既にある)。
+gtk = "0.18"
 
 [dev-dependencies]
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }

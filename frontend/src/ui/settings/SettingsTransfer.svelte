@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { Button } from "$lib/components/ui/button";
   import SettingsImport from "./SettingsImport.svelte";
   import { commands, unwrap } from "../../lib/ipc";
 
   // インポート後にWebViewを読み込み直す。テストでは差し替える。
   let { reload = () => window.location.reload() }: { reload?: () => void } = $props();
-
-  const filters = [{ name: "JSON", extensions: ["json"] }];
 
   let busy = $state(false);
   let err = $state<string | null>(null);
@@ -25,10 +22,9 @@
     message = null;
     busy = true;
     try {
-      const path = await saveDialog({ defaultPath: defaultFileName(), filters });
-      if (!path) return;
-      await unwrap(commands.exportSettings(path));
-      message = "書き出しました";
+      // 保存ダイアログは Rust 側で開く(Issue #612)。キャンセルなら false。
+      const saved = await unwrap(commands.exportSettings(defaultFileName()));
+      if (saved) message = "書き出しました";
     } catch (e) {
       err = String(e);
     } finally {

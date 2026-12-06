@@ -5,7 +5,6 @@ import { app } from "../lib/store.svelte";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted: vi.fn().mockResolvedValue(true),
   requestPermission: vi.fn().mockResolvedValue("granted"),
@@ -16,7 +15,6 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 
 vi.mock("../lib/licenses", () => ({ loadLicenses: vi.fn().mockResolvedValue(null) }));
 
-const dialog = await import("@tauri-apps/plugin-dialog");
 const { commands } = await import("../lib/ipc");
 const { default: AddAccount } = await import("./AddAccount.svelte");
 
@@ -53,7 +51,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.mocked(dialog.open).mockReset();
   app.accounts = [];
   app.needsLogin = new Set();
 });
@@ -77,8 +74,7 @@ describe("AddAccount: 設定のインポート導線(Issue #544)", () => {
   });
 
   it("検証に失敗したらエラーを表示し、取り込まない", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/bad.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({
       status: "error",
       error: { kind: "invalid", message: "tsumugiの設定ファイルではありません" },
     } as never);
@@ -96,9 +92,11 @@ describe("AddAccount: 設定のインポート導線(Issue #544)", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("確認して取り込むと、importSettingsを呼んでリロードする", async () => {
-    vi.mocked(dialog.open).mockResolvedValue("/tmp/in.json");
-    vi.spyOn(commands, "inspectSettingsFile").mockResolvedValue({ status: "ok", data: preview } as never);
+  it("確認して取り込むと、importSettingsを識別子で呼んでリロードする", async () => {
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({
+      status: "ok",
+      data: { file: { id: "g1", name: "in.json" }, preview },
+    } as never);
     const importSpy = vi
       .spyOn(commands, "importSettings")
       .mockResolvedValue({ status: "ok", data: { columnCount: 3, accountsNeedingLogin: ["a1", "a2"] } } as never);
@@ -111,7 +109,7 @@ describe("AddAccount: 設定のインポート導線(Issue #544)", () => {
     await fireEvent.click(screen.getByText("インポート"));
 
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    expect(importSpy).toHaveBeenCalledWith("/tmp/in.json");
+    expect(importSpy).toHaveBeenCalledWith("g1");
   });
 });
 

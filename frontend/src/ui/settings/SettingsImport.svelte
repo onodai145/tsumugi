@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "../ConfirmDialog.svelte";
-  import { commands, unwrap, type ImportPreview } from "../../lib/ipc";
+  import { commands, unwrap, fileErrorMessage, type ImportPreview } from "../../lib/ipc";
 
   // 設定のインポート一式(ボタン・ファイル選択・確認ダイアログ・取り込み・リロード)。
   // 設定タブ(SettingsTransfer)と、アカウント0件の新規インストール時のアカウント追加画面で共有する。
@@ -22,9 +21,7 @@
     busy?: boolean;
   } = $props();
 
-  const filters = [{ name: "JSON", extensions: ["json"] }];
-
-  let pendingPath = $state<string | null>(null);
+  let pendingFileId = $state<string | null>(null);
   let preview = $state<ImportPreview | null>(null);
 
   function previewMessage(p: ImportPreview): string {
@@ -45,10 +42,11 @@
     onerror?.(null);
     busy = true;
     try {
-      const picked = await openDialog({ multiple: false, directory: false, filters });
-      if (!picked || Array.isArray(picked)) return;
-      preview = await unwrap(commands.inspectSettingsFile(picked));
-      pendingPath = picked;
+      // ダイアログと検証は Rust 側で行う(Issue #612)。キャンセルなら null。
+      const picked = await unwrap(commands.pickSettingsImport());
+      if (!picked) return;
+      preview = picked.preview;
+      pendingFileId = picked.file.id;
     } catch (e) {
       onerror?.(String(e));
     } finally {
@@ -57,22 +55,22 @@
   }
 
   function cancelImport() {
-    pendingPath = null;
+    pendingFileId = null;
     preview = null;
   }
 
   async function confirmImport() {
-    // 二重確定を避けるため、importSettingsを呼ぶ前に同期的に保留中のパスを消す。
-    const path = pendingPath;
+    // 二重確定を避けるため、importSettingsを呼ぶ前に同期的に保留中の識別子を消す。
+    const fileId = pendingFileId;
     cancelImport();
-    if (!path) return;
+    if (!fileId) return;
     onerror?.(null);
     busy = true;
     try {
-      await unwrap(commands.importSettings(path));
+      await unwrap(commands.importSettings(fileId));
       reload();
     } catch (e) {
-      onerror?.(String(e));
+      onerror?.(fileErrorMessage(e));
     } finally {
       busy = false;
     }
@@ -81,7 +79,7 @@
 
 <Button type="button" variant="outline" disabled={busy || disabled} onclick={pickImportFile}>インポート…</Button>
 
-{#if preview && pendingPath}
+{#if preview && pendingFileId}
   <ConfirmDialog
     title="設定をインポート"
     message={previewMessage(preview)}
