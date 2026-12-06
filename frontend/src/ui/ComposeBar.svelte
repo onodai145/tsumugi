@@ -9,7 +9,7 @@
   import Modal from "./Modal.svelte";
   import { commands, unwrap, unwrapAcc, formatError, vibrate } from "../lib/ipc";
   import { isMobilePlatform } from "../lib/platform";
-  import { open } from "@tauri-apps/plugin-dialog";
+  import type { GrantedFile } from "../bindings/tauri.gen";
   import { CalendarClock, FileText, ImagePlus, ListChecks, SmilePlus, X } from "@lucide/svelte";
   import { portal } from "../lib/portal";
   import { onDestroy, tick } from "svelte";
@@ -97,7 +97,7 @@
     { value: "day", label: "日後" },
   ];
   type AttachmentItem =
-    | { kind: "local"; id: string; path: string; name: string; previewUrl: string | null }
+    | { kind: "local"; id: string; fileId: string; name: string; previewUrl: string | null }
     | { kind: "drive"; id: string; file: DriveFile }
     | { kind: "clipboard"; id: string; name: string; bytes: number[]; previewUrl: string };
 
@@ -400,8 +400,8 @@
     if (c.text && !text.trim()) {
       text = c.text;
     }
-    for (const p of c.filePaths ?? []) {
-      void addLocalAttachment(p);
+    for (const f of c.files ?? []) {
+      void addLocalAttachment(f);
     }
     app.compose = null;
     textarea?.focus();
@@ -555,17 +555,19 @@
     quoteOf = undefined;
   }
 
-  async function addLocalAttachment(path: string) {
-    const name = path.split(/[\\/]/).pop() ?? path;
+  async function addLocalAttachment(file: GrantedFile) {
     let previewUrl: string | null = null;
-    if (IMAGE_EXTENSIONS.has(extLower(name))) {
+    if (IMAGE_EXTENSIONS.has(extLower(file.name))) {
       try {
-        previewUrl = await unwrap(commands.readAttachmentPreview(path));
+        previewUrl = await unwrap(commands.readAttachmentPreview(file.id));
       } catch {
         previewUrl = null;
       }
     }
-    attachments = [...attachments, { kind: "local", id: crypto.randomUUID(), path, name, previewUrl }];
+    attachments = [
+      ...attachments,
+      { kind: "local", id: crypto.randomUUID(), fileId: file.id, name: file.name, previewUrl },
+    ];
   }
 
   async function pickFiles() {
@@ -575,11 +577,14 @@
     // フォトピッカーへリダイレクトし、選択後の content:// URI から本来のファイル名を
     // 復元できなくなる（Google Issue Tracker #268079113, #330118234）。filters を外して
     // 汎用の "*/*" にすることで通常のドキュメント選択になり、ファイル名も正しく解決される。
-    const picked = await open({ multiple: true });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    for (const p of paths) {
-      await addLocalAttachment(p);
+    // ダイアログは Rust 側で開く。画面はパスを持たず、識別子と表示名だけを受け取る(Issue #612)。
+    try {
+      const picked = await unwrap(commands.pickAttachments());
+      for (const f of picked) {
+        await addLocalAttachment(f);
+      }
+    } catch (e) {
+      err = String(e);
     }
   }
 
@@ -601,7 +606,7 @@
     // IPC 失敗(status: "error")は「ファイルが無い」として扱い、エラー表示せず次へ進む。
     const files = await commands.readClipboardFiles();
     if (files.status === "ok" && files.data.length > 0) {
-      for (const p of files.data) await addLocalAttachment(p);
+      for (const f of files.data) await addLocalAttachment(f);
       return;
     }
 
@@ -828,10 +833,10 @@
           file =
             a.kind === "clipboard"
               ? await unwrap(commands.uploadBytes(accountId, a.name, a.bytes))
-              : await unwrap(commands.uploadFile(accountId, a.path));
+              : await unwrap(commands.uploadFile(accountId, a.fileId));
         } catch (e) {
           failedAttachmentId = a.id;
-          err = String(e);
+          err = String(e).includes("FILE_NOT_GRANTED") ? "ファイルを選び直してください" : String(e);
           return;
         } finally {
           uploadingAttachmentId = null;

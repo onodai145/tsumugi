@@ -1,6 +1,7 @@
 // アプリの ViewModel（Svelte 5 runes）。視覚カラム(GroupView)=タブ(TabView)の集合を保持し、
 // Rust からの columnNote / columnNotification / columnConnectionState を購読して更新する。
 import { commands, events, playNotifySound, speakNote, unwrap, unwrapAcc, formatError, ForbiddenError, vibrate } from "./ipc";
+import type { GrantedFile } from "./ipc";
 import {
   DEFAULT_SPEECH_SETTINGS,
   withColumnSpeechDefaults,
@@ -148,8 +149,8 @@ export interface ComposeState {
   quoteOf?: Note;
   /// 共有インテント等から受け取った初期本文(Issue #116)。既存の入力があれば上書きしない。
   text?: string;
-  /// 共有インテント等から受け取った添付ファイルのローカルパス(Issue #116)。
-  filePaths?: string[];
+  /// 共有インテントや貼り付けで受け取った添付ファイル(Issue #116)。パスではなく、Rust が持つ識別子と表示名(Issue #612)。
+  files?: GrantedFile[];
 }
 
 export type LogLevel = "info" | "success" | "warn" | "error";
@@ -2466,7 +2467,7 @@ class AppStore {
 
   openCompose(
     accountId: string,
-    opts: { replyTo?: Note; quoteOf?: Note; text?: string; filePaths?: string[] } = {},
+    opts: { replyTo?: Note; quoteOf?: Note; text?: string; files?: GrantedFile[] } = {},
   ) {
     this.compose = { accountId, ...opts };
     // モバイル版UIは投稿欄がモーダル内にしか無いため、シグナルを消費できるよう先に開いておく

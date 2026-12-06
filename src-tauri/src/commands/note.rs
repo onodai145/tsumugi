@@ -17,6 +17,7 @@ use crate::domain::{
     DriveFile, EmojiDef, Note, ReactionUser, SourceItem, Translation, UiPrefs, UrlPreview, User,
 };
 use crate::error::{Error, Result};
+use crate::file_grants::GrantedFile;
 use crate::state::AppState;
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -312,16 +313,31 @@ pub async fn upload_file(
     app: AppHandle,
     state: State<'_, AppState>,
     account_id: String,
-    path: String,
+    file_id: String,
 ) -> Result<DriveFile> {
     let (host, token) = state.host_token(&account_id)?;
+    let path = state.file_grants.resolve(&file_id)?;
+    let filename = state.file_grants.name_of(&file_id)?;
     let bytes = crate::commands::mute::read_file_bytes(&app, &path).await?;
-    let filename = app
-        .path()
-        .file_name(&path)
-        .unwrap_or_else(|| "file".to_string());
     let filename = ensure_extension(filename, &bytes);
     api_upload_bytes(&state.http, &host, &token, bytes, filename).await
+}
+
+/// 添付するファイルを、Rust 側のダイアログで選ばせる(Issue #612)。画面はパスを持たず、識別子と表示名だけを受け取る。
+/// フィルターは付けない: Misskey のドライブは任意のファイル種別を添付できる。加えて Android では、画像/動画の
+/// MIME タイプに絞ると OS が自動的にフォトピッカーへリダイレクトし、選択後の content:// URI から
+/// 本来のファイル名を復元できなくなる(Google Issue Tracker #268079113, #330118234)。
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_attachments(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<Vec<GrantedFile>> {
+    let picked = crate::file_dialogs::pick_many(&window, &[]);
+    Ok(picked
+        .iter()
+        .map(|fp| crate::file_dialogs::grant_picked(window.app_handle(), &state.file_grants, fp))
+        .collect())
 }
 
 /// ファイル名に拡張子が無ければ、内容の先頭バイト列から `infer` クレートで種別を推定して補う。
@@ -433,16 +449,28 @@ pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
     })
 }
 
-/// ファイルマネージャでコピーしたファイルのパス一覧を返す(アップロードはしない。Issue #117)。
-/// 取得したパスはフロントが `addLocalAttachment` に渡し、投稿時に既存の `upload_file` で
-/// アップロードされる。ファイル参照が無い・読み取りに失敗した・モバイルの場合は空配列を返す
+/// ファイルマネージャでコピーしたファイルを、許可の表に登録して返す(アップロードはしない。Issue #117)。
+/// 画面にはパスを返さず、識別子と表示名だけを返す(Issue #612)。投稿時に `upload_file` が識別子で読む。
+///
+/// このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
+/// 持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
+/// ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
 /// (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
 /// エラーシグナルにはしない)。
 #[tauri::command]
 #[specta::specta]
-pub async fn read_clipboard_files() -> Result<Vec<String>> {
+pub async fn read_clipboard_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<GrantedFile>> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        use crate::clipboard_owner::{judge, observe, Verdict};
+        let before = observe(&app);
+        if before.is_own() {
+            log::info!("クリップボードのファイル参照を拒否しました(持ち主がこのアプリです)");
+            return Ok(Vec::new());
+        }
         let read =
             tauri::async_runtime::spawn_blocking(|| -> std::result::Result<Vec<String>, String> {
                 use clipboard_rs::Clipboard;
@@ -450,24 +478,70 @@ pub async fn read_clipboard_files() -> Result<Vec<String>> {
                 ctx.get_files().map_err(|e| e.to_string())
             })
             .await;
-        match read {
-            Ok(Ok(uris)) => Ok(file_uris_to_paths(&uris)),
+        let paths = match read {
+            Ok(Ok(uris)) => file_uris_to_paths(&uris),
             // 「クリップボードにファイル参照が無い」だけでも Err になりうる(画像貼り付けのたびに
             // 起きる日常的な状況)ため warn にはしない。
             Ok(Err(e)) => {
                 log::debug!("クリップボードのファイル参照を読めませんでした: {e}");
-                Ok(Vec::new())
+                Vec::new()
             }
             Err(e) => {
                 log::debug!("クリップボード読み取りタスクが失敗しました: {e}");
-                Ok(Vec::new())
+                Vec::new()
             }
+        };
+        if paths.is_empty() {
+            return Ok(Vec::new());
         }
+        let after = observe(&app);
+        match judge(&before, &after) {
+            Verdict::Reject => {
+                log::info!(
+                    "クリップボードのファイル参照を拒否しました(読み取り中に書き換えられました)"
+                );
+                return Ok(Vec::new());
+            }
+            Verdict::Confirm => {
+                if !confirm_paste(&app, &paths) {
+                    return Ok(Vec::new());
+                }
+            }
+            Verdict::Accept => {}
+        }
+        Ok(limit_pasted(paths)
+            .into_iter()
+            .map(|p| crate::file_dialogs::grant_path(&app, &state.file_grants, p))
+            .collect())
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
+        let _ = (&app, &state);
         Ok(Vec::new())
     }
+}
+
+/// macOS: 持ち主を調べられないので、貼り付けるファイルの場所を見せて確認する。
+#[cfg(target_os = "macos")]
+fn confirm_paste(app: &AppHandle, paths: &[String]) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    app.dialog()
+        .message(format!(
+            "次のファイルを添付しますか?\n\n{}",
+            paths.join("\n")
+        ))
+        .title("ファイルの貼り付け")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "添付する".into(),
+            "やめる".into(),
+        ))
+        .blocking_show()
+}
+
+/// macOS 以外では `Verdict::Confirm` は返らない。返ったときは、安全側に倒して拒否する。
+#[cfg(all(not(target_os = "macos"), desktop))]
+fn confirm_paste(_app: &AppHandle, _paths: &[String]) -> bool {
+    false
 }
 
 /// クリップボードのテキストを返す。無い・読み取りに失敗した場合は空文字列(エラーにしない)。
@@ -582,7 +656,12 @@ const MAX_ATTACHMENT_PREVIEW_BYTES: usize = 20 * 1024 * 1024;
 /// 動画や未知拡張子は `application/octet-stream` を返す(呼び出し側でバッジ表示にフォールバックする想定)。
 #[tauri::command]
 #[specta::specta]
-pub async fn read_attachment_preview(app: AppHandle, path: String) -> Result<String> {
+pub async fn read_attachment_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: String,
+) -> Result<String> {
+    let path = state.file_grants.resolve(&file_id)?;
     crate::commands::mute::read_file_as_data_url(
         &app,
         &path,
@@ -669,12 +748,40 @@ fn file_uris_to_paths(entries: &[String]) -> Vec<String> {
                 }
                 p
             };
-            if !path.is_file() {
+            if !path.is_file() || is_pseudo_fs_path(&path) {
                 return None;
             }
             path.into_os_string().into_string().ok()
         })
         .collect()
+}
+
+/// 1 回の貼り付けで登録するファイルの数の上限。
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+const MAX_PASTED_FILES: usize = 16;
+
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+fn limit_pasted(mut paths: Vec<String>) -> Vec<String> {
+    paths.truncate(MAX_PASTED_FILES);
+    paths
+}
+
+/// `/proc`、`/sys`、`/dev` の下か(通常のファイルとして存在しても、貼り付けの対象にしない)。
+/// シンボリックリンクをたどった先で判定する。Linux 以外では常に偽。
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+fn is_pseudo_fs_path(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        ["/proc", "/sys", "/dev"]
+            .iter()
+            .any(|root| resolved.starts_with(root))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// カスタム絵文字一覧（リアクションピッカー用）。host 単位でキャッシュする。
@@ -1565,5 +1672,25 @@ mod tests {
     #[test]
     fn file_uris_to_paths_empty_input_returns_empty() {
         assert!(file_uris_to_paths(&[]).is_empty());
+    }
+
+    #[test]
+    fn limit_pasted_keeps_at_most_sixteen() {
+        let paths: Vec<String> = (0..20).map(|i| format!("/tmp/{i}")).collect();
+        let limited = limit_pasted(paths);
+        assert_eq!(limited.len(), MAX_PASTED_FILES);
+        assert_eq!(limited.last().unwrap(), "/tmp/15");
+        assert!(limit_pasted(Vec::new()).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_uris_to_paths_skips_pseudo_filesystems() {
+        // /proc/self/environ は通常のファイルとして存在する(is_file が真)が、貼り付けの対象にしない。
+        let entries = vec![
+            "file:///proc/self/environ".to_string(),
+            "/proc/self/status".to_string(),
+        ];
+        assert!(file_uris_to_paths(&entries).is_empty());
     }
 }

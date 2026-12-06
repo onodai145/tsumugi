@@ -14,6 +14,7 @@ mod domain;
 mod error;
 mod events;
 mod fence;
+mod file_dialogs;
 mod file_grants;
 mod filter;
 mod main_window;
@@ -129,6 +130,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::note::vote_poll,
             commands::note::list_custom_emojis,
             commands::note::upload_file,
+            commands::note::pick_attachments,
             commands::note::upload_bytes,
             commands::note::read_clipboard_image,
             commands::note::read_clipboard_files,

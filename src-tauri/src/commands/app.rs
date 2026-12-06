@@ -1,6 +1,6 @@
 //! アプリ情報系コマンド。
 
-use crate::domain::ShareReceived;
+use crate::domain::{ShareReceived, SharedContent};
 use crate::error::Result;
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
@@ -114,14 +114,38 @@ fn is_newer(latest: &str, current: &str) -> bool {
     parts(latest) > parts(current)
 }
 
-/// 他アプリの共有シート(Android の ACTION_SEND/ACTION_SEND_MULTIPLE)から受け取った
-/// テキスト/添付ファイルパスを取り出す。フロントは起動時と `visibilitychange` のたびに
-/// これを呼びポーリングする(Issue #116)。無ければ `None`。一度取り出すと消費され、
-/// 同じ内容が2回返ることはない。非Androidでは常に `None`。
+/// 他アプリの共有シート(Android の ACTION_SEND/ACTION_SEND_MULTIPLE)から受け取ったテキストと添付ファイルを
+/// 取り出す。フロントは起動時と `visibilitychange` のたびにこれを呼びポーリングする(Issue #116)。
+/// 添付ファイルは、パスではなく許可の表の識別子と表示名で返す(Issue #612)。無ければ `None`。
+/// 一度取り出すと消費され、同じ内容が2回返ることはない。非Androidでは常に `None`。
 #[tauri::command]
 #[specta::specta]
-pub fn get_pending_share() -> Option<ShareReceived> {
-    crate::mobile_intent::take_pending_share()
+pub fn get_pending_share(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Option<SharedContent> {
+    let share = crate::mobile_intent::take_pending_share()?;
+    Some(shared_content(share, &state.file_grants, |l| {
+        use tauri::Manager;
+        app.path().file_name(l)
+    }))
+}
+
+/// 共有の内容を、画面に返す形にする(ファイルを許可の表に登録して、パスを識別子に変える)。
+pub(crate) fn shared_content(
+    share: ShareReceived,
+    grants: &crate::file_grants::FileGrants,
+    name_of: impl Fn(&str) -> Option<String>,
+) -> SharedContent {
+    let files = share
+        .file_paths
+        .into_iter()
+        .map(|p| crate::file_dialogs::grant_location(grants, p, &name_of))
+        .collect();
+    SharedContent {
+        text: share.text,
+        files,
+    }
 }
 
 /// Android の回線の種類と従量制（Issue #603 段階3）。Kotlin から届いた最新の値で、まだ届いていなければ、
@@ -172,8 +196,28 @@ mod tests {
     }
 
     #[test]
-    fn get_pending_share_is_none_by_default() {
-        assert_eq!(get_pending_share(), None);
+    fn take_pending_share_is_none_by_default() {
+        assert_eq!(crate::mobile_intent::take_pending_share(), None);
+    }
+
+    #[test]
+    fn shared_content_turns_paths_into_grants() {
+        let grants = crate::file_grants::FileGrants::default();
+        let share = ShareReceived {
+            text: Some("本文".into()),
+            file_paths: vec![
+                "/data/cache/shared-intents/1/0/photo.png".into(),
+                "/data/cache/shared-intents/1/1/clip.mp4".into(),
+            ],
+        };
+        let content = shared_content(share, &grants, |_| None);
+        assert_eq!(content.text.as_deref(), Some("本文"));
+        let names: Vec<_> = content.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["photo.png", "clip.mp4"]);
+        assert_eq!(
+            grants.resolve(&content.files[0].id).unwrap(),
+            "/data/cache/shared-intents/1/0/photo.png"
+        );
     }
 
     #[test]

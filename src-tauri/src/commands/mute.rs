@@ -169,7 +169,7 @@ async fn peek_file_header(
         use tokio::io::AsyncReadExt;
         let mut file = tokio::fs::File::open(path)
             .await
-            .map_err(|e| Error::Invalid(format!("cannot open file {path}: {e}")))?;
+            .map_err(|e| Error::Invalid(format!("cannot open file: {e}")))?;
         let mut buf = vec![0u8; PEEK_HEADER_BYTES];
         let n = file.read(&mut buf).await.unwrap_or(0);
         buf.truncate(n);
@@ -192,7 +192,7 @@ async fn copy_media_file(
     {
         tokio::fs::copy(src, dest)
             .await
-            .map_err(|e| Error::Invalid(format!("cannot copy file {src}: {e}")))?;
+            .map_err(|e| Error::Invalid(format!("cannot copy file: {e}")))?;
         Ok(())
     }
 }
@@ -315,20 +315,19 @@ pub(crate) async fn read_file_bytes(
     #[cfg(target_os = "android")]
     {
         let app = app.clone();
-        let path_owned = path.to_string();
         // "content://..." は Url、それ以外は通常のファイルパスとして解釈される
         // (`FilePath::from_str` は `Infallible` を返すため unwrap で安全)。
         let file_path: tauri_plugin_fs::FilePath = path.parse().unwrap();
         tauri::async_runtime::spawn_blocking(move || app.fs().read(file_path))
             .await
-            .map_err(|e| Error::Invalid(format!("cannot read file {path_owned}: {e}")))?
-            .map_err(|e| Error::Invalid(format!("cannot read file {path_owned}: {e}")))
+            .map_err(|e| Error::Invalid(format!("cannot read file: {e}")))?
+            .map_err(|e| Error::Invalid(format!("cannot read file: {e}")))
     }
     #[cfg(not(target_os = "android"))]
     {
         tokio::fs::read(path)
             .await
-            .map_err(|e| Error::Invalid(format!("cannot read file {path}: {e}")))
+            .map_err(|e| Error::Invalid(format!("cannot read file: {e}")))
     }
 }
 
@@ -346,7 +345,6 @@ pub(crate) async fn write_file_bytes(
     {
         use std::io::Write;
         let app = app.clone();
-        let path_owned = path.to_string();
         let bytes = bytes.to_vec();
         let file_path: tauri_plugin_fs::FilePath = path.parse().unwrap();
         tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
@@ -357,14 +355,14 @@ pub(crate) async fn write_file_bytes(
             file.flush()
         })
         .await
-        .map_err(|e| Error::Invalid(format!("cannot write file {path_owned}: {e}")))?
-        .map_err(|e| Error::Invalid(format!("cannot write file {path_owned}: {e}")))
+        .map_err(|e| Error::Invalid(format!("cannot write file: {e}")))?
+        .map_err(|e| Error::Invalid(format!("cannot write file: {e}")))
     }
     #[cfg(not(target_os = "android"))]
     {
         tokio::fs::write(path, bytes)
             .await
-            .map_err(|e| Error::Invalid(format!("cannot write file {path}: {e}")))
+            .map_err(|e| Error::Invalid(format!("cannot write file: {e}")))
     }
 }
 

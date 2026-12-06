@@ -25,11 +25,11 @@ afterEach(() => {
 
 describe("pollPendingShare", () => {
   it("保留中の共有があればopenComposeに渡す", async () => {
-    getPendingShare.mockResolvedValue({ text: "共有テキスト", filePaths: ["/tmp/a.png"] });
+    getPendingShare.mockResolvedValue({ text: "共有テキスト", files: [{ id: "g1", name: "a.png" }] });
     await pollPendingShare();
     expect(openCompose).toHaveBeenCalledWith("acc1", {
       text: "共有テキスト",
-      filePaths: ["/tmp/a.png"],
+      files: [{ id: "g1", name: "a.png" }],
     });
   });
 
@@ -39,8 +39,8 @@ describe("pollPendingShare", () => {
     expect(openCompose).not.toHaveBeenCalled();
   });
 
-  it("textもfilePathsも空ならopenComposeを呼ばない", async () => {
-    getPendingShare.mockResolvedValue({ text: null, filePaths: [] });
+  it("textもfilesも空ならopenComposeを呼ばない", async () => {
+    getPendingShare.mockResolvedValue({ text: null, files: [] });
     await pollPendingShare();
     expect(openCompose).not.toHaveBeenCalled();
   });
