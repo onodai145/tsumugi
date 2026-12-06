@@ -621,17 +621,26 @@ async fn read_body_limited(resp: reqwest::Response, max: u64) -> Result<Vec<u8>>
     Ok(buf)
 }
 
+/// 添付ファイルのURLを取得し、Rust 側の保存ダイアログで選ばれた場所へ書く(Issue #612)。画面は保存先のパスを持たない。
+/// `suggested_name` は画面が提案する名前で、ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。
 #[tauri::command]
 #[specta::specta]
 pub async fn save_url_to_file(
+    window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
     url: String,
-    path: String,
-) -> Result<()> {
+    suggested_name: String,
+) -> Result<bool> {
+    // 順番は「保存先を選ぶ → 取得する → 書く」。キャンセルなら通信しない。取得に失敗したらファイルを作らない。
+    let name = crate::file_grants::sanitize_suggested_name(&suggested_name);
+    let Some(dest) = crate::file_dialogs::pick_save(&window, &name, &[]) else {
+        return Ok(false);
+    };
     let bytes = fetch_guarded_bytes(&state.fetch_http, &state.fetch_allowlist, &url).await?;
     // Android の保存ダイアログは `content://` URI を返すため、`tokio::fs` ではなく共通処理で書く(Issue #551)。
-    crate::commands::mute::write_file_bytes(&app, &path, &bytes).await
+    crate::commands::mute::write_file_bytes(&app, &dest.to_string(), &bytes).await?;
+    Ok(true)
 }
 
 /// 添付ファイルの生バイト列を取得する（音声波形のデコード用）。

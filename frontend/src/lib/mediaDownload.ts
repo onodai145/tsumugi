@@ -1,17 +1,15 @@
-import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { commands, unwrap } from "./ipc";
 
-/// メディアURLをファイルダイアログで選んだ保存先に書き出す。
+/// メディアURLを、Rust側の保存ダイアログで選んだ保存先に書き出す(Issue #612)。画面は保存先のパスを持たない。
 /// MediaGrid（グリッド内の💾ボタン）とMediaViewer（拡大ビューワーのダウンロードボタン）の両方から使う。
+/// 保存先を選ばずに閉じたときは何もしない。
 export async function saveMediaToDisk(
   url: string,
   suggestedName: string,
   onError: (e: unknown) => void,
 ): Promise<void> {
   try {
-    const path = await saveDialog({ defaultPath: suggestedName });
-    if (!path) return;
-    await unwrap(commands.saveUrlToFile(url, path));
+    await unwrap(commands.saveUrlToFile(url, suggestedName));
   } catch (e) {
     onError(e);
   }

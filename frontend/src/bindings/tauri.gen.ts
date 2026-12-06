@@ -327,7 +327,11 @@ export const commands = {
 	 *  folder_id: None はルート直下のフォルダ一覧。
 	 */
 	listDriveFolders: (accountId: string, folderId: string | null) => typedError<SourceItem[], Error>(__TAURI_INVOKE("list_drive_folders", { accountId, folderId })),
-	saveUrlToFile: (url: string, path: string) => typedError<null, Error>(__TAURI_INVOKE("save_url_to_file", { url, path })),
+	/**
+	 *  添付ファイルのURLを取得し、Rust 側の保存ダイアログで選ばれた場所へ書く(Issue #612)。画面は保存先のパスを持たない。
+	 *  `suggested_name` は画面が提案する名前で、ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。
+	 */
+	saveUrlToFile: (url: string, suggestedName: string) => typedError<boolean, Error>(__TAURI_INVOKE("save_url_to_file", { url, suggestedName })),
 	/**
 	 *  投稿添付の未アップロードローカル画像を data URL(base64) に変換する(投稿前プレビュー用)。
 	 *  動画や未知拡張子は `application/octet-stream` を返す(呼び出し側でバッジ表示にフォールバックする想定)。
