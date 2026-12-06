@@ -13,7 +13,6 @@ import { speechTextForColumnNote } from "./speechText";
 import { RecentIds } from "./recentIds";
 import { invalidateReactionUsers } from "./reactionUsersCache";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { loadAssetBlobUrl } from "./assetBlob";
 import { prewarmSoundChoice } from "./soundChoice";
@@ -707,13 +706,9 @@ class AppStore {
   }
 
   /// 音声ファイルを選んで通知音として読み込む（data URL化のみ。保存は setColumnNotify/setNotify で）。
+  /// ダイアログは Rust 側で開く(Issue #612)。キャンセルなら null。
   async pickNotifySoundFile(): Promise<string | null> {
-    const path = await openDialog({
-      multiple: false,
-      filters: [{ name: "音声", extensions: ["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"] }],
-    });
-    if (!path || Array.isArray(path)) return null;
-    return unwrap(commands.readAudioDataUrl(path));
+    return unwrap(commands.pickNotifySound());
   }
 
   // ---- キーボード操作 ----
@@ -1985,16 +1980,8 @@ class AppStore {
   /// 戻り値は種類とコピー後の絶対パス。旧ファイルの削除は行わない(未保存で閉じた場合に
   /// 備えて残しておき、起動時のGCでまとめて掃除する。Issue #46 I1)。
   async pickBackgroundMedia(): Promise<{ kind: "image" | "video"; absolutePath: string } | null> {
-    const path = await openDialog({
-      multiple: false,
-      filters: [
-        { name: "画像", extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"] },
-        { name: "動画", extensions: ["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv"] },
-      ],
-    });
-    if (!path || Array.isArray(path)) return null;
-    const media = await unwrap(commands.importBackgroundMedia(path));
-    return { kind: media.kind, absolutePath: media.absolutePath };
+    const media = await unwrap(commands.pickBackgroundMedia());
+    return media ? { kind: media.kind, absolutePath: media.absolutePath } : null;
   }
 
   /// キーバインドの上書きを保存（他の表示設定は据え置き）。

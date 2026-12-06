@@ -63,21 +63,44 @@ pub struct BackgroundMedia {
     pub absolute_path: String,
 }
 
-/// 背景画像/動画として選んだファイルを `app_data_dir()/backgrounds/` にコピーし、
-/// 種類判定した上でコピー後の絶対パスを返す。`backgroundKind`/`backgroundPath` の永続化は
-/// フロント側の「保存」(`setUiPrefs`)まで行われないため、ここでは旧ファイルの削除は行わない
-/// (未保存のまま閉じられた場合に備えて残しておく)。使われなくなった旧ファイルは起動時の
-/// `gc_unused_background_files` でまとめて掃除する。
-/// サイズ上限は設けない（コピーは非同期コマンドなのでUIをブロックしない）。
+/// 背景画像/動画を Rust 側のダイアログで選ばせ、`backgrounds/` へコピーする(Issue #612)。キャンセルなら `None`。
+/// `backgroundKind`/`backgroundPath` の永続化はフロント側の「保存」(`setUiPrefs`)まで行われないため、
+/// ここでは旧ファイルの削除は行わない(未保存のまま閉じられた場合に備えて残しておく)。
+/// 使われなくなった旧ファイルは起動時の `gc_unused_background_files` でまとめて掃除する。
 #[tauri::command]
 #[specta::specta]
-pub async fn import_background_media(app: AppHandle, path: String) -> Result<BackgroundMedia> {
-    let (kind, ext) = match classify_by_extension(&path) {
+pub async fn pick_background_media(
+    window: tauri::Window,
+    app: AppHandle,
+) -> Result<Option<BackgroundMedia>> {
+    use crate::file_dialogs::{pick_one, Filter};
+    let filters = [
+        Filter {
+            name: "画像",
+            extensions: &["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"],
+        },
+        Filter {
+            name: "動画",
+            extensions: &["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv"],
+        },
+    ];
+    let Some(picked) = pick_one(&window, &filters) else {
+        return Ok(None);
+    };
+    import_background_media_from(&app, &picked.to_string())
+        .await
+        .map(Some)
+}
+
+/// 選んだファイルを `app_data_dir()/backgrounds/` にコピーし、種類判定した上でコピー後の絶対パスを返す。
+/// サイズ上限は設けない（コピーは非同期なのでUIをブロックしない）。
+async fn import_background_media_from(app: &AppHandle, path: &str) -> Result<BackgroundMedia> {
+    let (kind, ext) = match classify_by_extension(path) {
         Some(v) => v,
         None => {
-            let header = peek_file_header(&app, &path).await?;
+            let header = peek_file_header(app, path).await?;
             classify_by_magic_bytes(&header)
-                .ok_or_else(|| Error::Invalid(format!("対応していないファイル形式です: {path}")))?
+                .ok_or_else(|| Error::Invalid("対応していないファイル形式です".into()))?
         }
     };
 
@@ -91,7 +114,7 @@ pub async fn import_background_media(app: AppHandle, path: String) -> Result<Bac
     let file_name = format!("{}.{ext}", uuid::Uuid::new_v4());
     let dest_path = backgrounds_dir.join(&file_name);
 
-    copy_media_file(&app, &path, &dest_path).await?;
+    copy_media_file(app, path, &dest_path).await?;
 
     Ok(BackgroundMedia {
         kind,
@@ -296,11 +319,27 @@ pub async fn trust_summaly_proxy(state: State<'_, AppState>, expected_url: Strin
     Ok(())
 }
 
-/// ローカル音声ファイルを data URL(base64)へ変換する（通知音設定用）。
+/// 音声ファイルを Rust 側のダイアログで選ばせ、data URL(base64)にして返す(通知音設定用。Issue #612)。
+/// キャンセルなら `None`。
 #[tauri::command]
 #[specta::specta]
-pub async fn read_audio_data_url(app: AppHandle, path: String) -> Result<String> {
-    read_file_as_data_url(&app, &path, MAX_NOTIFY_SOUND_BYTES, guess_audio_mime).await
+pub async fn pick_notify_sound(window: tauri::Window, app: AppHandle) -> Result<Option<String>> {
+    use crate::file_dialogs::{pick_one, Filter};
+    let filters = [Filter {
+        name: "音声",
+        extensions: &["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"],
+    }];
+    let Some(picked) = pick_one(&window, &filters) else {
+        return Ok(None);
+    };
+    read_file_as_data_url(
+        &app,
+        &picked.to_string(),
+        MAX_NOTIFY_SOUND_BYTES,
+        guess_audio_mime,
+    )
+    .await
+    .map(Some)
 }
 
 /// ファイルを読む共通処理。

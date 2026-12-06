@@ -396,17 +396,21 @@ export const commands = {
 	 *  `expected_url` は設定画面が保存した取得先で、いま保存されている値と違えば拒否する。
 	 */
 	trustSummalyProxy: (expectedUrl: string) => typedError<null, Error>(__TAURI_INVOKE("trust_summaly_proxy", { expectedUrl })),
-	/**  ローカル音声ファイルを data URL(base64)へ変換する（通知音設定用）。 */
-	readAudioDataUrl: (path: string) => typedError<string, Error>(__TAURI_INVOKE("read_audio_data_url", { path })),
 	/**
-	 *  背景画像/動画として選んだファイルを `app_data_dir()/backgrounds/` にコピーし、
-	 *  種類判定した上でコピー後の絶対パスを返す。`backgroundKind`/`backgroundPath` の永続化は
-	 *  フロント側の「保存」(`setUiPrefs`)まで行われないため、ここでは旧ファイルの削除は行わない
-	 *  (未保存のまま閉じられた場合に備えて残しておく)。使われなくなった旧ファイルは起動時の
-	 *  `gc_unused_background_files` でまとめて掃除する。
-	 *  サイズ上限は設けない（コピーは非同期コマンドなのでUIをブロックしない）。
+	 *  音声ファイルを Rust 側のダイアログで選ばせ、data URL(base64)にして返す(通知音設定用。Issue #612)。
+	 *  キャンセルなら `None`。
 	 */
-	importBackgroundMedia: (path: string) => typedError<BackgroundMedia, Error>(__TAURI_INVOKE("import_background_media", { path })),
+	pickNotifySound: () => typedError<string | null, Error>(__TAURI_INVOKE("pick_notify_sound")),
+	/**
+	 *  背景画像/動画を Rust 側のダイアログで選ばせ、`backgrounds/` へコピーする(Issue #612)。キャンセルなら `None`。
+	 *  `backgroundKind`/`backgroundPath` の永続化はフロント側の「保存」(`setUiPrefs`)まで行われないため、
+	 *  ここでは旧ファイルの削除は行わない(未保存のまま閉じられた場合に備えて残しておく)。
+	 *  使われなくなった旧ファイルは起動時の `gc_unused_background_files` でまとめて掃除する。
+	 */
+	pickBackgroundMedia: () => typedError<{
+	kind: BackgroundKind,
+	absolutePath: string,
+} | null, Error>(__TAURI_INVOKE("pick_background_media")),
 	/**
 	 *  通知音を鳴らす。choice は プリセットID / data URL(カスタム音声)。
 	 *  失敗しても通知フロー全体を止めないため、常に Ok を返す(失敗はログのみ)。
