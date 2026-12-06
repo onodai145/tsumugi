@@ -37,6 +37,8 @@ struct Entry {
 #[derive(Default)]
 struct Inner {
     entries: HashMap<String, Entry>,
+    /// 場所 → 識別子。同じ場所を登録し直したときに、新しい識別子を作らず同じものを返す。
+    by_location: HashMap<String, String>,
     /// 登録の順。上限を超えたら先頭(最も古いもの)から消す。
     order: VecDeque<String>,
 }
@@ -52,15 +54,28 @@ fn not_granted() -> Error {
 
 impl FileGrants {
     /// 場所と表示名を登録して、画面に返す形にする。
+    /// すでに登録済みの場所なら、新しい識別子を作らず、同じ識別子を返して一番新しい扱いにする。
+    /// 画面がクリップボードの読み取りを繰り返しても、許可が増えて、利用者が選んだ添付が追い出されないようにする。
     pub fn grant(&self, location: String, name: String) -> GrantedFile {
-        let id = uuid::Uuid::new_v4().to_string();
         let mut inner = self.inner.lock().unwrap();
+        if let Some(id) = inner.by_location.get(&location).cloned() {
+            if let Some(entry) = inner.entries.get(&id) {
+                let name = entry.name.clone();
+                inner.order.retain(|x| x != &id);
+                inner.order.push_back(id.clone());
+                return GrantedFile { id, name };
+            }
+        }
+        let id = uuid::Uuid::new_v4().to_string();
         while inner.order.len() >= MAX_GRANTS {
             if let Some(oldest) = inner.order.pop_front() {
-                inner.entries.remove(&oldest);
+                if let Some(evicted) = inner.entries.remove(&oldest) {
+                    inner.by_location.remove(&evicted.location);
+                }
             }
         }
         inner.order.push_back(id.clone());
+        inner.by_location.insert(location.clone(), id.clone());
         inner.entries.insert(
             id.clone(),
             Entry {
@@ -165,7 +180,7 @@ mod tests {
     fn ids_are_unique_and_do_not_contain_the_path() {
         let g = FileGrants::default();
         let a = g.grant("/secret/dir/a.txt".into(), "a.txt".into());
-        let b = g.grant("/secret/dir/a.txt".into(), "a.txt".into());
+        let b = g.grant("/secret/dir/b.txt".into(), "b.txt".into());
         assert_ne!(a.id, b.id);
         assert!(!a.id.contains("secret"));
         assert_eq!(a.id.len(), 36); // UUID v4 の文字列
@@ -181,6 +196,58 @@ mod tests {
         }
         assert!(g.resolve(&first.id).is_err(), "最初の1件は消えているはず");
         assert!(g.resolve(&last.unwrap().id).is_ok());
+    }
+
+    #[test]
+    fn granting_the_same_location_again_returns_the_same_id() {
+        let g = FileGrants::default();
+        let a = g.grant("/x/a.png".into(), "a.png".into());
+        let b = g.grant("/x/a.png".into(), "a.png".into());
+        assert_eq!(a, b);
+        assert_eq!(g.resolve(&a.id).unwrap(), "/x/a.png");
+    }
+
+    #[test]
+    fn repeated_grants_of_one_location_do_not_evict_other_grants() {
+        // 画面がクリップボードの読み取りを繰り返しても、利用者が選んだ添付が追い出されない(Issue #612 のレビュー指摘)。
+        let g = FileGrants::default();
+        let keep = g.grant("/keep".into(), "keep".into());
+        for _ in 0..(MAX_GRANTS * 2) {
+            g.grant("/same".into(), "same".into());
+        }
+        assert!(g.resolve(&keep.id).is_ok());
+    }
+
+    #[test]
+    fn a_regranted_location_becomes_the_newest() {
+        let g = FileGrants::default();
+        let oldest = g.grant("/0".into(), "0".into());
+        let second = g.grant("/1".into(), "1".into());
+        for i in 2..MAX_GRANTS {
+            g.grant(format!("/{i}"), format!("{i}"));
+        }
+        // 上限ちょうどの状態で、一番古い場所を登録し直す: 古い順が入れ替わる。
+        let again = g.grant("/0".into(), "0".into());
+        assert_eq!(again.id, oldest.id);
+        g.grant("/new".into(), "new".into());
+        assert!(g.resolve(&oldest.id).is_ok(), "登録し直したので残るはず");
+        assert!(
+            g.resolve(&second.id).is_err(),
+            "代わりに2番目に古いものが消える"
+        );
+    }
+
+    #[test]
+    fn an_evicted_location_can_be_granted_again() {
+        let g = FileGrants::default();
+        let first = g.grant("/0".into(), "0".into());
+        for i in 1..=MAX_GRANTS {
+            g.grant(format!("/{i}"), format!("{i}"));
+        }
+        assert!(g.resolve(&first.id).is_err());
+        let again = g.grant("/0".into(), "0".into());
+        assert_ne!(again.id, first.id);
+        assert!(g.resolve(&again.id).is_ok());
     }
 
     #[test]
