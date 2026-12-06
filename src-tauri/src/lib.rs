@@ -3,6 +3,8 @@
 
 mod api;
 mod attribution;
+#[cfg(test)]
+mod capability_config;
 #[cfg(desktop)]
 mod clipboard_owner;
 mod commands;
@@ -674,6 +676,29 @@ mod specta_export {
         assert!(
             ts.contains("followersCount"),
             "User.followers_count should be camelCase"
+        );
+        // Issue #612: コマンドは画面からパスを受け取らない。ファイルは FileGrants の識別子で扱う。
+        // 正規表現が空振りして素通りしないよう、見つかったコマンドの数も確かめる。
+        let command_re = regex::Regex::new(r"(?m)^\t(\w+): \(([^)]*)\) =>").unwrap();
+        let mut checked = 0;
+        for cap in command_re.captures_iter(&ts) {
+            checked += 1;
+            for param in cap[2].split(',') {
+                let name = param.trim().split(':').next().unwrap_or("").trim();
+                assert!(
+                    !matches!(name, "path" | "paths" | "filePath" | "filePaths"),
+                    "command `{}` takes a path argument `{name}`: use a FileGrants id instead",
+                    &cap[1]
+                );
+            }
+        }
+        assert!(
+            checked > 100,
+            "コマンドの検査が空振りしている({checked} 件)"
+        );
+        assert!(
+            !ts.contains("filePaths"),
+            "共有の型にパスが残っている(SharedContent は files を持つ)"
         );
         // token を戻り値に含めていないこと（型に token フィールドが無い）
         assert!(
