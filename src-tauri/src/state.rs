@@ -179,6 +179,8 @@ pub struct AppState {
     pub speech: std::sync::Arc<crate::tts::manager::SpeechManager>,
     /// 内蔵 VOICEVOX CORE(Issue #625 段階2)。既定は非対応(`unconfigured`)で、起動時に `with_speech_core` で差し替える。
     pub speech_core: std::sync::Arc<crate::tts::voicevox::SpeechCore>,
+    /// 画面に渡さないファイルの許可の表(Issue #612 2本目)。画面はここの識別子でしかファイルを指せない。
+    pub file_grants: crate::file_grants::FileGrants,
     /// MCPサーバーの実行状態と、実行中のサーバーが読むトークン(Issue #557)。デスクトップのみ。
     #[cfg(desktop)]
     pub mcp: crate::mcp::server::McpRuntime,
@@ -310,6 +312,7 @@ impl AppState {
             local_models: std::sync::Arc::new(crate::translate::LocalModels::unconfigured()),
             speech: std::sync::Arc::new(crate::tts::manager::SpeechManager::new()),
             speech_core: std::sync::Arc::new(crate::tts::voicevox::SpeechCore::unconfigured()),
+            file_grants: Default::default(),
             #[cfg(desktop)]
             mcp: Default::default(),
             cache,

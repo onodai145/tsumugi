@@ -1,0 +1,225 @@
+//! 画面(WebView)に渡さないファイルの置き場(Issue #612 2本目)。
+//!
+//! 読み込みを許すファイルは、Rust 側がここに登録し、画面には識別子と表示名だけを返す。
+//! 画面は識別子でしかファイルを指せないので、パスを自分で作って読ませることができない。
+//! 登録されるのは、利用者が Rust 側のダイアログで選んだもの、Android の共有で受け取ったもの、
+//! クリップボードの持ち主の確認を通ったものだけ。起動中だけ持ち、上限を超えたら古いものから消す。
+
+use crate::error::{Error, Result};
+use serde::Serialize;
+use specta::Type;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+
+/// 登録できる件数。超えたら古いものから消す。
+pub const MAX_GRANTS: usize = 256;
+/// 識別子が見つからないときのエラーのコード(`Error::Invalid` の文言)。画面が見て、選び直しを促す。
+pub const FILE_NOT_GRANTED: &str = "FILE_NOT_GRANTED";
+/// 提案するファイル名の最大の長さ(文字数)。
+const MAX_SUGGESTED_NAME_CHARS: usize = 128;
+/// 提案する名前が空になったときの名前。
+const FALLBACK_SUGGESTED_NAME: &str = "download";
+
+/// 画面に返す、許可済みファイルの識別子と表示名。パスは含まない。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantedFile {
+    pub id: String,
+    pub name: String,
+}
+
+struct Entry {
+    /// パス、または Android の `content://` URI。画面には渡さない。
+    location: String,
+    name: String,
+}
+
+#[derive(Default)]
+struct Inner {
+    entries: HashMap<String, Entry>,
+    /// 登録の順。上限を超えたら先頭(最も古いもの)から消す。
+    order: VecDeque<String>,
+}
+
+#[derive(Default)]
+pub struct FileGrants {
+    inner: Mutex<Inner>,
+}
+
+fn not_granted() -> Error {
+    Error::Invalid(FILE_NOT_GRANTED.into())
+}
+
+impl FileGrants {
+    /// 場所と表示名を登録して、画面に返す形にする。
+    pub fn grant(&self, location: String, name: String) -> GrantedFile {
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut inner = self.inner.lock().unwrap();
+        while inner.order.len() >= MAX_GRANTS {
+            if let Some(oldest) = inner.order.pop_front() {
+                inner.entries.remove(&oldest);
+            }
+        }
+        inner.order.push_back(id.clone());
+        inner.entries.insert(
+            id.clone(),
+            Entry {
+                location,
+                name: name.clone(),
+            },
+        );
+        GrantedFile { id, name }
+    }
+
+    /// 識別子から、読むべき場所を取り出す。何度でも呼べる。
+    pub fn resolve(&self, id: &str) -> Result<String> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .entries
+            .get(id)
+            .map(|e| e.location.clone())
+            .ok_or_else(not_granted)
+    }
+
+    /// 識別子から、登録時の表示名を取り出す。
+    pub fn name_of(&self, id: &str) -> Result<String> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .entries
+            .get(id)
+            .map(|e| e.name.clone())
+            .ok_or_else(not_granted)
+    }
+}
+
+fn is_separator(c: char) -> bool {
+    c == '/' || c == '\\'
+}
+
+/// 場所(パスまたは URI)の最後の区切り以降を、表示名にする。空なら `file`。
+pub fn name_from_location(location: &str) -> String {
+    let last = location.rsplit(is_separator).next().unwrap_or("");
+    if last.is_empty() {
+        "file".to_string()
+    } else {
+        last.to_string()
+    }
+}
+
+/// 制御文字と、見た目を偽装できる文字(右から左への上書きなど)。
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+        )
+}
+
+/// 画面が提案する保存名を、ファイル名だけに整える。区切り文字より前を捨て、制御文字などを除き、
+/// 先頭と末尾の `.` と空白を取り、128 文字までにする。空になったら `download`。
+pub fn sanitize_suggested_name(name: &str) -> String {
+    let base = name.rsplit(is_separator).next().unwrap_or("");
+    let cleaned: String = base.chars().filter(|c| !is_unsafe_char(*c)).collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    let limited: String = trimmed.chars().take(MAX_SUGGESTED_NAME_CHARS).collect();
+    if limited.is_empty() {
+        FALLBACK_SUGGESTED_NAME.to_string()
+    } else {
+        limited
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grant_then_resolve_returns_the_location_and_name() {
+        let g = FileGrants::default();
+        let f = g.grant("/home/u/a.png".into(), "a.png".into());
+        assert_eq!(f.name, "a.png");
+        assert_eq!(g.resolve(&f.id).unwrap(), "/home/u/a.png");
+        assert_eq!(g.name_of(&f.id).unwrap(), "a.png");
+    }
+
+    #[test]
+    fn the_same_id_can_be_used_repeatedly() {
+        let g = FileGrants::default();
+        let f = g.grant("/x".into(), "x".into());
+        assert!(g.resolve(&f.id).is_ok());
+        assert!(g.resolve(&f.id).is_ok());
+    }
+
+    #[test]
+    fn unknown_id_is_file_not_granted() {
+        let g = FileGrants::default();
+        let err = g.resolve("no-such-id").unwrap_err();
+        assert!(
+            matches!(err, Error::Invalid(ref m) if m == FILE_NOT_GRANTED),
+            "{err:?}"
+        );
+        assert!(g.name_of("no-such-id").is_err());
+    }
+
+    #[test]
+    fn ids_are_unique_and_do_not_contain_the_path() {
+        let g = FileGrants::default();
+        let a = g.grant("/secret/dir/a.txt".into(), "a.txt".into());
+        let b = g.grant("/secret/dir/a.txt".into(), "a.txt".into());
+        assert_ne!(a.id, b.id);
+        assert!(!a.id.contains("secret"));
+        assert_eq!(a.id.len(), 36); // UUID v4 の文字列
+    }
+
+    #[test]
+    fn the_oldest_grant_is_evicted_beyond_the_cap() {
+        let g = FileGrants::default();
+        let first = g.grant("/0".into(), "0".into());
+        let mut last = None;
+        for i in 1..=MAX_GRANTS {
+            last = Some(g.grant(format!("/{i}"), format!("{i}")));
+        }
+        assert!(g.resolve(&first.id).is_err(), "最初の1件は消えているはず");
+        assert!(g.resolve(&last.unwrap().id).is_ok());
+    }
+
+    #[test]
+    fn name_from_location_takes_the_last_segment() {
+        assert_eq!(name_from_location("/home/u/a b.png"), "a b.png");
+        assert_eq!(name_from_location("C:\\Users\\me\\x.txt"), "x.txt");
+        assert_eq!(name_from_location("content://media/external/file/42"), "42");
+        assert_eq!(name_from_location(""), "file");
+        assert_eq!(name_from_location("/dir/"), "file");
+    }
+
+    #[test]
+    fn sanitize_keeps_only_the_file_name() {
+        assert_eq!(sanitize_suggested_name("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize_suggested_name("C:\\Users\\me\\a.png"), "a.png");
+        assert_eq!(sanitize_suggested_name("dir/"), "download");
+        assert_eq!(sanitize_suggested_name(".."), "download");
+        assert_eq!(sanitize_suggested_name(""), "download");
+        assert_eq!(sanitize_suggested_name("   "), "download");
+        assert_eq!(sanitize_suggested_name(".hidden"), "hidden");
+        assert_eq!(sanitize_suggested_name("report.pdf"), "report.pdf");
+    }
+
+    #[test]
+    fn sanitize_removes_control_and_bidi_override_characters() {
+        assert_eq!(sanitize_suggested_name("名前\u{0}.png"), "名前.png");
+        assert_eq!(sanitize_suggested_name("a\nb\tc.txt"), "abc.txt");
+        assert_eq!(
+            sanitize_suggested_name("fake\u{202E}gnp.exe"),
+            "fakegnp.exe"
+        );
+        assert_eq!(sanitize_suggested_name("\u{FEFF}x.txt"), "x.txt");
+    }
+
+    #[test]
+    fn sanitize_limits_the_length_in_characters() {
+        let long = format!("{}.png", "あ".repeat(300));
+        let out = sanitize_suggested_name(&long);
+        assert_eq!(out.chars().count(), 128);
+        assert!(out.starts_with("ああ"));
+    }
+}

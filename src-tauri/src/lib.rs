@@ -12,6 +12,7 @@ mod domain;
 mod error;
 mod events;
 mod fence;
+mod file_grants;
 mod filter;
 mod main_window;
 mod mcp;
