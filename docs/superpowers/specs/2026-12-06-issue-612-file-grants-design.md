@@ -83,7 +83,7 @@ WebView から渡された任意のパスを、検証せずに読み書きする
 | `get_pending_share() -> Option<ShareReceived>`(パスを含む) | `get_pending_share() -> Option<SharedContent { text, files: Vec<GrantedFile> }>`。`ShareReceived`(パスを持つ)は Rust 内部だけで使う |
 | 画面のダイアログ + `read_audio_data_url(path)` | `pick_notify_sound() -> Option<String>`(data URL)。`read_audio_data_url` は削除 |
 | 画面のダイアログ + `import_background_media(path)` | `pick_background_media() -> Option<BackgroundMedia>` |
-| 画面のダイアログ + `export_settings(path)` | `export_settings() -> bool`(保存したら `true`、キャンセルなら `false`) |
+| 画面のダイアログ + `export_settings(path)` | `export_settings(suggested_name) -> bool`(保存したら `true`、キャンセルなら `false`。名前は日付入りの提案で、Rust 側でファイル名だけに整える) |
 | 画面のダイアログ + `inspect_settings_file(path)` と `import_settings(path)` | `pick_settings_import() -> Option<SettingsImportPick { file, preview }>`、`import_settings(file_id)`。`inspect_settings_file` は削除 |
 | 画面のダイアログ + `save_url_to_file(url, path)` | `save_url_to_file(url, suggested_name) -> bool` |
 

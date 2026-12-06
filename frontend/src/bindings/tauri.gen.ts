@@ -480,12 +480,24 @@ export const commands = {
 	renoteMuteUser: (accountId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("renote_mute_user", { accountId, userId })),
 	/**  ユーザーのリノートミュートを解除する。 */
 	unrenoteMuteUser: (accountId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("unrenote_mute_user", { accountId, userId })),
-	/**  設定を `path` に書き出す。Androidでは `path` は `content://` URI でもよい。 */
-	exportSettings: (path: string) => typedError<null, Error>(__TAURI_INVOKE("export_settings", { path })),
-	/**  設定ファイルを検証して概要を返す。何も書き込まない。 */
-	inspectSettingsFile: (path: string) => typedError<ImportPreview, Error>(__TAURI_INVOKE("inspect_settings_file", { path })),
-	/**  設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。 */
-	importSettings: (path: string) => typedError<ImportResult, Error>(__TAURI_INVOKE("import_settings", { path })),
+	/**
+	 *  設定を、Rust 側の保存ダイアログで選ばれた場所に書き出す(Issue #612)。`suggested_name` は日付入りの提案で、
+	 *  ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。Android では保存先は `content://` でもよい。
+	 */
+	exportSettings: (suggestedName: string) => typedError<boolean, Error>(__TAURI_INVOKE("export_settings", { suggestedName })),
+	/**
+	 *  設定ファイルを Rust 側のダイアログで選ばせ、検証して概要を返す。何も書き込まない(Issue #612)。
+	 *  キャンセルなら `None`。検証に通ったときだけ、許可の表に登録する。
+	 */
+	pickSettingsImport: () => typedError<{
+	file: GrantedFile,
+	preview: ImportPreview,
+} | null, Error>(__TAURI_INVOKE("pick_settings_import")),
+	/**
+	 *  選んだ設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。
+	 *  確認から読み込みの間にファイルが変わっても、ここで読み直して検証してから取り込む。
+	 */
+	importSettings: (fileId: string) => typedError<ImportResult, Error>(__TAURI_INVOKE("import_settings", { fileId })),
 	/**  トークンを持たないアカウントのID一覧。UIの「要ログイン」表示に使う。 */
 	accountsWithoutToken: () => typedError<string[], Error>(__TAURI_INVOKE("accounts_without_token")),
 	/**  自分のクリップ一覧を取得。 */
@@ -1339,6 +1351,12 @@ export type ScheduledPostPosted = {
 export type SearchCapabilities = {
 	/**  日時範囲の指定に対応しているか。 */
 	dateRange: boolean,
+};
+
+/**  `pick_settings_import` の戻り値。許可の表の識別子と、検証した概要。 */
+export type SettingsImportPick = {
+	file: GrantedFile,
+	preview: ImportPreview,
 };
 
 /**  共有で受け取った内容を、画面に返す形にしたもの。パスは含まず、許可の表の識別子と表示名だけを持つ。 */

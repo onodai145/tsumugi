@@ -3,12 +3,15 @@
 
 use crate::commands::mute::{apply_mute_config, read_file_bytes, write_file_bytes};
 use crate::error::{Error, Result};
+use crate::file_grants::GrantedFile;
 use crate::session::AccountManager;
 use crate::state::AppState;
 use crate::store::settings::SettingsData;
 use crate::store::settings_transfer::{
     build_export, parse_export, plan_import, ExportFile, ImportPlan, ImportPreview, ImportResult,
 };
+use serde::Serialize;
+use specta::Type;
 use tauri::{AppHandle, State};
 
 fn now_rfc3339() -> String {
@@ -123,38 +126,71 @@ pub(crate) fn accounts_without_token_ids(state: &AppState) -> Result<Vec<String>
     Ok(ids)
 }
 
-/// 設定を `path` に書き出す。Androidでは `path` は `content://` URI でもよい。
+/// 設定を、Rust 側の保存ダイアログで選ばれた場所に書き出す(Issue #612)。`suggested_name` は日付入りの提案で、
+/// ファイル名だけに整える。保存したら `true`、キャンセルなら `false`。Android では保存先は `content://` でもよい。
 #[tauri::command]
 #[specta::specta]
 pub async fn export_settings(
+    window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
-    path: String,
-) -> Result<()> {
+    suggested_name: String,
+) -> Result<bool> {
+    use crate::file_dialogs::{pick_save, Filter};
+    let name = crate::file_grants::sanitize_suggested_name(&suggested_name);
+    let filters = [Filter {
+        name: "JSON",
+        extensions: &["json"],
+    }];
+    let Some(dest) = pick_save(&window, &name, &filters) else {
+        return Ok(false);
+    };
     let bytes = export_settings_bytes(&state)?;
-    write_file_bytes(&app, &path, &bytes).await
+    write_file_bytes(&app, &dest.to_string(), &bytes).await?;
+    Ok(true)
 }
 
-/// 設定ファイルを検証して概要を返す。何も書き込まない。
+/// `pick_settings_import` の戻り値。許可の表の識別子と、検証した概要。
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsImportPick {
+    pub file: GrantedFile,
+    pub preview: ImportPreview,
+}
+
+/// 設定ファイルを Rust 側のダイアログで選ばせ、検証して概要を返す。何も書き込まない(Issue #612)。
+/// キャンセルなら `None`。検証に通ったときだけ、許可の表に登録する。
 #[tauri::command]
 #[specta::specta]
-pub async fn inspect_settings_file(
+pub async fn pick_settings_import(
+    window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
-    path: String,
-) -> Result<ImportPreview> {
-    let bytes = read_file_bytes(&app, &path).await?;
-    inspect_settings_bytes(&state, &bytes)
+) -> Result<Option<SettingsImportPick>> {
+    use crate::file_dialogs::{grant_picked, pick_one, Filter};
+    let filters = [Filter {
+        name: "JSON",
+        extensions: &["json"],
+    }];
+    let Some(picked) = pick_one(&window, &filters) else {
+        return Ok(None);
+    };
+    let bytes = read_file_bytes(&app, &picked.to_string()).await?;
+    let preview = inspect_settings_bytes(&state, &bytes)?;
+    let file = grant_picked(&app, &state.file_grants, &picked);
+    Ok(Some(SettingsImportPick { file, preview }))
 }
 
-/// 設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。
+/// 選んだ設定ファイルを読み込み、現在の設定を置き換える。呼び出し元はこのあとWebViewをリロードする。
+/// 確認から読み込みの間にファイルが変わっても、ここで読み直して検証してから取り込む。
 #[tauri::command]
 #[specta::specta]
 pub async fn import_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    path: String,
+    file_id: String,
 ) -> Result<ImportResult> {
+    let path = state.file_grants.resolve(&file_id)?;
     let bytes = read_file_bytes(&app, &path).await?;
     import_settings_bytes(&state, &bytes).await
 }

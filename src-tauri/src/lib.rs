@@ -170,7 +170,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::mute::renote_mute_user,
             commands::mute::unrenote_mute_user,
             commands::settings_transfer::export_settings,
-            commands::settings_transfer::inspect_settings_file,
+            commands::settings_transfer::pick_settings_import,
             commands::settings_transfer::import_settings,
             commands::settings_transfer::accounts_without_token,
             commands::clip::list_clips,
