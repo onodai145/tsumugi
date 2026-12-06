@@ -79,10 +79,14 @@ pub fn observe<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Observation {
         });
     });
     if scheduled.is_err() {
+        log::warn!("クリップボードの持ち主を調べられませんでした(メインスレッドに依頼できません)。拒否します");
         return fail_closed;
     }
     rx.recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap_or(fail_closed)
+        .unwrap_or_else(|_| {
+            log::warn!("クリップボードの持ち主を調べられませんでした(2 秒で応答なし)。拒否します");
+            fail_closed
+        })
 }
 
 /// Windows: `GetClipboardOwner` のプロセスが、このアプリ自身かその子孫(WebView2)なら自分のもの。

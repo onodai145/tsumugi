@@ -7,7 +7,7 @@
   import Dropdown from "./Dropdown.svelte";
   import DrivePicker from "./DrivePicker.svelte";
   import Modal from "./Modal.svelte";
-  import { commands, unwrap, unwrapAcc, formatError, vibrate } from "../lib/ipc";
+  import { commands, unwrap, unwrapAcc, formatError, vibrate, fileErrorMessage } from "../lib/ipc";
   import { isMobilePlatform } from "../lib/platform";
   import type { GrantedFile } from "../bindings/tauri.gen";
   import { CalendarClock, FileText, ImagePlus, ListChecks, SmilePlus, X } from "@lucide/svelte";
@@ -836,7 +836,7 @@
               : await unwrap(commands.uploadFile(accountId, a.fileId));
         } catch (e) {
           failedAttachmentId = a.id;
-          err = String(e).includes("FILE_NOT_GRANTED") ? "ファイルを選び直してください" : String(e);
+          err = fileErrorMessage(e);
           return;
         } finally {
           uploadingAttachmentId = null;

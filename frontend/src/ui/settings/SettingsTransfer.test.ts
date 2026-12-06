@@ -152,6 +152,23 @@ describe("SettingsTransfer: インポート", () => {
     expect(screen.queryByText(/現在の設定とカラムは置き換えられます/)).toBeNull();
   });
 
+  it("許可が消えていたら(FILE_NOT_GRANTED)、生のコードではなくファイルを選び直す案内を出す", async () => {
+    vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
+    vi.spyOn(commands, "importSettings").mockResolvedValue({
+      status: "error",
+      error: { kind: "invalid", message: "FILE_NOT_GRANTED" },
+    } as never);
+    render(SettingsTransfer, { props: { reload } });
+    await fireEvent.click(screen.getByText("インポート…"));
+    await vi.waitFor(() => expect(screen.getByText(/カラム3件/)).toBeTruthy());
+
+    await fireEvent.click(screen.getByText("インポート"));
+
+    await vi.waitFor(() => expect(screen.getByText(/ファイルを選び直してください/)).toBeTruthy());
+    expect(screen.queryByText(/FILE_NOT_GRANTED/)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("取り込みに失敗したらリロードせず、エラーを表示する", async () => {
     vi.spyOn(commands, "pickSettingsImport").mockResolvedValue(picked());
     vi.spyOn(commands, "importSettings").mockResolvedValue({

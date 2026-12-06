@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "../ConfirmDialog.svelte";
-  import { commands, unwrap, type ImportPreview } from "../../lib/ipc";
+  import { commands, unwrap, fileErrorMessage, type ImportPreview } from "../../lib/ipc";
 
   // 設定のインポート一式(ボタン・ファイル選択・確認ダイアログ・取り込み・リロード)。
   // 設定タブ(SettingsTransfer)と、アカウント0件の新規インストール時のアカウント追加画面で共有する。
@@ -70,7 +70,7 @@
       await unwrap(commands.importSettings(fileId));
       reload();
     } catch (e) {
-      onerror?.(String(e));
+      onerror?.(fileErrorMessage(e));
     } finally {
       busy = false;
     }

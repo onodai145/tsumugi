@@ -92,13 +92,13 @@ WebView から渡された任意のパスを、検証せずに読み書きする
 
 ### ダイアログ
 
-- `tauri-plugin-dialog` の Rust の API(`FileDialogBuilder`)を、`tauri::async_runtime::spawn_blocking` の中で使う。デスクトップでは親の窓を指定する。
+- `tauri-plugin-dialog` の Rust の API(`FileDialogBuilder`)の `blocking_*` を、非同期のコマンドの中で直接呼ぶ(プラグイン自身のコマンドと同じ)。ダイアログが開いている間、非同期の作業用スレッドを 1 本使う。デスクトップでは親の窓を指定する。
 - フィルターは今のとおり。**添付にはフィルターを付けない**(Android で写真ピッカーに飛ばされ、元のファイル名を失うため。`ComposeBar.svelte` の既存の注意書きのとおり)。
 - 表示名は `app.path().file_name()`(Android では ContentResolver が本来の名前を返す)。
 
 ### 保存系の順番
 
-- **`save_url_to_file`**: 保存ダイアログ → `fetch_guarded_bytes` で取得 → 書き込み。キャンセルなら通信しない。取得に失敗したらファイルを作らない。`suggested_name` は、Rust 側でファイル名だけに整える(区切り文字と制御文字を除き、128 文字まで。空なら `download`)。
+- **`save_url_to_file`**: 保存ダイアログ → `fetch_guarded_bytes` で取得 → 書き込み。キャンセルなら通信しない。取得に失敗したらファイルを作らない。`suggested_name` は、Rust 側でファイル名だけに整える(区切り文字と制御文字を除き、128 文字かつ 255 バイトまで。短い拡張子は残す。空なら `download`)。
 - **`export_settings`**: 保存ダイアログ → 書き出し。
 - **`import_settings(file_id)`**: もう一度ファイルを読み、今と同じ検証をしてから読み込む。確認から読み込みの間にファイルが変わっても、読み込む中身を検証する。
 
@@ -172,7 +172,7 @@ WebView から渡された任意のパスを、検証せずに読み書きする
 | `FileGrants` | 登録、引き当て、上限で古いものが消える、未登録の識別子の拒否 |
 | 貼り付けの判定 | 持ち主の状態(自分、外部、なし)ごとに受け入れるか捨てるかを返す純粋な関数を、表で試す |
 | 登録の条件 | 通常ファイルのみ、16 件まで、ディレクトリとデバイスの拒否(既存の `file_uris_to_paths` のテストに足す) |
-| 名前の整形 | 区切り文字、制御文字、長さ、空 |
+| 名前の整形 | 区切り文字、制御文字、長さ(128 文字かつ 255 バイト。短い拡張子は残す)、空 |
 | 抜けの再発防止 | 生成された TypeScript で、コマンドが `path` の名前の文字列引数を持たないこと(`generates_frontend_bindings` に足す) |
 | 権限 | 権限の設定に `dialog:allow-open` と `dialog:allow-save` が無いこと(`csp_config.rs` と同じ流儀) |
 | フロント(Vitest) | `ComposeBar` などが、識別子と表示名だけを扱うこと。`commands` のモックを直す |

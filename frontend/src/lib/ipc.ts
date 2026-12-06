@@ -112,3 +112,10 @@ export async function fetchUrlBytes(url: string): Promise<ArrayBuffer> {
     throw e;
   }
 }
+
+/// ファイルの許可が消えていた(`FILE_NOT_GRANTED`。上限で追い出された、など)ときは、選び直す案内にする。
+/// それ以外のエラーは、そのまま文字列にする(Issue #612)。
+export function fileErrorMessage(e: unknown): string {
+  const text = String(e);
+  return text.includes("FILE_NOT_GRANTED") ? "ファイルを選び直してください" : text;
+}

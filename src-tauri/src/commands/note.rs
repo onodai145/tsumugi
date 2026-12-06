@@ -494,6 +494,8 @@ pub async fn read_clipboard_files(
         if paths.is_empty() {
             return Ok(Vec::new());
         }
+        // 確認ダイアログに、実際に添付する分だけを出すため、先に上限で切る。
+        let paths = limit_pasted(paths);
         let after = observe(&app);
         match judge(&before, &after) {
             Verdict::Reject => {
@@ -509,7 +511,7 @@ pub async fn read_clipboard_files(
             }
             Verdict::Accept => {}
         }
-        Ok(limit_pasted(paths)
+        Ok(paths
             .into_iter()
             .map(|p| crate::file_dialogs::grant_path(&app, &state.file_grants, p))
             .collect())

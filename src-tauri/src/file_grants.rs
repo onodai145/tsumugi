@@ -17,6 +17,10 @@ pub const MAX_GRANTS: usize = 256;
 pub const FILE_NOT_GRANTED: &str = "FILE_NOT_GRANTED";
 /// 提案するファイル名の最大の長さ(文字数)。
 const MAX_SUGGESTED_NAME_CHARS: usize = 128;
+/// 提案するファイル名の最大の長さ(バイト数)。多くのファイルシステムの `NAME_MAX`(255)に合わせる。
+const MAX_SUGGESTED_NAME_BYTES: usize = 255;
+/// 末尾の拡張子として残す、`.` を含む最大のバイト数。
+const MAX_KEPT_EXTENSION_BYTES: usize = 17;
 /// 提案する名前が空になったときの名前。
 const FALLBACK_SUGGESTED_NAME: &str = "download";
 
@@ -126,17 +130,52 @@ fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+            '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{061C}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{FEFF}'
         )
 }
 
+/// 文字数とバイト数の上限に収まるか。
+fn fits_name_limits(name: &str) -> bool {
+    name.chars().count() <= MAX_SUGGESTED_NAME_CHARS && name.len() <= MAX_SUGGESTED_NAME_BYTES
+}
+
+/// 上限(文字数とバイト数)に収まるよう、名前を切る。短い拡張子があれば残し、文字の途中では切らない。
+fn truncate_name(name: &str) -> String {
+    if fits_name_limits(name) {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && name.len() - i <= MAX_KEPT_EXTENSION_BYTES => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    let mut out = String::new();
+    for c in stem.chars() {
+        let chars = out.chars().count() + 1 + ext.chars().count();
+        let bytes = out.len() + c.len_utf8() + ext.len();
+        if chars > MAX_SUGGESTED_NAME_CHARS || bytes > MAX_SUGGESTED_NAME_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    // 切った末尾に `.` や空白が残ると、Windows などで黙って削られる。
+    let stem = out.trim_end_matches(['.', ' ']);
+    format!("{stem}{ext}")
+}
+
 /// 画面が提案する保存名を、ファイル名だけに整える。区切り文字より前を捨て、制御文字などを除き、
-/// 先頭と末尾の `.` と空白を取り、128 文字までにする。空になったら `download`。
+/// 先頭と末尾の `.` と空白を取り、128 文字かつ 255 バイトまでにする(短い拡張子は残す)。
+/// 空になったら `download`。
 pub fn sanitize_suggested_name(name: &str) -> String {
     let base = name.rsplit(is_separator).next().unwrap_or("");
     let cleaned: String = base.chars().filter(|c| !is_unsafe_char(*c)).collect();
     let trimmed = cleaned.trim().trim_matches('.').trim();
-    let limited: String = trimmed.chars().take(MAX_SUGGESTED_NAME_CHARS).collect();
+    let limited = truncate_name(trimmed);
     if limited.is_empty() {
         FALLBACK_SUGGESTED_NAME.to_string()
     } else {
@@ -284,9 +323,39 @@ mod tests {
 
     #[test]
     fn sanitize_limits_the_length_in_characters() {
-        let long = format!("{}.png", "あ".repeat(300));
+        let long = format!("{}.png", "a".repeat(300));
         let out = sanitize_suggested_name(&long);
         assert_eq!(out.chars().count(), 128);
+        assert!(out.ends_with(".png"), "拡張子は残る: {out}");
+    }
+
+    #[test]
+    fn sanitize_limits_the_length_in_bytes_and_keeps_the_extension() {
+        // 日本語は 1 文字 3 バイト。128 文字に収まっても 255 バイト(NAME_MAX)を超えるので、バイトでも切る。
+        let long = format!("{}.png", "あ".repeat(300));
+        let out = sanitize_suggested_name(&long);
+        assert!(out.len() <= 255, "{} bytes", out.len());
+        assert!(out.ends_with(".png"), "{out}");
         assert!(out.starts_with("ああ"));
+        // 4 バイトの文字(絵文字)でも、文字の途中で切れない(切れていれば String にならず、ここまで来ない)。
+        let emoji = format!("{}.mp4", "😀".repeat(200));
+        let out = sanitize_suggested_name(&emoji);
+        assert!(out.len() <= 255, "{} bytes", out.len());
+        assert!(out.ends_with(".mp4"), "{out}");
+    }
+
+    #[test]
+    fn sanitize_trims_the_end_again_after_cutting() {
+        let name = format!("{} {}", "x".repeat(127), "y".repeat(10));
+        let out = sanitize_suggested_name(&name);
+        assert_eq!(out, "x".repeat(127));
+    }
+
+    #[test]
+    fn sanitize_removes_more_invisible_separators() {
+        assert_eq!(
+            sanitize_suggested_name("a\u{061C}b\u{2028}c\u{2029}d.txt"),
+            "abcd.txt"
+        );
     }
 }
