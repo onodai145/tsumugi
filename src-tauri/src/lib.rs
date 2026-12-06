@@ -3,6 +3,8 @@
 
 mod api;
 mod attribution;
+#[cfg(desktop)]
+mod clipboard_owner;
 mod commands;
 #[cfg(test)]
 mod csp_config;
