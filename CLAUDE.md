@@ -88,6 +88,7 @@ Don't call `Keyring.initializeNdkContext` from `MainActivity` (or initialize `nd
 
 ### frontend/src layout
 - `ui/` — Svelte components (columns, compose bar, settings, account management).
+- `ui/settings/searchIndex.ts` — 設定画面の検索インデックス(Issue #211、設計は `docs/superpowers/specs/2026-12-07-issue-211-settings-search-design.md`)。**設定項目を足す・消す・名前を変えるときは、項目に `id="field-…"` を付け、ここにも登録する**(手順はファイル先頭のコメント。`Settings.search.test.ts` がアンカーとの食い違いを検出するが、アンカーもインデックスも足し忘れた場合は検出できない)。条件付きで出る項目は、常に描画される親と同じ `anchorId` に寄せる。
 - `render/` — note content rendering (MFM, emoji, media grid).
 - `input/` — input widgets (e.g. reaction picker).
 - `lib/` — cross-cutting utilities (IPC wrapper, theme, keymap, time formatting, MFM/nyaize helpers).

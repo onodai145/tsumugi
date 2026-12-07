@@ -99,7 +99,7 @@ lucideアイコン（`size={N}` prop）の指定値が `10/12/13/14/15/16/20` �
 
 ## 9. 設定画面（`ui/settings/*Section.svelte`）
 
-`Settings.svelte` はセクション分割済み（`AccountsSection` / `LayoutSection` / `MobileSection` / `AppearanceSection` / `BackgroundSection` / `ReactionSection` / `ExternalIntegrationSection` / `DataSection` / `NotifySection` / `MuteSection` / `KeysSection` / `AboutSection` / `DeveloperSection`）。新しい設定項目を追加する際は既存のいずれかのセクションに載せるか、性質が明確に異なる場合のみ新規セクションを切る。セクション内の見出し・説明文・コントロールの縦間隔は既存セクションの実装（例: `MobileSection.svelte`）に揃える。
+`Settings.svelte` はセクション分割済み（`AccountsSection` / `LayoutSection` / `MobileSection` / `AppearanceSection` / `BackgroundSection` / `ReactionSection` / `ExternalIntegrationSection` / `DataSection` / `NotifySection` / `MuteSection` / `KeysSection` / `AboutSection` / `DeveloperSection`）。新しい設定項目を追加する際は既存のいずれかのセクションに載せるか、性質が明確に異なる場合のみ新規セクションを切る。項目を足す・消す・名前を変えるときは、設定画面の検索(Issue #211)のため、項目に `id="field-…"` を付けて `ui/settings/searchIndex.ts` にも登録する(手順はそのファイルの先頭のコメント)。セクション内の見出し・説明文・コントロールの縦間隔は既存セクションの実装（例: `MobileSection.svelte`）に揃える。
 
 選択式の入力にOSネイティブの `<select>` は使わず、`Dropdown.svelte`（値+ラベルのテーマ適用済みドロップダウン）を使う。ネイティブ`<select>`の一覧はWebKitGTK/OSが描画するためアプリのテーマ（CSS変数・カスタムテーマ）が効かない（翻訳先言語で発生、Issue #440）。
 
