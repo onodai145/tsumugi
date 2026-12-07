@@ -116,3 +116,29 @@ describe("Column タブバーの位置(Issue #577)", () => {
     expect(bottom.getByRole("menu").getAttribute("style")).not.toMatch(/top:/);
   });
 });
+
+describe("Column タブバーの折り返し(Issue #111)", () => {
+  it("タブ群は横スクロールせず、収まらないときは折り返す", () => {
+    const { container } = renderColumn();
+    const tabs = container.querySelector<HTMLElement>("[data-tabbar-group-id]")!;
+    expect(tabs.classList.contains("flex-wrap")).toBe(true);
+    expect(tabs.classList.contains("overflow-x-auto")).toBe(false);
+  });
+
+  it("メニューボタンはタブ群の外にあり、折り返しても1行目に揃う", () => {
+    const { container, getByTitle } = renderColumn();
+    const tabs = container.querySelector<HTMLElement>("[data-tabbar-group-id]")!;
+    const menu = getByTitle("メニュー");
+    expect(tabs.contains(menu)).toBe(false);
+    expect(menu.classList.contains("self-start")).toBe(true);
+    expect(menu.classList.contains("self-end")).toBe(false);
+  });
+
+  it("bottomではメニューボタンが画面端に近い最終行に揃う(モバイルのFABの固定位置と重ならないため)", () => {
+    app.ui = { ...app.ui, tabBarPosition: "bottom" };
+    const { getByTitle } = renderColumn();
+    const menu = getByTitle("メニュー");
+    expect(menu.classList.contains("self-end")).toBe(true);
+    expect(menu.classList.contains("self-start")).toBe(false);
+  });
+});
