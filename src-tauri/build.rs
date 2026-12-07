@@ -3,6 +3,36 @@
 mod llama_target;
 mod webext_build;
 
+/// `git` を実行して、標準出力の前後の空白を除いたものを返す。失敗したら `None`。
+fn git(args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git").args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8(output.stdout).ok()?.trim().to_string())
+}
+
+/// コミットが進んだら、ハッシュを埋め込み直す。
+///
+/// `rerun-if-changed` を 1 つでも出すと、cargo は列挙したファイルが変わったときしかこの
+/// スクリプトを再実行しない。HEAD と、HEAD が指すブランチの ref を見ないと、最初のビルドの
+/// ハッシュが残り続ける(AUR の `tsumugi-git` が古いハッシュを表示した)。
+/// 存在しないパスは cargo が「常に変わった」とみなして毎回再実行するので、あるものだけを出す
+/// (ref が `packed-refs` にだけある場合は、`packed-refs` が変わるのを見る)。
+fn watch_git_head() {
+    let mut names = vec!["HEAD".to_string(), "packed-refs".to_string()];
+    if let Some(branch_ref) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        names.push(branch_ref);
+    }
+    for name in names {
+        if let Some(path) = git(&["rev-parse", "--git-path", &name]) {
+            if std::path::Path::new(&path).exists() {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=llama_target.rs");
     println!("cargo:rustc-check-cfg=cfg(llama_target)");
@@ -13,15 +43,9 @@ fn main() {
         println!("cargo:rustc-cfg=llama_target");
     }
 
-    let git_hash = std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
+    let git_hash = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=TSUMUGI_GIT_HASH={git_hash}");
+    watch_git_head();
 
     // Linux の web extension は、tauri-build がリソースとして確かめる前に作る。
     // `cfg!(target_os)` はビルドする側の OS なので使わない(Linux 上の Android のビルドで失敗する)。
