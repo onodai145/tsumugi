@@ -44,15 +44,15 @@
 
 <h4 class="mb-2 mt-0 text-sm font-semibold text-muted-foreground">ノートキャッシュ</h4>
 
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-data-cache-max-notes" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">ノートキャッシュの保持件数上限(件, 0〜100000。0で無制限)</span>
   <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="number" min="0" max="100000" step="500" bind:value={noteCacheLimit} />
 </label>
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-data-cache-max-days" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">ノートキャッシュの保持日数上限(日, 0〜3650。0で無制限)</span>
   <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="number" min="0" max="3650" step="1" bind:value={noteCacheMaxAgeDays} />
 </label>
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-data-cache-max-size" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">ノートキャッシュのサイズ上限(MB, 0〜10000。0で無制限)</span>
   <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="number" min="0" max="10000" step="50" bind:value={noteCacheMaxSizeMb} />
 </label>
@@ -62,7 +62,7 @@
   (ディスク容量を圧迫する可能性があります)。
 </p>
 
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-data-startup-gap-fill" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">起動時のギャップ埋め(件, 0〜1000。0で無効)</span>
   <input class="w-[140px] rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground" type="number" min="0" max="1000" step="50" bind:value={gapFillLimit} />
 </label>

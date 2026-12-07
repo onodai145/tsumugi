@@ -252,7 +252,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">外観</h3>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-theme" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">テーマ</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each themes as t (t.id)}
@@ -267,7 +267,7 @@
   </div>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-instance-ticker" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">Instance Ticker（投稿元インスタンス表示）</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each instanceTickerOptions as t (t.id)}
@@ -286,7 +286,7 @@
   </p>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-nyaize" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">猫化</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each catModeOptions as t (t.id)}
@@ -305,7 +305,7 @@
   </p>
 </div>
 
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-appearance-avatar-radius" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">アイコンの丸み({avatarRadius}%)</span>
   <input class="w-full max-w-[320px] accent-primary" type="range" min="0" max="100" step="5" bind:value={avatarRadius} />
 </label>
@@ -322,7 +322,7 @@
 </p>
 
 {#if !isMobilePlatform}
-  <label class="mb-2.5 flex flex-col gap-1 text-sm">
+  <label id="field-appearance-ui-scale" class="mb-2.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">UIスケール({uiScale}%)</span>
     <span class="flex items-center gap-2">
       <input
@@ -352,7 +352,7 @@
   </span>
 {/snippet}
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-presets" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">プリセットテーマ</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     {#each PRESETS as p (p.id)}
@@ -374,7 +374,7 @@
   </div>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-custom-themes" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">カスタムテーマ</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     {#each customThemes as t (t.id)}
@@ -421,7 +421,7 @@
   {/if}
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-code-theme" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">コードハイライトテーマ</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     <button
@@ -459,7 +459,7 @@
   </div>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-syntax-themes" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">カスタムシンタックステーマ</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     {#each customSyntaxThemes as t (t.id)}
@@ -510,7 +510,7 @@
   {/if}
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-emoji-style" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">絵文字のスタイル</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each emojiStyles as s (s.id)}
@@ -540,7 +540,7 @@
   </p>
 </div>
 
-<label class="mb-2 flex items-center gap-2 text-sm"
+<label id="field-appearance-low-bandwidth" class="mb-2 flex items-center gap-2 text-sm"
   ><input type="checkbox" bind:checked={lowBandwidth} /> 低帯域幅モードを有効にする</label
 >
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
@@ -551,7 +551,7 @@
   インポートしても変わりません。保存すると反映されます。
 </p>
 
-<label class="mb-2 flex items-center gap-2 text-sm"
+<label id="field-appearance-mfm-animation" class="mb-2 flex items-center gap-2 text-sm"
   ><input type="checkbox" bind:checked={mfmAnimationEnabled} /> MFMアニメーション($[shake]等)を有効にする</label
 >
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
@@ -561,7 +561,7 @@
   (静的な装飾は残ります)。
 </p>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-font" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">フォント</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each fontPresets as p (p.value)}
@@ -587,7 +587,7 @@
   プレビュー: あいうえお ABCDEFG 123
 </p>
 
-<div class="mb-4 flex flex-col gap-1.5 text-sm">
+<div id="field-appearance-custom-css" class="mb-4 flex flex-col gap-1.5 text-sm">
   <label for="custom-css-input" class="text-muted-foreground">カスタムCSS</label>
   {#if app.safeMode}
     <p class="m-0 rounded-md border border-border bg-muted px-2.5 py-2 text-sm text-[var(--warning)]">

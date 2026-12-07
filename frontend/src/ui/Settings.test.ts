@@ -76,9 +76,13 @@ describe("Settings モバイルのタブ帯(Issue #450)", () => {
     expect(strip.className).toMatch(/overflow-x-auto/);
     // stickyはスクロール領域のパディング(Modal本文のp-4)の内側を基準に止まるため、
     // -top-4でパディング分を打ち消さないと、ヘッダーとの間に16pxの隙間ができて本文が透ける。
-    expect(strip.className).toMatch(/(^|\s)sticky(\s|$)/);
-    expect(strip.className).toMatch(/(^|\s)-top-4(\s|$)/);
-    expect(strip.className).not.toMatch(/(^|\s)top-0(\s|$)/);
+    // Issue #211: 検索入力とタブ帯は1つの sticky な枠(タブ帯の親)に入っている。
+    const header = strip.closest(".sticky") as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(header.className).toMatch(/(^|\s)sticky(\s|$)/);
+    expect(header.className).toMatch(/(^|\s)-top-4(\s|$)/);
+    expect(header.className).not.toMatch(/(^|\s)top-0(\s|$)/);
+    expect(header.contains(getByTestId("settings-search-input"))).toBe(true);
     const layout = getByTestId("settings-tab-layout");
     expect(strip.contains(layout)).toBe(true);
     expect(layout.getAttribute("aria-selected")).toBe("false");

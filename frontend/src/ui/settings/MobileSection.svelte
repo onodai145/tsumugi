@@ -27,7 +27,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">モバイル</h3>
 
-<label class="mb-2 flex items-center gap-2 text-sm"
+<label id="field-mobile-haptics" class="mb-2 flex items-center gap-2 text-sm"
   ><input type="checkbox" bind:checked={hapticsEnabled} /> ハプティクス(振動)を有効にする</label
 >
 <p class="mb-4 mt-0 text-xs text-muted-foreground">

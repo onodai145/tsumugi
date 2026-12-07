@@ -149,7 +149,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">背景</h3>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-background-media" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">背景メディア（画像/動画）</span>
   <div class="flex items-center gap-2.5">
     {#if backgroundKind === "image" && imagePreviewUrl}
