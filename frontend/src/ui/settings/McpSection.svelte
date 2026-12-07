@@ -150,7 +150,7 @@
 {/if}
 
 {#if status}
-  <label class="mb-2 flex items-center gap-2 text-sm">
+  <label id="field-mcp-enabled" class="mb-2 flex items-center gap-2 text-sm">
     <input
       type="checkbox"
       data-testid="mcp-enabled"
@@ -167,7 +167,7 @@
     {/if}
   </p>
 
-  <div class="mb-3.5 flex flex-col gap-1 text-sm">
+  <div id="field-mcp-accounts" class="mb-3.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">公開するアカウント(初期状態はすべてオフ)</span>
     {#each app.accounts as a (a.id)}
       <label class="flex items-center gap-2">
@@ -183,7 +183,7 @@
     {/each}
   </div>
 
-  <label class="mb-3.5 flex flex-col gap-1 text-sm">
+  <label id="field-mcp-port" class="mb-3.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">ポート(1024〜65535)</span>
     <input
       class="w-32 rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
@@ -196,7 +196,7 @@
     />
   </label>
 
-  <div class="mb-3.5 flex flex-col gap-1 text-sm">
+  <div id="field-mcp-endpoint" class="mb-3.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">エンドポイント</span>
     <div class="flex items-center gap-2">
       <code data-testid="mcp-endpoint" class="rounded-lg border border-border bg-muted px-2.5 py-2">{endpoint}</code>
@@ -206,7 +206,7 @@
     </div>
   </div>
 
-  <div class="mb-3.5 flex flex-col gap-1 text-sm">
+  <div id="field-mcp-token" class="mb-3.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">トークン(クライアントの設定に貼り付けます。他人に見せないでください)</span>
     <div class="flex flex-wrap items-center gap-2">
       <code data-testid="mcp-token" class="rounded-lg border border-border bg-muted px-2.5 py-2">
@@ -232,7 +232,7 @@
     </div>
   </div>
 
-  <div class="mb-3.5 flex flex-col gap-1 text-sm">
+  <div id="field-mcp-snippet" class="mb-3.5 flex flex-col gap-1 text-sm">
     <span class="text-muted-foreground">Claude Code に登録するコマンド</span>
     <div>
       <Button variant="outline" size="sm" data-testid="mcp-snippet-copy" onclick={copySnippet}>

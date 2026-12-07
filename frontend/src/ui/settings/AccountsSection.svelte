@@ -40,7 +40,7 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">アカウント</h3>
+<h3 id="field-accounts-list" class="mb-3.5 mt-0 text-base font-semibold">アカウント</h3>
 
 {#if app.accounts.length === 0}
   <p class="mb-3.5 mt-0 text-xs text-muted-foreground">ログイン中のアカウントはありません。</p>
@@ -84,7 +84,7 @@
   アカウントを削除すると、そのアカウントのカラム(タブ)も表示されなくなり、保存済みトークンは keyring から破棄されます。
 </p>
 
-<div class="flex justify-start">
+<div id="field-accounts-add" class="flex justify-start">
   <Button type="button" variant="outline" class="border-primary text-primary hover:text-primary" data-testid="settings-accounts-add" onclick={onAddAccount}>＋ アカウントを追加</Button>
 </div>
 {#if err}<p class="mt-2 mb-0 text-sm text-destructive">{err}</p>{/if}

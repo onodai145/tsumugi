@@ -93,7 +93,7 @@
   }
 </script>
 
-<h3 class="mb-2 mt-0 text-base font-semibold">ノートキャッシュのバックエンド</h3>
+<h3 id="field-data-cache-backend" class="mb-2 mt-0 text-base font-semibold">ノートキャッシュのバックエンド</h3>
 <p class="mb-3.5 mt-0 text-sm text-muted-foreground">
   切り替えは即座に反映されます(再起動不要)。接続に失敗した場合、切替前のバックエンドのまま維持されます。
 </p>

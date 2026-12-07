@@ -91,7 +91,7 @@
   }
 </script>
 
-<div class="mb-2 flex items-center justify-between">
+<div id="field-keys-bindings" class="mb-2 flex items-center justify-between">
   <h3 class="m-0 text-base font-semibold">キー操作</h3>
   <Button type="button" variant="outline" size="xs" disabled={busy || Object.keys(overrides).length === 0} onclick={resetAll}>
     すべて既定に戻す

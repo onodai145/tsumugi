@@ -131,7 +131,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">読み上げ</h3>
 
-<label class="mb-2 flex items-center gap-2 text-sm">
+<label id="field-speech-enabled" class="mb-2 flex items-center gap-2 text-sm">
   <input type="checkbox" data-testid="speech-enabled" bind:checked={enabled} /> 読み上げを使う(全体スイッチ)
 </label>
 <p class="my-1 mb-4 text-xs text-muted-foreground">
@@ -139,7 +139,7 @@
   ここは全カラム共通のマスタースイッチです(両方オンのときだけ読み上げます)。
 </p>
 
-<fieldset class="mb-3 mt-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0 text-sm">
+<fieldset id="field-speech-engine" class="mb-3 mt-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0 text-sm">
   <legend class="mb-1 text-muted-foreground">音声合成エンジン</legend>
   <label class="flex items-center gap-1.5">
     <input type="radio" name="speech-engine" value="external" data-testid="speech-engine-external" bind:group={engine} /> 外部のエンジン(VOICEVOX ENGINE / AivisSpeech Engine)
@@ -175,7 +175,7 @@
   </p>
 {/if}
 
-<div class="mb-2 flex flex-col gap-1 text-sm">
+<div id="field-speech-voice" class="mb-2 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">既定の声(カラムごとに上書きできます)</span>
   <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う(スタイルガイド)。 -->
   <Dropdown
@@ -189,16 +189,16 @@
   <p class="my-1 mb-3 text-xs text-muted-foreground" data-testid="speech-core-credit">クレジット表記: {credit}</p>
 {/if}
 
-<label class="mb-2 flex flex-col gap-1 text-sm">
+<label id="field-speech-speed" class="mb-2 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">話速({speedScale})</span>
   <input type="range" min="0.5" max="2" step="0.1" data-testid="speech-speed" bind:value={speedScale} />
 </label>
-<label class="mb-3 flex flex-col gap-1 text-sm">
+<label id="field-speech-volume" class="mb-3 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">音量({volume})</span>
   <input type="range" min="0.1" max="2" step="0.1" data-testid="speech-volume" bind:value={volume} />
 </label>
 
-<div class="mb-2 flex items-center gap-2 text-sm">
+<div id="field-speech-try" class="mb-2 flex items-center gap-2 text-sm">
   <Button variant="outline" onclick={trySpeak} data-testid="speech-try">試し聞き</Button>
   <Button variant="outline" onclick={stop} data-testid="speech-stop">停止</Button>
   <span class="text-xs text-muted-foreground">試し聞きは保存済みの設定で読み上げます。</span>

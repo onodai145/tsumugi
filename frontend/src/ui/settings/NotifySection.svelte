@@ -36,8 +36,8 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">通知</h3>
 
-<label class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={desktop} /> デスクトップ通知を出す(全体スイッチ)</label>
-<label class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={sound} /> 通知音を鳴らす(全体スイッチ)</label>
+<label id="field-notify-desktop" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={desktop} /> デスクトップ通知を出す(全体スイッチ)</label>
+<label id="field-notify-sound" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={sound} /> 通知音を鳴らす(全体スイッチ)</label>
 
 {#if sound}
   <div class="my-1 mb-3 flex flex-col gap-1.5 text-sm">

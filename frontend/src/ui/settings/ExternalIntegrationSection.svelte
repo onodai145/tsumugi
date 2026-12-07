@@ -97,7 +97,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">外部連携</h3>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-external-search-engine" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">MFM検索構文($[search]相当)で使う検索エンジン</span>
   <div class="inline-flex w-fit flex-wrap overflow-hidden rounded-md border border-border">
     {#each SEARCH_ENGINE_PRESETS as p (p.url)}
@@ -125,7 +125,7 @@
   </p>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-external-url-preview" class="mb-3 flex flex-col gap-1.5 text-sm">
   <label class="flex items-center gap-2"
     ><input type="checkbox" bind:checked={urlPreviewEnabled} /> 投稿本文中のURLにリンクプレビューを表示する</label
   >
@@ -149,7 +149,7 @@
   {/if}
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-external-translate-engine" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">翻訳エンジン</span>
   <div class="w-48">
     <Dropdown bind:value={translateEngine} options={TRANSLATE_ENGINE_OPTIONS} testid="translate-engine" />
@@ -159,7 +159,7 @@
   {/if}
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-external-translate-lang" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">翻訳先言語</span>
   <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う。 -->
   <div class="w-48">

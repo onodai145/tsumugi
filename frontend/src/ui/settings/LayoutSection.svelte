@@ -58,7 +58,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">レイアウト</h3>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-layout-ui-mode" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">UIモード</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each uiModes as m (m.id)}
@@ -74,7 +74,7 @@
   <p class="mb-4 mt-0 text-xs text-muted-foreground">モバイル版は投稿欄がFAB+モーダルに、PC版は投稿欄が常時表示になります。</p>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-layout-compose-position" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">投稿欄の位置</span>
   <div role="group" aria-label="投稿欄の位置" class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each composePositions as p (p.id)}
@@ -91,7 +91,7 @@
   <p class="mb-4 mt-0 text-xs text-muted-foreground">PC版の投稿欄を画面上部とカラムの下のどちらに置くかを選びます。モバイル版では使われません。</p>
 </div>
 
-<div class="mb-3 flex flex-col gap-1.5 text-sm">
+<div id="field-layout-tabbar-position" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">タブバーの位置</span>
   <div role="group" aria-label="タブバーの位置" class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each tabBarPositions as p (p.id)}
@@ -108,13 +108,13 @@
   <p class="mb-4 mt-0 text-xs text-muted-foreground">各カラムのタブバーをカラムの上と下のどちらに置くかを選びます。PC版・モバイル版の両方に適用されます。</p>
 </div>
 
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-layout-column-width" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">新規カラムの既定幅(px, 220〜720)</span>
   <input class="w-[140px] rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground" type="number" min="220" max="720" step="10" bind:value={width} />
 </label>
 <p class="mb-4 mt-0 text-xs text-muted-foreground">既定幅は次に追加するカラムから適用されます。既存カラムはカラム端のドラッグで個別調整できます。</p>
 
-<label class="mb-2.5 flex flex-col gap-1 text-sm">
+<label id="field-layout-media-thumb-height" class="mb-2.5 flex flex-col gap-1 text-sm">
   <span class="text-muted-foreground">メディアサムネイルの高さ上限(px, 80〜600)</span>
   <input class="w-[140px] rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground" type="number" min="80" max="600" step="20" bind:value={mediaThumbnailHeight} />
 </label>

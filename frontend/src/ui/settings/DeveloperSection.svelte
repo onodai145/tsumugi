@@ -27,7 +27,7 @@
 
 <h3 class="mb-3.5 mt-0 text-base font-semibold">開発者オプション</h3>
 
-<label class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={enableFileLogging} /> 動作ログをファイルに残す(デバッグ用)</label>
+<label id="field-developer-file-logging" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={enableFileLogging} /> 動作ログをファイルに残す(デバッグ用)</label>
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
   WebSocket再接続やpingタイムアウトなどの内部ログを、アプリのログディレクトリにファイルとして
   永続化します。通知が来るタイミングがおかしい等の不具合調査用で、既定はOFFです。

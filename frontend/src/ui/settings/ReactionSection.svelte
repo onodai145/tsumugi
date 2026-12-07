@@ -87,7 +87,7 @@
   }
 </script>
 
-<h3 class="mb-1.5 mt-0 text-base font-semibold">リアクション</h3>
+<h3 id="field-reaction-pinned" class="mb-1.5 mt-0 text-base font-semibold">リアクション</h3>
 <p class="mb-3.5 mt-0 text-sm text-muted-foreground">絵文字ピッカーの「ピン留め」タブに表示する絵文字を編集できます(本家Misskeyのピン留め絵文字に相当)。ドラッグで並べ替えられます。</p>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->

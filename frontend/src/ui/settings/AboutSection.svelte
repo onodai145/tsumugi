@@ -55,7 +55,7 @@
   {/if}
 
   <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-    <dt class="text-sm text-muted-foreground">バージョン</dt>
+    <dt id="field-about-version" class="text-sm text-muted-foreground">バージョン</dt>
     <dd class="m-0 break-all text-sm">
       <button
         type="button"
@@ -65,16 +65,16 @@
       >{appVersion ?? "…"}</button>
     </dd>
 
-    <dt class="text-sm text-muted-foreground">コミット</dt>
+    <dt id="field-about-commit" class="text-sm text-muted-foreground">コミット</dt>
     <dd class="m-0 break-all text-sm">{commitHash ?? "…"}</dd>
 
-    <dt class="text-sm text-muted-foreground">ライセンス</dt>
+    <dt id="field-about-license" class="text-sm text-muted-foreground">ライセンス</dt>
     <dd class="m-0 break-all text-sm">
       MIT
       <button type="button" class="ml-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" data-testid="settings-open-licenses" onclick={() => (showLicenses = true)}>オープンソースライセンス</button>
     </dd>
 
-    <dt class="text-sm text-muted-foreground">リポジトリ</dt>
+    <dt id="field-about-repository" class="text-sm text-muted-foreground">リポジトリ</dt>
     <dd class="m-0 break-all text-sm">
       <button type="button" class="border-0 bg-transparent p-0 text-left text-sm text-primary hover:underline" onclick={() => openUrl(REPO_URL)}>{REPO_URL}</button>
     </dd>
