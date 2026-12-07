@@ -11,6 +11,11 @@
     activeIndex: number;
     onselect: (entry: SearchEntry) => void;
   } = $props();
+
+  // ↑↓ で選んだ候補が候補欄の外に出ないよう、見える位置までスクロールする(候補が多いセクション用)。
+  $effect(() => {
+    document.getElementById(`settings-search-option-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
+  });
 </script>
 
 {#if results.length === 0}

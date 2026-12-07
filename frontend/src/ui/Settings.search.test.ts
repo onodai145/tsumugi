@@ -201,6 +201,20 @@ describe("設定の検索 UI(デスクトップ)", () => {
     expect(fieldTargets()[0].id).toBe("field-mute-users");
   });
 
+  it("↓ で選んだ候補が枠の外にあっても見えるようにスクロールする", async () => {
+    const { getByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input");
+    await type(input, "ＮＧ");
+    scrollSpy.mockClear();
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await tick();
+    const optionCalls = (scrollSpy.mock.contexts as HTMLElement[])
+      .map((el, i) => ({ el, arg: scrollSpy.mock.calls[i][0] }))
+      .filter((c) => c.el.id?.startsWith("settings-search-option-"));
+    expect(optionCalls.map((c) => c.el.id)).toContain("settings-search-option-1");
+    expect(optionCalls.at(-1)?.arg).toEqual({ block: "nearest" });
+  });
+
   it("日本語入力の変換中(isComposing)の Enter・Escape は無視する", async () => {
     const { getByTestId } = renderSettings();
     const input = getByTestId("settings-search-input") as HTMLInputElement;
