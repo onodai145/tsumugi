@@ -161,6 +161,23 @@ describe("UrlPreviewCard", () => {
     expect(media?.style.aspectRatio).toBe("");
   });
 
+  // Issue #246: 高さ固定の埋め込み(Spotify等)は、中身も同じ高さ固定。枠がそれより低いと縮小レイアウトに
+  // 切り替わり、高いと透明な余白に枠の背景が見える。サムネイル高さの上限や下限で歪めない。
+  it.each([152, 352])("renders a fixed-height player (%ipx) at exactly that height, ignoring the thumbnail height cap (Issue #246)", async (height) => {
+    const withPlayer = {
+      ...PREVIEW,
+      thumbnail: "https://example.com/t.png",
+      player: { url: "https://example.com/embed", width: null, height },
+    };
+    cachedUrlPreviewMock.mockReturnValue(withPlayer);
+    render(UrlPreviewCard, { props: { url: "https://example.com/a", instanceHost: undefined } });
+    screen.getByRole("button", { name: "再生" }).click();
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+    const media = document.querySelector(".preview-media") as HTMLElement;
+    expect(media.style.height).toBe(`${height}px`);
+    expect(media.style.maxHeight).toBe("none");
+  });
+
   it("does not linkify the card when preview.url has an unsafe scheme", () => {
     const unsafe = { ...PREVIEW, url: "javascript:alert(1)" };
     cachedUrlPreviewMock.mockReturnValue(unsafe);

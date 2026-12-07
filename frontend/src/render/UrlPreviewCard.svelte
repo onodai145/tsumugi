@@ -66,7 +66,7 @@
         style={preview.player.width && preview.player.height
           ? `aspect-ratio: ${preview.player.width} / ${preview.player.height}`
           : preview.player.height
-            ? `height: ${preview.player.height}px`
+            ? `height: ${preview.player.height}px; max-height: none`
             : "aspect-ratio: 16 / 9"}
       >
         <iframe
@@ -129,13 +129,10 @@
   /* 幅広カラムでaspect-ratioのまま伸び続けないよう、MediaGrid（Issue #8）と同じ
      --media-thumbnail-height（設定→表示で調整可能、既定200px）で高さの上限を揃える。
      プレイヤー再生中（縦長展開時）のみ使う。
-     min-height: 200pxは--media-thumbnail-heightの設定値に関わらず常に確保する。
-     SpotifyのようなwidthなしplayerではCSSのレスポンシブブレークポイント（実測:
-     max-height:151px以下だと簡略レイアウト、200px超だとフルレイアウト）が埋め込み側にあり、
-     ユーザー設定次第で151px以下になると埋め込み内に不自然な余白が出るため
-     （CSS上、min-heightはmax-heightより優先されるので、設定値がこれより小さくても実質無視される）。 */
+     ただしheightだけ固定のplayer（Spotify等）は、中身も同じ高さ固定なので上限を適用しない
+     （インラインで max-height: none。枠が低いと埋め込み側が簡略レイアウトに切り替わり、
+     高いと透明な余白から枠の背景が見える。min-heightで底上げもしない。Issue #246）。 */
   .preview-media {
-    min-height: 200px;
     max-height: var(--media-thumbnail-height, 200px);
     background: color-mix(in srgb, var(--surface-2) var(--column-opacity, 100%), transparent);
   }
