@@ -387,7 +387,10 @@
 >
   {#snippet tabBar()}
     <!-- メニューボタンはタブ数に関係なく常にカラム右端に固定表示したいため、グリップ＋タブの
-         横スクロール領域(内側のoverflow-x-auto)と分離し、外側のflex行にflex-noneで置く。 -->
+         折り返し領域(内側のflex-wrap。収まらないタブは次の行へ折り返す、Issue #111)と分離し、
+         外側のflex行にflex-noneで置く。折り返したときは、画面端に近い行(topは1行目=self-start、
+         bottomは最終行=self-end)に揃える。bottomを最終行にするのは、モバイルの投稿ボタン
+         (App.svelteの固定位置=1行ぶんの高さ)と重ならないため。 -->
     <div
       class={["tabbar-bg flex min-h-[26px] items-stretch border-border", tabBarBottom ? "border-t border-b-2" : "border-b border-t-2"]}
       class:tabbar-bottom={tabBarBottom}
@@ -395,7 +398,7 @@
     >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="flex min-w-0 flex-1 items-stretch gap-px overflow-x-auto"
+        class="flex min-w-0 flex-1 flex-wrap items-stretch gap-px"
         data-tabbar-group-id={group.id}
         ondragover={(e) => {
           if (app.draggingTabId) {
@@ -484,7 +487,7 @@
       <Button
         variant="ghost"
         size="icon-xs"
-        class="flex-none text-muted-foreground"
+        class={["flex-none text-muted-foreground", tabBarBottom ? "self-end" : "self-start"]}
         title="メニュー"
         onclick={toggleMenu}
         bind:ref={menuTrigger}
