@@ -21,6 +21,23 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * セクションを切り替えた直後は、まだ描画が落ち着いていない。そこで始めた smooth スクロールは
+ * WebKitGTK で取り消され、位置が動かないことがある(実機で確認。描画を2フレーム待てば動く)。
+ * 非表示などで rAF が止まる環境でも進めるよう、150ms で打ち切る。
+ */
+function afterLayout(): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, 150);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(t);
+        resolve();
+      }),
+    );
+  });
+}
+
+/**
  * anchorId の要素へスクロールして強調する。読み込み後に描画される項目(MCP など)があるため、
  * 要素が現れるまで timeoutMs だけ待つ。現れなければ何もせず false(セクションの切替だけで済ませる)。
  */
@@ -35,6 +52,9 @@ export async function jumpToField(
     el = document.getElementById(anchorId);
   }
   if (!el) return false;
+
+  await afterLayout();
+  if (!el.isConnected) return false;
 
   cancelHighlight();
   el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
