@@ -41,6 +41,10 @@ build() {
   cd "$_pkgname"
   export CARGO_TARGET_DIR="$srcdir/target"
   export CARGO_NET_OFFLINE=true
+  # $srcdir/target is reused when the build directory is kept (AUR helpers do this), and Tauri
+  # stages one tree per version under bundle/deb. A tree left by an older version would be picked
+  # by `find` in package(), so only the tree built now may exist.
+  rm -rf "$srcdir/target/release/bundle/deb"
   cargo tauri build --bundles deb -- --frozen
 }
 
