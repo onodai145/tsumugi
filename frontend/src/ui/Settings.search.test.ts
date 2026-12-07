@@ -1,6 +1,6 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/svelte";
-import type { Component } from "svelte";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
+import { tick, type Component } from "svelte";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -107,5 +107,147 @@ describe("設定の検索インデックスの整合(Issue #211)", () => {
         expect(indexed.has(el.id), `インデックスに無いアンカー: #${el.id}`).toBe(true);
       }
     });
+  });
+});
+
+const { default: Settings } = await import("./Settings.svelte");
+const { app } = await import("../lib/store.svelte");
+
+function renderSettings() {
+  return render(Settings, { props: { onclose: () => {}, onAddAccount: () => {}, onReauth: () => {} } });
+}
+
+async function type(input: HTMLElement, value: string) {
+  await fireEvent.input(input, { target: { value } });
+}
+
+describe("設定の検索 UI(デスクトップ)", () => {
+  const scrollSpy = vi.fn();
+  // Settings 自身も選択中のタブを scrollIntoView するので、項目(field-)への呼び出しだけを見る。
+  const fieldTargets = () => (scrollSpy.mock.contexts as HTMLElement[]).filter((el) => el.id?.startsWith("field-"));
+
+  beforeEach(() => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_mcp_status") return MCP_STATUS;
+      if (cmd === "get_cache_backend") return { type: "sqlite" };
+      return null;
+    });
+    Element.prototype.scrollIntoView = scrollSpy;
+    scrollSpy.mockClear();
+  });
+  afterEach(() => {
+    app.ui = { ...app.ui, developerOptionsEnabled: false };
+  });
+
+  it("入力するとナビのボタンの代わりに『項目名 + セクション名』の候補を出す", async () => {
+    const { getByTestId, queryByTestId, getAllByTestId } = renderSettings();
+    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+    await type(getByTestId("settings-search-input"), "背景");
+    expect(queryByTestId("settings-tab-layout")).toBeNull();
+    const texts = getAllByTestId("settings-search-result").map((b) => b.textContent ?? "");
+    expect(texts.some((t) => t.includes("背景メディア") && t.includes("背景"))).toBe(true);
+  });
+
+  it("空に戻すと通常のナビに戻る。空白だけでも戻る", async () => {
+    const { getByTestId, queryByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input");
+    await type(input, "背景");
+    await type(input, "   ");
+    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+    expect(queryByTestId("settings-search-result")).toBeNull();
+  });
+
+  it("一致が無ければ『見つかりませんでした』を出す", async () => {
+    const { getByTestId } = renderSettings();
+    await type(getByTestId("settings-search-input"), "zzzz存在しない");
+    expect(getByTestId("settings-search-empty").textContent).toContain("見つかりませんでした");
+  });
+
+  it("候補をクリックすると、そのセクションに切り替え、項目へスクロールし、検索欄を空にする", async () => {
+    const { getByTestId, getAllByTestId, queryByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input") as HTMLInputElement;
+    await type(input, "背景メディア");
+    await fireEvent.click(getAllByTestId("settings-search-result")[0]);
+    await tick();
+    await vi.waitFor(() => expect(fieldTargets().length).toBeGreaterThan(0));
+    const el = document.getElementById("field-background-media");
+    expect(el).not.toBeNull();
+    expect(fieldTargets()[0]).toBe(el);
+    expect(input.value).toBe("");
+    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+  });
+
+  it("Enter で先頭の候補を選べる", async () => {
+    const { getByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input");
+    await type(input, "ＮＧ");
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(fieldTargets().length).toBeGreaterThan(0));
+    expect(fieldTargets()[0].id).toBe("field-mute-words");
+  });
+
+  it("↓ で次の候補へ移して Enter で選べる", async () => {
+    const { getByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input");
+    await type(input, "ＮＧ");
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(fieldTargets().length).toBeGreaterThan(0));
+    expect(fieldTargets()[0].id).toBe("field-mute-users");
+  });
+
+  it("日本語入力の変換中(isComposing)の Enter・Escape は無視する", async () => {
+    const { getByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input") as HTMLInputElement;
+    await type(input, "背景");
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(fieldTargets()).toHaveLength(0);
+    expect(input.value).toBe("背景");
+  });
+
+  it("Escape で検索欄を空にする", async () => {
+    const { getByTestId } = renderSettings();
+    const input = getByTestId("settings-search-input") as HTMLInputElement;
+    await type(input, "背景");
+    await fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("");
+  });
+
+  it("検索欄の Escape(入力あり・変換中)では設定を閉じない。入力が空の Escape は閉じる", async () => {
+    const onclose = vi.fn();
+    const { getByTestId } = render(Settings, { props: { onclose, onAddAccount: () => {}, onReauth: () => {} } });
+    const input = getByTestId("settings-search-input");
+    await type(input, "背景");
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    await fireEvent.keyDown(input, { key: "Escape" }); // 入力を空にするだけ
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.keyDown(input, { key: "Escape" }); // 空のとき
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("開発者オプション未解除なら、開発者オプションの項目を結果に出さない。解除すると出る", async () => {
+    const r = renderSettings();
+    await type(r.getByTestId("settings-search-input"), "動作ログ");
+    expect(r.getByTestId("settings-search-empty")).not.toBeNull();
+    cleanup();
+    app.ui = { ...app.ui, developerOptionsEnabled: true };
+    const r2 = renderSettings();
+    await type(r2.getByTestId("settings-search-input"), "動作ログ");
+    expect(r2.getAllByTestId("settings-search-result").length).toBeGreaterThan(0);
+  });
+
+  it("MCP の項目は、読み込み後に描画されてもその位置へ移動する", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd !== "get_mcp_status") return null;
+      await new Promise((r) => setTimeout(r, 200)); // 応答が遅い
+      return MCP_STATUS;
+    });
+    const { getByTestId, getAllByTestId } = renderSettings();
+    await type(getByTestId("settings-search-input"), "ポート 1024");
+    await fireEvent.click(getAllByTestId("settings-search-result")[0]);
+    await vi.waitFor(() => expect(fieldTargets().length).toBeGreaterThan(0), { timeout: 2000 });
+    expect(fieldTargets()[0].id).toBe("field-mcp-port");
   });
 });
