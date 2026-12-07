@@ -20,22 +20,7 @@
   import { isMobilePlatform } from "../lib/platform";
   import { app } from "../lib/store.svelte";
 
-  type Section =
-    | "accounts"
-    | "layout"
-    | "mobile"
-    | "appearance"
-    | "background"
-    | "reaction"
-    | "externalIntegration"
-    | "mcp"
-    | "data"
-    | "notify"
-    | "speech"
-    | "mute"
-    | "keys"
-    | "about"
-    | "developer";
+  import { SECTION_LABELS, type SectionId } from "./settings/sections";
 
   let {
     onclose,
@@ -46,34 +31,38 @@
     onclose: () => void;
     onAddAccount: () => void;
     onReauth: (account: Account) => void;
-    initial?: Section;
+    initial?: SectionId;
   } = $props();
 
   // モバイル(振動等)はデスクトップでは意味を持たないタブ自体を隠す。
   // 開発者オプションは「Tsumugiについて」タブのバージョン表示を7回タップして解除するまで隠す
   // (Issue #326)。app.ui.developerOptionsEnabled は設定モーダルを開いたまま解除されうるため
   // $derived で再計算させる(constでは解除後もタブが出ない)。
-  const nav = $derived([
-    { id: "accounts" as const, label: "アカウント" },
-    { id: "layout" as const, label: "レイアウト" },
-    ...(isMobilePlatform ? [{ id: "mobile" as const, label: "モバイル" }] : []),
-    { id: "appearance" as const, label: "外観" },
-    { id: "background" as const, label: "背景" },
-    { id: "reaction" as const, label: "リアクション" },
-    { id: "externalIntegration" as const, label: "外部連携" },
-    ...(isMobilePlatform ? [] : [{ id: "mcp" as const, label: "MCPサーバー" }]),
-    { id: "data" as const, label: "データ" },
-    { id: "notify" as const, label: "通知" },
-    { id: "speech" as const, label: "読み上げ" },
-    { id: "mute" as const, label: "NG（ミュート）" },
-    { id: "keys" as const, label: "キー操作" },
-    { id: "about" as const, label: "Tsumugiについて" },
-    ...(app.ui.developerOptionsEnabled ? [{ id: "developer" as const, label: "開発者オプション" }] : []),
-  ]);
+  const nav = $derived(
+    (
+      [
+        "accounts",
+        "layout",
+        ...(isMobilePlatform ? (["mobile"] as const) : []),
+        "appearance",
+        "background",
+        "reaction",
+        "externalIntegration",
+        ...(isMobilePlatform ? [] : (["mcp"] as const)),
+        "data",
+        "notify",
+        "speech",
+        "mute",
+        "keys",
+        "about",
+        ...(app.ui.developerOptionsEnabled ? (["developer"] as const) : []),
+      ] satisfies SectionId[]
+    ).map((id) => ({ id, label: SECTION_LABELS[id] })),
+  );
 
   // initial は開いた時点の初期タブのみ。モーダルは開くたび再生成されるので初期値参照でよい。
   // svelte-ignore state_referenced_locally
-  let active = $state<Section>(initial);
+  let active = $state<SectionId>(initial);
 
   // モバイルUIでは左タブ+右ペインをやめ、上部の横スクロールタブ帯+1カラム本文にする(Issue #450)。
   const mobileUi = $derived(app.useMobileUi());
