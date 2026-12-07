@@ -167,18 +167,22 @@
         <div class={mobileUi ? "px-3 pt-2" : "px-2 pt-2.5"}>
           <SettingsSearchBox bind:query bind:activeIndex {results} onselect={selectResult} />
         </div>
-        <svelte:element
-          this={mobileUi ? "div" : "nav"}
-          bind:this={stripEl}
-          class={mobileUi
-            ? "flex gap-1 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            : "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2.5"}
-          role={mobileUi ? "tablist" : undefined}
-          data-testid={mobileUi ? "settings-tab-strip" : undefined}
-        >
-          {#if searching && !mobileUi}
-            <SettingsSearchResults {results} {activeIndex} onselect={selectResult} />
-          {:else}
+        <!-- デスクトップで検索中も、ナビのボタンは描画したまま見えなくして(invisible)ナビ列の高さを保ち、
+             候補はその上に重ねる。候補だけに差し替えると、候補が少ないときにナビ列が縮み、モーダルの高さが
+             入力のたびに伸び縮みする。 -->
+        <div class={mobileUi ? "contents" : "relative flex min-h-0 flex-1 flex-col"}>
+          <svelte:element
+            this={mobileUi ? "div" : "nav"}
+            bind:this={stripEl}
+            class={mobileUi
+              ? "flex gap-1 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              : searching
+                ? "invisible flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2.5"
+                : "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2.5"}
+            aria-hidden={searching && !mobileUi ? true : undefined}
+            role={mobileUi ? "tablist" : undefined}
+            data-testid={mobileUi ? "settings-tab-strip" : undefined}
+          >
             {#each nav as item (item.id)}
               <button
                 type="button"
@@ -197,8 +201,13 @@
                 {item.label}
               </button>
             {/each}
+          </svelte:element>
+          {#if searching && !mobileUi}
+            <div class="absolute inset-0 overflow-y-auto px-2 py-2.5">
+              <SettingsSearchResults {results} {activeIndex} onselect={selectResult} />
+            </div>
           {/if}
-        </svelte:element>
+        </div>
       </div>
       <section
         class={mobileUi ? "min-w-0 px-4 py-4" : "min-w-0 flex-1 overflow-y-auto px-5 py-[18px]"}

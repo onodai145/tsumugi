@@ -140,20 +140,25 @@ describe("設定の検索 UI(デスクトップ)", () => {
   });
 
   it("入力するとナビのボタンの代わりに『項目名 + セクション名』の候補を出す", async () => {
-    const { getByTestId, queryByTestId, getAllByTestId } = renderSettings();
-    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+    const { getByTestId, container, getAllByTestId } = renderSettings();
+    const nav = container.ownerDocument.querySelector("nav") as HTMLElement;
+    expect(nav.getAttribute("aria-hidden")).toBeNull();
     await type(getByTestId("settings-search-input"), "背景");
-    expect(queryByTestId("settings-tab-layout")).toBeNull();
+    // ナビ列の高さを保つため、ボタンは描画したまま見えなくする(invisible + aria-hidden)。
+    expect(nav.getAttribute("aria-hidden")).toBe("true");
+    expect(nav.className).toMatch(/(^|\s)invisible(\s|$)/);
     const texts = getAllByTestId("settings-search-result").map((b) => b.textContent ?? "");
     expect(texts.some((t) => t.includes("背景メディア") && t.includes("背景"))).toBe(true);
   });
 
   it("空に戻すと通常のナビに戻る。空白だけでも戻る", async () => {
-    const { getByTestId, queryByTestId } = renderSettings();
+    const { getByTestId, queryByTestId, container } = renderSettings();
     const input = getByTestId("settings-search-input");
     await type(input, "背景");
     await type(input, "   ");
-    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+    const nav = container.ownerDocument.querySelector("nav") as HTMLElement;
+    expect(nav.getAttribute("aria-hidden")).toBeNull();
+    expect(nav.className).not.toMatch(/(^|\s)invisible(\s|$)/);
     expect(queryByTestId("settings-search-result")).toBeNull();
   });
 
@@ -164,7 +169,7 @@ describe("設定の検索 UI(デスクトップ)", () => {
   });
 
   it("候補をクリックすると、そのセクションに切り替え、項目へスクロールし、検索欄を空にする", async () => {
-    const { getByTestId, getAllByTestId, queryByTestId } = renderSettings();
+    const { getByTestId, getAllByTestId, container } = renderSettings();
     const input = getByTestId("settings-search-input") as HTMLInputElement;
     await type(input, "背景メディア");
     await fireEvent.click(getAllByTestId("settings-search-result")[0]);
@@ -174,7 +179,7 @@ describe("設定の検索 UI(デスクトップ)", () => {
     expect(el).not.toBeNull();
     expect(fieldTargets()[0]).toBe(el);
     expect(input.value).toBe("");
-    expect(queryByTestId("settings-tab-layout")).not.toBeNull();
+    expect(container.ownerDocument.querySelector("nav")?.getAttribute("aria-hidden")).toBeNull();
   });
 
   it("Enter で先頭の候補を選べる", async () => {
