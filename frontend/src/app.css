@@ -619,3 +619,27 @@ a:hover {
   }
 }
 
+
+/* 設定の検索で選んだ項目の着地点(Issue #211)。jumpToField.ts が付け外しする。
+   アウトラインは動きの無い表示なので、prefers-reduced-motion でもそのまま出す(フェードだけやめる)。
+   色の元は --accent(Tailwind の primary が参照する変数)。 */
+.settings-field-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-md, 0.375rem);
+  animation: settings-field-highlight 1.5s ease-out forwards;
+}
+@keyframes settings-field-highlight {
+  0%,
+  60% {
+    outline-color: var(--accent);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-field-highlight {
+    animation: none;
+  }
+}
