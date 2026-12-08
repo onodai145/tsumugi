@@ -33,7 +33,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "appearance", fieldLabel: "Instance Ticker（投稿元インスタンス表示）", anchorId: "field-appearance-instance-ticker" },
   { section: "appearance", fieldLabel: "猫化", anchorId: "field-appearance-nyaize" },
   { section: "appearance", fieldLabel: "アイコンの丸み", anchorId: "field-appearance-avatar-radius" },
-  { section: "appearance", fieldLabel: "UIスケール", anchorId: "field-appearance-ui-scale", desktopOnly: true },
+  { section: "appearance", fieldLabel: "UIスケール", anchorId: "field-appearance-ui-scale" },
   { section: "appearance", fieldLabel: "プリセットテーマ", anchorId: "field-appearance-presets" },
   { section: "appearance", fieldLabel: "カスタムテーマ", anchorId: "field-appearance-custom-themes" },
   { section: "appearance", fieldLabel: "コードハイライトテーマ", anchorId: "field-appearance-code-theme" },

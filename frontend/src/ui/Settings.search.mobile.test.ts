@@ -59,19 +59,25 @@ describe("設定の検索(モバイル)", () => {
     expect(getByTestId("settings-section").querySelector(".hidden")).toBeNull();
   });
 
-  it("モバイルに無い MCP と UIスケール(desktopOnly)は結果に出ない", async () => {
+  it("モバイルに無い MCP は結果に出ない", async () => {
     const { getByTestId } = renderSettings();
-    const input = getByTestId("settings-search-input");
-    await type(input, "MCP");
+    await type(getByTestId("settings-search-input"), "MCP");
     expect(getByTestId("settings-search-empty")).not.toBeNull();
-    await type(input, "UIスケール");
-    expect(getByTestId("settings-search-empty")).not.toBeNull();
+  });
+
+  it("UIスケールはモバイルでも結果に出て、選ぶと項目へ移動する", async () => {
+    const { getByTestId, getAllByTestId } = renderSettings();
+    await type(getByTestId("settings-search-input"), "UIスケール");
+    expect(getAllByTestId("settings-search-result").length).toBe(1);
+    await fireEvent.click(getAllByTestId("settings-search-result")[0]);
+    await vi.waitFor(() => expect(fieldTargets().length).toBeGreaterThan(0));
+    expect(fieldTargets()[0].id).toBe("field-appearance-ui-scale");
   });
 
   it("desktopOnly のエントリは、モバイルでは実際に DOM に無い(宣言と実装のずれを検出)", () => {
     render(AppearanceSection);
+    // 今は desktopOnly の項目が無いが、仕組み(Settings.svelte の絞り込み)は残してあるため、この検査も残す。
     const desktopOnly = SETTINGS_SEARCH_INDEX.filter((e) => e.desktopOnly);
-    expect(desktopOnly.length).toBeGreaterThan(0);
     for (const e of desktopOnly) expect(document.getElementById(e.anchorId), e.fieldLabel).toBeNull();
   });
 
