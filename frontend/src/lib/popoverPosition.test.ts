@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { placeVertically, placementStyle, visibleBottom } from "./popoverPosition";
+import { placeReactionPicker, placeVertically, placementStyle, visibleBottom } from "./popoverPosition";
 
 const setViewport = (h: number) => Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
 const setKeyboard = (px: number | null) => {
@@ -40,5 +40,50 @@ describe("popoverPosition", () => {
   it("placementStyleはtopまたはbottomの指定だけを含む", () => {
     expect(placementStyle(12, { top: 34 })).toBe("left:12px;top:34px");
     expect(placementStyle(12, { bottom: 56 })).toBe("left:12px;bottom:56px");
+  });
+});
+
+describe("placeReactionPicker", () => {
+  const setWidth = (w: number) => Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+  const anchor = (left: number, top: number) => ({ left, right: left + 24, top, bottom: top + 24 });
+  // ピッカーの実寸は 300×380(画面が狭いときは 100vw-16px まで縮む。ReactionPicker.svelte)。
+  const width = () => Math.min(300, window.innerWidth - 16);
+
+  it.each([
+    [298, 100],
+    [224, 170],
+    [308, 280],
+  ])("幅%ipxの画面でも、左右がはみ出さない(アンカー left=%i)", (w, left) => {
+    setWidth(w);
+    for (const align of ["start", "end"] as const) {
+      const p = placeReactionPicker(anchor(left, 100), align);
+      expect(p.left).toBeGreaterThanOrEqual(8);
+      expect(p.left + width()).toBeLessThanOrEqual(w - 8);
+    }
+  });
+
+  it("広い画面の右端では、実寸の幅(300px)で左へ寄せる", () => {
+    setWidth(1000);
+    expect(placeReactionPicker(anchor(900, 100), "start").left).toBe(692);
+  });
+
+  it("start はアンカーの左端、end はアンカーの右端に揃える", () => {
+    setWidth(1000);
+    expect(placeReactionPicker(anchor(400, 100), "start").left).toBe(400);
+    expect(placeReactionPicker(anchor(400, 100), "end").left).toBe(124);
+  });
+
+  it("下に実寸の高さが入るなら下、入らないなら上に出す", () => {
+    setWidth(1000);
+    expect(placeReactionPicker(anchor(100, 100), "start", 6).top).toBe(130);
+    expect(placeReactionPicker(anchor(100, 700), "start", 6).top).toBe(314);
+  });
+
+  it("上下どちらにも入りきらないときは、画面内に収まる位置にする", () => {
+    setWidth(1000);
+    setViewport(500);
+    const p = placeReactionPicker(anchor(100, 250), "start");
+    expect(p.top).toBeGreaterThanOrEqual(8);
+    expect(p.top + 380).toBeLessThanOrEqual(500 - 8);
   });
 });

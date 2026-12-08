@@ -1163,3 +1163,23 @@ describe("ノート翻訳", () => {
     expect(queryByTestId("note-translation")).toBeNull();
   });
 });
+
+describe("NoteCard リアクションピッカーの位置", () => {
+  it("幅の狭い画面(UIスケール200%相当の224px)でも、左端が画面外にならない", async () => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 224, configurable: true });
+    try {
+      const { getByRole } = render(NoteCard, { props: { note: makeNote(), accountId: "acc1" } });
+      await fireEvent.click(getByRole("button", { name: "リアクション" }));
+      const box = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>("div.fixed.inset-0 > div.fixed");
+        if (!el) throw new Error("ピッカーがまだ出ていない");
+        return el;
+      });
+      expect(Number.parseFloat(box.style.left)).toBeGreaterThanOrEqual(8);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+      app.reactPicker = null;
+    }
+  });
+});

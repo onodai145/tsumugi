@@ -25,6 +25,7 @@
   import { effectiveIsCat } from "../lib/catMode";
   import { Reply, Repeat2, Quote, SmilePlus, Globe, House, Lock, Mail, MoreHorizontal } from "@lucide/svelte";
   import { openProfile } from "../lib/profileModal.svelte";
+  import { placeReactionPicker } from "../lib/popoverPosition";
 
   // ノートは content-visibility:auto で contain され fixed の包含ブロック＆クリップ源に
   // なるため、ピッカーは body 直下へ portal して封じ込めを脱出させる。
@@ -155,18 +156,11 @@
   // ピッカーは position:fixed でスクロール領域(.notes の overflow)を脱出させる。
   // ボタン位置から算出し、上下スペースを見て開く向きを決めビューポート内にクランプ。
   // （キーボード起動でも $effect で計算されるよう showPicker に依存）
-  const PICKER_W = 260;
-  const PICKER_H = 290;
   let pickerBtn = $state<HTMLElement | null>(null);
   let pickerPos = $state<{ left: number; top: number } | null>(null);
   $effect(() => {
     if (!showPicker || !pickerBtn) return;
-    const r = pickerBtn.getBoundingClientRect();
-    const left = Math.min(Math.max(8, r.left), window.innerWidth - PICKER_W - 8);
-    const spaceBelow = window.innerHeight - r.bottom;
-    const top =
-      spaceBelow >= PICKER_H + 8 ? r.bottom + 6 : Math.max(8, r.top - PICKER_H - 6);
-    pickerPos = { left, top };
+    pickerPos = placeReactionPicker(pickerBtn.getBoundingClientRect(), "start", 6);
   });
 
   function react(reaction: string) {

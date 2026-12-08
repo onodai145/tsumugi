@@ -16,7 +16,7 @@
   import ReactionPicker from "../input/ReactionPicker.svelte";
   import { emojiKeyToInsertText } from "../lib/emojiKey";
   import CompletionPopover from "./CompletionPopover.svelte";
-  import { placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
+  import { placeReactionPicker, placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
   import { applyCompletion, buildCompletionItems, detectTrigger, type CompletionItem, type Trigger } from "../lib/mfmCompletion";
   import { getCaretCoordinates } from "../lib/caretPosition";
   import { searchHashtagItems, searchMentionItems } from "../lib/mfmSearch";
@@ -156,25 +156,14 @@
 
   // ボタンをテキストエリア右上に重ねて配置しているため、素直に左揃えで開くと
   // ポップオーバー(幅300px)の大半がウィンドウ外にはみ出す。ボタンの右端に揃えつつ
-  // ビューポート内に収まるようクランプする(上下もNoteCardのリアクションピッカーと同様)。
-  const EMOJI_PICKER_W = 300;
-  const EMOJI_PICKER_H = 380;
+  // ビューポート内に収める(placeReactionPicker。NoteCard のリアクションピッカーと共通)。
   function toggleEmojiPicker() {
     if (showEmojiPicker) {
       showEmojiPicker = false;
       return;
     }
     const r = emojiPickerTrigger?.getBoundingClientRect();
-    if (r) {
-      const left = Math.min(
-        Math.max(8, r.right - EMOJI_PICKER_W),
-        window.innerWidth - EMOJI_PICKER_W - 8,
-      );
-      const spaceBelow = window.innerHeight - r.bottom;
-      const top =
-        spaceBelow >= EMOJI_PICKER_H + 8 ? r.bottom + 4 : Math.max(8, r.top - EMOJI_PICKER_H - 4);
-      emojiPickerPos = { left, top };
-    }
+    if (r) emojiPickerPos = placeReactionPicker(r, "end");
     showEmojiPicker = true;
   }
 

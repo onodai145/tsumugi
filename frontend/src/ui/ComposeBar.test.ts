@@ -1135,3 +1135,26 @@ describe("ComposeBar expanded: ツールバーのボタンでテキストエリ�
   });
 });
 
+
+describe("ComposeBar 絵文字ピッカーの位置", () => {
+  it("幅の狭い画面(UIスケール200%相当の224px)でも、左端が画面外にならない", async () => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 224, configurable: true });
+    // ピッカーは開くと絵文字の一覧を読む(配列が返る前提)。
+    const loadEmojis = vi.spyOn(app, "loadEmojis").mockResolvedValue([]);
+    try {
+      const { getByTitle } = render(ComposeBar);
+      await waitFor(() => expect((getByTitle("絵文字を挿入") as HTMLButtonElement).disabled).toBe(false));
+      await fireEvent.click(getByTitle("絵文字を挿入"));
+      const box = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>("div.fixed.inset-0 > div.fixed");
+        if (!el) throw new Error("ピッカーがまだ出ていない");
+        return el;
+      });
+      expect(Number.parseFloat(box.style.left)).toBeGreaterThanOrEqual(8);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+      loadEmojis.mockRestore();
+    }
+  });
+});

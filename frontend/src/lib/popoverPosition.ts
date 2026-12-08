@@ -35,3 +35,25 @@ export function placeVertically(
 export function placementStyle(left: number, p: VerticalPlacement): string {
   return `left:${left}px;` + (p.top !== undefined ? `top:${p.top}px` : `bottom:${p.bottom}px`);
 }
+
+// ReactionPicker の実寸(px)。幅は ReactionPicker.svelte の w-[300px](狭い画面では max-w で 100vw-16px まで
+// 縮む)、高さは検索欄と一覧(max-h-[320px])を合わせた最大値。
+const REACTION_PICKER_W = 300;
+const REACTION_PICKER_H = 380;
+
+/// リアクション(絵文字)ピッカーの `position: fixed` の座標。画面内に収める。
+/// `align` は横の揃え先(アンカーの左端 / 右端)。下に入らなければ上に出す。
+export function placeReactionPicker(
+  anchor: { top: number; bottom: number; left: number; right: number },
+  align: "start" | "end",
+  gap = 4,
+): { left: number; top: number } {
+  const margin = 8;
+  const width = Math.min(REACTION_PICKER_W, window.innerWidth - margin * 2);
+  const preferredLeft = align === "start" ? anchor.left : anchor.right - width;
+  const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
+  const fitsBelow = window.innerHeight - anchor.bottom >= REACTION_PICKER_H + margin;
+  const preferredTop = fitsBelow ? anchor.bottom + gap : anchor.top - REACTION_PICKER_H - gap;
+  const top = Math.max(margin, Math.min(preferredTop, window.innerHeight - REACTION_PICKER_H - margin));
+  return { left, top };
+}
