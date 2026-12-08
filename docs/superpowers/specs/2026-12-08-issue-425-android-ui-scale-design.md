@@ -95,7 +95,7 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
   - Android: メタビューポートを書き換える。倍率が 100% なら、最初に保存しておいた元の `content` に戻す。
   - それ以外(iOS など): 何もしない。
 - 基準幅(100% 時のレイアウト幅)は `Math.round(visualViewport.width * visualViewport.scale)` で求める。分割表示や折りたたみで WebView の幅が変わっても追従できる。`visualViewport` の `resize` で再計算し、同じ値なら書き換えない(再入を防ぐ)。回転後の収束は実装時に確認する。
-- `visualViewport` が無い、またはメタ要素が無いときは、書き換えずに警告ログを出す。
+- `visualViewport` が無い、またはメタ要素が無いときは、何も書き換えずに例外を投げる(`applyUiScale` の既存の約束。`store` の `#applyUiScale` が警告ログに出す)。
 - `UI_SCALE_*` の定数、`normalizeUiScale`、`snapUiScaleToStep` は変えない。
 
 **`lib/nativeInsets.ts`(新規)**
@@ -142,7 +142,7 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
   - Android: メタを書き換える、100% で元に戻す、`setZoom` を呼ばない。
   - デスクトップ: `setZoom` を呼び、メタに触らない(今のテスト)。
   - iOS: 何もしない。
-  - メタ要素が無い・`visualViewport` が無いとき、例外にならず警告ログだけ出す。
+  - メタ要素が無い・`visualViewport` が無いとき、何も書き換えずに例外を投げる(警告ログは `store` が出す)。
 - `applyNativeInsets`:
   - 倍率 1 / 1.5 / 0.8 の換算(生の px 883・density 2.625 → 1.5 倍で約 224.2px)。
   - `--safe-*` は倍率が 1 でないときだけ設定され、1 に戻ると外れる。
