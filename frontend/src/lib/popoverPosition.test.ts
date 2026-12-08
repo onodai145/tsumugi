@@ -87,3 +87,48 @@ describe("placeReactionPicker", () => {
     expect(p.top + 380).toBeLessThanOrEqual(500 - 8);
   });
 });
+
+describe("placeReactionPicker のステータスバー・ナビゲーションバー・キーボード", () => {
+  const root = () => document.documentElement.style;
+  const anchor = (top: number) => ({ left: 100, right: 124, top, bottom: top + 24 });
+  beforeEach(() => Object.defineProperty(window, "innerWidth", { value: 298, configurable: true }));
+  afterEach(() => {
+    root().removeProperty("--safe-top");
+    root().removeProperty("--safe-bottom");
+  });
+
+  it("空きが十分なら、高さは最大の380px", () => {
+    setViewport(800);
+    expect(placeReactionPicker(anchor(100), "start").maxHeight).toBe(380);
+  });
+
+  it("上端はステータスバー(--safe-top)に重ならない", () => {
+    setViewport(498);
+    root().setProperty("--safe-top", "25px");
+    expect(placeReactionPicker(anchor(300), "start").top).toBeGreaterThanOrEqual(33);
+  });
+
+  it("下端はナビゲーションバー(--safe-bottom)に重ならない", () => {
+    setViewport(420);
+    root().setProperty("--safe-bottom", "24px");
+    const p = placeReactionPicker(anchor(200), "start");
+    expect(p.top + p.maxHeight).toBeLessThanOrEqual(420 - 24 - 8);
+  });
+
+  it("キーボードが出ているときは、その上に収まる高さと位置にする", () => {
+    setViewport(665);
+    root().setProperty("--safe-top", "33.5px");
+    root().setProperty("--safe-bottom", "16px");
+    setKeyboard(270);
+    const p = placeReactionPicker(anchor(100), "end");
+    expect(p.top).toBeGreaterThanOrEqual(41.5);
+    expect(p.top + p.maxHeight).toBeLessThanOrEqual(665 - 270 - 8);
+    expect(p.maxHeight).toBeLessThan(380);
+  });
+
+  it("空きが極端に小さくても、操作できる高さ(160px)は残す", () => {
+    setViewport(300);
+    setKeyboard(200);
+    expect(placeReactionPicker(anchor(10), "start").maxHeight).toBe(160);
+  });
+});

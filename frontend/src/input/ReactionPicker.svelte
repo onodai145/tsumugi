@@ -80,9 +80,9 @@
   }
 </script>
 
-<div class="w-[300px] max-w-[calc(100vw-16px)] rounded-lg border border-border bg-background p-2 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
-  <input class="mb-1.5 box-border w-full rounded-md border border-border bg-muted px-2 py-1.5 text-foreground" placeholder="絵文字を検索…" bind:value={query} />
-  <div class="max-h-[320px] overflow-y-auto overflow-x-hidden">
+<div class="flex max-h-[var(--picker-max-h,none)] w-[300px] max-w-[calc(100vw-16px)] flex-col rounded-lg border border-border bg-background p-2 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
+  <input class="mb-1.5 box-border w-full shrink-0 rounded-md border border-border bg-muted px-2 py-1.5 text-foreground" placeholder="絵文字を検索…" bind:value={query} />
+  <div class="max-h-[320px] min-h-0 overflow-y-auto overflow-x-hidden">
     {#if queryLower}
       <div class="flex flex-wrap gap-0.5">
         {#each customMatches as e (e.name)}

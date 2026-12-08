@@ -25,7 +25,7 @@
   import { effectiveIsCat } from "../lib/catMode";
   import { Reply, Repeat2, Quote, SmilePlus, Globe, House, Lock, Mail, MoreHorizontal } from "@lucide/svelte";
   import { openProfile } from "../lib/profileModal.svelte";
-  import { placeReactionPicker } from "../lib/popoverPosition";
+  import { placeReactionPicker, watchInsets } from "../lib/popoverPosition";
 
   // ノートは content-visibility:auto で contain され fixed の包含ブロック＆クリップ源に
   // なるため、ピッカーは body 直下へ portal して封じ込めを脱出させる。
@@ -157,10 +157,14 @@
   // ボタン位置から算出し、上下スペースを見て開く向きを決めビューポート内にクランプ。
   // （キーボード起動でも $effect で計算されるよう showPicker に依存）
   let pickerBtn = $state<HTMLElement | null>(null);
-  let pickerPos = $state<{ left: number; top: number } | null>(null);
+  let pickerPos = $state<ReturnType<typeof placeReactionPicker> | null>(null);
   $effect(() => {
     if (!showPicker || !pickerBtn) return;
-    pickerPos = placeReactionPicker(pickerBtn.getBoundingClientRect(), "start", 6);
+    const btn = pickerBtn;
+    const place = () => (pickerPos = placeReactionPicker(btn.getBoundingClientRect(), "start", 6));
+    place();
+    // 検索欄をタップすると、開いた後にキーボードが出る。
+    return watchInsets(place);
   });
 
   function react(reaction: string) {
@@ -647,7 +651,7 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
                   class="fixed"
-                  style={`left:${pickerPos.left}px;top:${pickerPos.top}px`}
+                  style={`left:${pickerPos.left}px;top:${pickerPos.top}px;--picker-max-h:${pickerPos.maxHeight}px`}
                   onclick={(e) => e.stopPropagation()}
                   role="presentation"
                 >

@@ -1158,3 +1158,24 @@ describe("ComposeBar 絵文字ピッカーの位置", () => {
     }
   });
 });
+
+describe("ComposeBar 絵文字ピッカーとキーボード", () => {
+  it("開いた後にキーボードの高さが変わったら、その上に収まるように置き直す", async () => {
+    const loadEmojis = vi.spyOn(app, "loadEmojis").mockResolvedValue([]);
+    try {
+      const { getByTitle } = render(ComposeBar);
+      await waitFor(() => expect((getByTitle("絵文字を挿入") as HTMLButtonElement).disabled).toBe(false));
+      await fireEvent.click(getByTitle("絵文字を挿入"));
+      await waitFor(() => expect(document.querySelector("div.fixed.inset-0 > div.fixed")).not.toBeNull());
+      const box = () => document.querySelector<HTMLElement>("div.fixed.inset-0 > div.fixed")!;
+      const bottom = () =>
+        Number.parseFloat(box().style.top) + Number.parseFloat(box().style.getPropertyValue("--picker-max-h"));
+      // 開いた後にキーボードが出る(ピッカーの検索欄をタップしたときなど)。
+      document.documentElement.style.setProperty("--keyboard-inset", "500px");
+      await waitFor(() => expect(bottom()).toBeLessThanOrEqual(window.innerHeight - 500 - 8));
+    } finally {
+      document.documentElement.style.removeProperty("--keyboard-inset");
+      loadEmojis.mockRestore();
+    }
+  });
+});

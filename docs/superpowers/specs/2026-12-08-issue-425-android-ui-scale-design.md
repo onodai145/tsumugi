@@ -136,7 +136,8 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 
 - `lib/popoverPosition.ts` の純関数 `placeReactionPicker(anchor, align, gap)` に位置の計算を寄せ、両方が使う。
 - `ReactionPicker` に `max-w-[calc(100vw-16px)]` を付ける。
-- 高さ(最大 380px)が画面に入らないほど低い画面(横向きの高倍率など)は対象外。
+- ステータスバー(`--safe-top`)、ナビゲーションバー(`--safe-bottom`)、キーボード(`--keyboard-inset`)に重ならない範囲に置き、空きが 380px に満たなければ高さを `--picker-max-h` で縮めて一覧をスクロールさせる。下限は 160px(それより狭い画面では重なる)。
+- 開いた後にキーボードが出る(検索欄をタップする)ので、`<html>` の inline style の変化を監視して置き直す(`watchInsets`)。
 
 ### 触らないもの
 

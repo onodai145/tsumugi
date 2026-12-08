@@ -1165,6 +1165,10 @@ describe("ノート翻訳", () => {
 });
 
 describe("NoteCard リアクションピッカーの位置", () => {
+  // ピッカーは開くと絵文字の一覧を読む(配列が返る前提)。
+  beforeEach(() => void vi.spyOn(app, "loadEmojis").mockResolvedValue([]));
+  afterEach(() => vi.mocked(app.loadEmojis).mockRestore());
+
   it("幅の狭い画面(UIスケール200%相当の224px)でも、左端が画面外にならない", async () => {
     const original = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { value: 224, configurable: true });
@@ -1179,6 +1183,28 @@ describe("NoteCard リアクションピッカーの位置", () => {
       expect(Number.parseFloat(box.style.left)).toBeGreaterThanOrEqual(8);
     } finally {
       Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+      app.reactPicker = null;
+    }
+  });
+});
+
+describe("NoteCard リアクションピッカーとキーボード", () => {
+  beforeEach(() => void vi.spyOn(app, "loadEmojis").mockResolvedValue([]));
+  afterEach(() => vi.mocked(app.loadEmojis).mockRestore());
+
+  it("開いた後にキーボードが出たら、その上に収まるように置き直す", async () => {
+    try {
+      const { getByRole } = render(NoteCard, { props: { note: makeNote(), accountId: "acc1" } });
+      await fireEvent.click(getByRole("button", { name: "リアクション" }));
+      await waitFor(() => expect(document.querySelector("div.fixed.inset-0 > div.fixed")).not.toBeNull());
+      const box = () => document.querySelector<HTMLElement>("div.fixed.inset-0 > div.fixed")!;
+      const bottom = () =>
+        Number.parseFloat(box().style.top) + Number.parseFloat(box().style.getPropertyValue("--picker-max-h"));
+      // 開いた後にキーボードが出る(ピッカーの検索欄をタップしたときなど)。
+      document.documentElement.style.setProperty("--keyboard-inset", "500px");
+      await waitFor(() => expect(bottom()).toBeLessThanOrEqual(window.innerHeight - 500 - 8));
+    } finally {
+      document.documentElement.style.removeProperty("--keyboard-inset");
       app.reactPicker = null;
     }
   });

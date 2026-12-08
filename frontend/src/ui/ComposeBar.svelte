@@ -16,7 +16,7 @@
   import ReactionPicker from "../input/ReactionPicker.svelte";
   import { emojiKeyToInsertText } from "../lib/emojiKey";
   import CompletionPopover from "./CompletionPopover.svelte";
-  import { placeReactionPicker, placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
+  import { placeReactionPicker, watchInsets, placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
   import { applyCompletion, buildCompletionItems, detectTrigger, type CompletionItem, type Trigger } from "../lib/mfmCompletion";
   import { getCaretCoordinates } from "../lib/caretPosition";
   import { searchHashtagItems, searchMentionItems } from "../lib/mfmSearch";
@@ -123,7 +123,7 @@
   let showDrivePicker = $state(false);
   let showEmojiPicker = $state(false);
   let emojiPickerTrigger = $state<HTMLElement | null>(null);
-  let emojiPickerPos = $state<{ left: number; top: number } | null>(null);
+  let emojiPickerPos = $state<ReturnType<typeof placeReactionPicker> | null>(null);
   let showDraftMenu = $state(false);
   let draftMenuTrigger = $state<HTMLElement | null>(null);
   let draftMenuPos = $state<({ left: number } & VerticalPlacement) | null>(null);
@@ -158,14 +158,16 @@
   // ポップオーバー(幅300px)の大半がウィンドウ外にはみ出す。ボタンの右端に揃えつつ
   // ビューポート内に収める(placeReactionPicker。NoteCard のリアクションピッカーと共通)。
   function toggleEmojiPicker() {
-    if (showEmojiPicker) {
-      showEmojiPicker = false;
-      return;
-    }
-    const r = emojiPickerTrigger?.getBoundingClientRect();
-    if (r) emojiPickerPos = placeReactionPicker(r, "end");
-    showEmojiPicker = true;
+    showEmojiPicker = !showEmojiPicker;
   }
+  // 開いている間は、キーボードの出入りに合わせて置き直す。
+  $effect(() => {
+    if (!showEmojiPicker || !emojiPickerTrigger) return;
+    const trigger = emojiPickerTrigger;
+    const place = () => (emojiPickerPos = placeReactionPicker(trigger.getBoundingClientRect(), "end"));
+    place();
+    return watchInsets(place);
+  });
 
   function keepTextareaFocus(e: MouseEvent) {
     if ((e.target as HTMLElement | null)?.closest("button")) e.preventDefault();
@@ -1308,7 +1310,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="fixed"
-      style={`left:${emojiPickerPos.left}px;top:${emojiPickerPos.top}px`}
+      style={`left:${emojiPickerPos.left}px;top:${emojiPickerPos.top}px;--picker-max-h:${emojiPickerPos.maxHeight}px`}
       onclick={(e) => e.stopPropagation()}
       role="presentation"
     >
