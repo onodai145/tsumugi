@@ -64,7 +64,7 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 - スライダーの範囲と刻みは #40 と共通(50〜200%、5 刻み)。測定したのは 0.6〜2.0 倍で、**0.5 倍は未測定**。実装時に測り、崩れたら Android だけ下限を 60% に引き上げる。判断基準は、ノート、メニュー、投稿欄、設定画面が横にはみ出さず、操作できること。
 - 倍率が 100% のときは、メタビューポートも `--safe-*` も書き換えない。使わない人への影響をゼロにする。
 - 倍率が 100% 以外のときは、`minimum-scale` / `maximum-scale` を倍率に固定する。幾何を一貫させるため、この間はピンチ操作でページの倍率を変えられない。
-- `UiPrefs.ui_scale` の保存形式、Rust 側(`domain/ui.rs`)、`tauri-specta` のバインディングは変えない。
+- `UiPrefs.ui_scale` の保存形式、Rust 側の処理、`tauri-specta` のバインディングの型は変えない(`ui_scale` の doc コメントだけ、Android 対応に合わせて変えた。バインディングのコメントは同じ文面に手で揃えた)。
 - 設定のエクスポート/インポートは現状のまま(`ui_scale` はエクスポートされ、インポートで端末に入る)。デスクトップの 150% が Android に入る場合がある。端末固有として扱うかは別 Issue の候補とし、ここでは変えない。
 
 ## 検討した案
@@ -107,7 +107,7 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 - 最後に受け取った生の値を保持し、`visualViewport` の `resize` で再計算する(倍率の変更を反映するため)。
 - `main.ts` で `window.__tsumugiNativeInsets = applyNativeInsets` を登録する。初期値 `window.__tsumugiNativeInsetsInitial` があれば、登録時に一度適用する。`isFramed()` のときは登録しない(アプリの起動を `isFramed()` の確認の後ろに置く既存の方針に合わせる)。
 
-**`ui/settings/AppearanceSection.svelte`**: `{#if !isMobilePlatform}` を外す(`isMobilePlatform` の import が他で使われていなければ消す)。説明文に、Android は倍率が 100% 以外の間ピンチ操作で拡大縮小できないことを足す。
+**`ui/settings/AppearanceSection.svelte`**: `{#if !isMobilePlatform}` を `{#if !isIosPlatform}` に変える(iOS では効かないので出さない。`searchIndex.ts` の `notIos` と対)。「カラム数が減る」の説明文はデスクトップだけに残す。**ピンチ操作の説明は書かない**: Android の WebView は `setBuiltInZoomControls` が既定で false のため、100% でもピンチ拡大が元から効かない可能性が高く(公式ドキュメントの既定値による推測で、未実測)、「100%以外の間はできない」と書くと「100% ならできる」と誤解させる。
 
 **`ui/settings/searchIndex.ts`**: 「UIスケール」から `desktopOnly: true` を外す。
 
@@ -175,7 +175,7 @@ Kotlin の変更は、CI の `android-build` ジョブでコンパイルを確�
 
 ## ドキュメント
 
-- `docs/guide/user-guide.md`: UIスケールの説明から「デスクトップ版のみ」を外し、Android ではピンチ操作が 100% 以外のとき使えないことを書く。
+- `docs/guide/user-guide.md`: UIスケールの説明の「デスクトップ版のみ」を、「iOS版では使えません」に改める(ピンチ操作の説明は上の理由で書かない)。
 - `CLAUDE.md`: Android の節にある `--keyboard-inset` の説明を、「ネイティブが生の px を渡し、フロントの `lib/nativeInsets.ts` が CSS px にする」に直す。`--safe-*` の上書きと `useWideViewPort` も 1 行書く。
 - `lib/uiScale.ts` の先頭コメント(「モバイルでは何もしない」)を直す。
 

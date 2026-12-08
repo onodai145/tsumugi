@@ -27,8 +27,10 @@ describe("AppearanceSection UIスケール(Android)", () => {
     expect(slider.step).toBe("5");
   });
 
-  it("説明に、100%以外の間はピンチ操作できないことが出る", () => {
+  it("デスクトップ向けの説明(カラム数が減る)も、効くかどうか未確認のピンチ操作の説明も出さない", () => {
     const { container } = render(AppearanceSection);
-    expect(container.textContent).toContain("ピンチ操作");
+    expect(container.textContent).toContain("UI全体の大きさを変えます");
+    expect(container.textContent).not.toContain("ピンチ操作");
+    expect(container.textContent).not.toContain("カラム数");
   });
 });

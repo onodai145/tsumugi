@@ -7,7 +7,7 @@ import type { SectionId } from "./sections";
 //  2. このファイルに { section, fieldLabel, anchorId } を、画面上の並びの位置に足す。fieldLabel は画面の文言のまま。
 //  3. 条件付きで表示される項目(別の項目の値によって出る、読み込み後に出る、など)は、常に描画される
 //     親の項目と同じ anchorId にする。検索結果には出し、移動先は必ず DOM にある要素にする。
-//  4. デスクトップでしか描画されない項目は desktopOnly: true を付ける。
+//  4. デスクトップでしか描画されない項目は desktopOnly: true、iOS では描画されない項目は notIos: true を付ける。
 //  5. `cd frontend && npx vitest run src/ui/Settings.search.test.ts` で整合を確認する。
 // 検出できない漏れ: 項目にアンカーもインデックスも足さなかった場合(DOM に目印が無い)。手順 1・2 を必ず両方行う。
 export interface SearchEntry {
@@ -15,6 +15,8 @@ export interface SearchEntry {
   fieldLabel: string;
   anchorId: string;
   desktopOnly?: true;
+  /// iOS では描画されない項目(UIスケールなど)。iOS の検索結果に出さない。
+  notIos?: true;
 }
 
 export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
@@ -33,7 +35,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "appearance", fieldLabel: "Instance Ticker（投稿元インスタンス表示）", anchorId: "field-appearance-instance-ticker" },
   { section: "appearance", fieldLabel: "猫化", anchorId: "field-appearance-nyaize" },
   { section: "appearance", fieldLabel: "アイコンの丸み", anchorId: "field-appearance-avatar-radius" },
-  { section: "appearance", fieldLabel: "UIスケール", anchorId: "field-appearance-ui-scale" },
+  { section: "appearance", fieldLabel: "UIスケール", anchorId: "field-appearance-ui-scale", notIos: true },
   { section: "appearance", fieldLabel: "プリセットテーマ", anchorId: "field-appearance-presets" },
   { section: "appearance", fieldLabel: "カスタムテーマ", anchorId: "field-appearance-custom-themes" },
   { section: "appearance", fieldLabel: "コードハイライトテーマ", anchorId: "field-appearance-code-theme" },
