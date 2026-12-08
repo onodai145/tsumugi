@@ -2,12 +2,12 @@
 //
 // モバイルの投稿画面ではボタン群が画面下端(ソフトキーボードの直上)に並ぶため、メニューを
 // 下向きに出すと画面外やキーボードの裏に隠れる。WebView はキーボードで縮まないので
-// window.innerHeight だけでは足りず、ネイティブが設定する --keyboard-inset を引いた値を
+// window.innerHeight だけでは足りず、ネイティブの値から lib/nativeInsets.ts が設定する --keyboard-inset を引いた値を
 // 「見える領域の下端」として使う(Issue: モバイル投稿画面のキーボード対応)。
 
 export type VerticalPlacement = { top: number; bottom?: undefined } | { bottom: number; top?: undefined };
 
-/// ソフトキーボードが WebView 下端を覆っている高さ(CSS px)。ネイティブが --keyboard-inset に設定する。
+/// ソフトキーボードが WebView 下端を覆っている高さ(CSS px)。lib/nativeInsets.ts が --keyboard-inset に設定する(Android)。
 export function keyboardInset(): number {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--keyboard-inset")) || 0;
 }
