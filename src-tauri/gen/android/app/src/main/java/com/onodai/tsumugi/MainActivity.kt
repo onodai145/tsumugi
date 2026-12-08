@@ -130,8 +130,12 @@ class MainActivity : TauriActivity() {
         )
         if (json == lastInsetsJson) return
         lastInsetsJson = json
-        // 表示中のページへ。フロントが口を登録する前(読み込み中)に呼ばれても、無害に何もしない。
-        webView.evaluateJavascript("window.__tsumugiNativeInsets&&window.__tsumugiNativeInsets($json)", null)
+        // 表示中のページへ。フロントが口を登録する前(読み込み中)に届いても失われないよう、最新値を初期値の
+        // グローバルにも置く(lastInsetsJson で同じ値は再送しないので、取りこぼすと次の変化まで直らない)。
+        webView.evaluateJavascript(
+            "window.__tsumugiNativeInsetsInitial=$json;window.__tsumugiNativeInsets&&window.__tsumugiNativeInsets($json)",
+            null,
+        )
         registerInitialInsets(webView, json)
     }
 
