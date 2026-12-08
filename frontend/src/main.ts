@@ -5,6 +5,7 @@ import { commands } from './lib/ipc'
 import { installExternalLinkHandler } from './lib/externalLinks'
 import { isFramed } from './lib/appOrigin'
 import { installCspViolationRecorder } from './lib/cspViolations'
+import { installNativeInsets } from './lib/nativeInsets'
 
 // CSP 違反を記録する(Issue #612)。違反イベントは非同期に届くので、import 中に起きた分も拾える。
 installCspViolationRecorder()
@@ -36,6 +37,10 @@ if (import.meta.env.DEV) {
     if (e.key === 'F12') void commands.openDevtools()
   })
 }
+
+// Android のネイティブが渡す、キーボード・セーフエリアの生の値を CSS px にして反映する口(Issue #425)。
+// 埋め込み先(isFramed)では登録しない。アプリの起動を iframe の中で行わない方針と同じ。
+if (!isFramed()) installNativeInsets()
 
 // iframe の中では起動しない。URL プレビューのプレイヤーがアプリ自身を読み込むと、boot() が
 // 二重に走るため(Issue #613)。

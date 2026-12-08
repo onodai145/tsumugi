@@ -2216,7 +2216,7 @@ class AppStore {
     document.documentElement.style.setProperty("--avatar-radius", `${clamped}%`);
   }
 
-  /// UI全体のスケールを WebView のズームに反映する（Issue #40）。
+  /// UI全体のスケールを反映する（Issue #40, #425）。デスクトップは WebView のズーム、Android はメタビューポート。
   /// 未対応環境などで失敗しても、設定の保存や他の反映を止めないよう警告ログだけ残す。
   /// 直前に適用した倍率と同じなら何もしない（テーマ等の保存のたびに setZoom の IPC を往復させない）。
   /// 失敗したら記録を戻し、次の保存で再試行する。

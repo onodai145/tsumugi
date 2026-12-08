@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // platform.ts は import 時に @tauri-apps/plugin-os の platform() を呼ぶため、
 // Tauri ランタイム外で import が失敗しないよう、isMobilePlatform を差し替え可能にしてスタブする。
-const platformMock = vi.hoisted(() => ({ isMobilePlatform: false }));
+const platformMock = vi.hoisted(() => ({ isMobilePlatform: false, isAndroidPlatform: false }));
 vi.mock("./platform", () => platformMock);
 
 const setZoomMock = vi.hoisted(() => vi.fn());
@@ -10,13 +10,14 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ setZoom: setZoomMock }),
 }));
 
-const { normalizeUiScale, snapUiScaleToStep, applyUiScale, UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_DEFAULT } =
+const { normalizeUiScale, snapUiScaleToStep, applyUiScale, viewportContentFor, UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_DEFAULT } =
   await import("./uiScale");
 
 beforeEach(() => {
   setZoomMock.mockReset();
   setZoomMock.mockResolvedValue(undefined);
   platformMock.isMobilePlatform = false;
+  platformMock.isAndroidPlatform = false;
 });
 
 describe("normalizeUiScale", () => {
@@ -96,5 +97,31 @@ describe("applyUiScale", () => {
   it("setZoom が失敗したら例外をそのまま投げる", async () => {
     setZoomMock.mockRejectedValue(new Error("unsupported"));
     await expect(applyUiScale(150)).rejects.toThrow("unsupported");
+  });
+});
+
+describe("viewportContentFor", () => {
+  it("幅は 基準幅÷倍率 を四捨五入し、倍率を固定する", () => {
+    expect(viewportContentFor(150, 412)).toBe(
+      "width=275, initial-scale=1.5, minimum-scale=1.5, maximum-scale=1.5, viewport-fit=cover",
+    );
+    expect(viewportContentFor(80, 412)).toBe(
+      "width=515, initial-scale=0.8, minimum-scale=0.8, maximum-scale=0.8, viewport-fit=cover",
+    );
+    expect(viewportContentFor(60, 412)).toBe(
+      "width=687, initial-scale=0.6, minimum-scale=0.6, maximum-scale=0.6, viewport-fit=cover",
+    );
+    expect(viewportContentFor(200, 412)).toBe(
+      "width=206, initial-scale=2, minimum-scale=2, maximum-scale=2, viewport-fit=cover",
+    );
+  });
+
+  it("範囲外・壊れた値は正規化してから使う(width が NaN や Infinity にならない)", () => {
+    expect(viewportContentFor(1000, 412)).toBe(viewportContentFor(200, 412));
+    expect(viewportContentFor(0, 412)).toBe(viewportContentFor(50, 412));
+    expect(viewportContentFor(undefined, 412)).toBe(
+      "width=412, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover",
+    );
+    expect(viewportContentFor(Number.NaN, 412)).toBe(viewportContentFor(100, 412));
   });
 });

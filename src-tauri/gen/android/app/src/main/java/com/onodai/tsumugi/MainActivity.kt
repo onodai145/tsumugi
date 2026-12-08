@@ -1,6 +1,7 @@
 package com.onodai.tsumugi
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.database.Cursor
 import android.net.ConnectivityManager
 import android.net.Network
@@ -13,6 +14,9 @@ import android.util.Log
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -66,26 +70,42 @@ class MainActivity : TauriActivity() {
     /// 衝突しうるため、単調増加カウンタを併用する。
     private val shareInvocationCounter = AtomicLong(0)
 
-    /// 直前に WebView へ渡した --keyboard-inset(px)。同じ値を何度も evaluateJavascript しないための記録。
-    private var lastKeyboardInsetCssPx = -1f
+    /// 直前に通知した生のインセット(JSON)。同じ値を何度も通知しないための記録。
+    private var lastInsetsJson: String? = null
 
-    /// ソフトキーボード(IME)が WebView の下端を覆う高さを CSS 変数 --keyboard-inset としてフロントへ渡す。
-    /// WebView はキーボードで縮まず(adjustNothing)キーボードが重なるため、フロントは CSS だけでは
-    /// キーボード上端を知れない。ルートビューのインセットリスナーで IME の高さを受け取り、WebView 下端と
-    /// の重なりを CSS px にして設定する。
+    /// ページの読み込みごとに先に効く、インセットの初期値の document-start スクリプト。値が変わるたびに登録し直す。
+    private var insetsInitialScript: ScriptHandler? = null
+
+    /// 最後に受け取ったウィンドウのインセット。WebView の配置が変わったとき(レイアウトの完了後・回転など)に、
+    /// 重なりを計算し直すために持つ。
+    private var lastInsets: WindowInsetsCompat? = null
+
+    /// WebView はキーボードで縮まず(adjustNothing)キーボードが重なるため、フロントは CSS だけではキーボード上端を
+    /// 知れない。ルートビューのインセットリスナーで、IME・システムバー・カットアウトが WebView と重なる量を求め、
+    /// **端末の生の px** のままフロントへ渡す(Issue #425)。CSS px への換算は、ページの倍率(visualViewport.scale)を
+    /// 知っているフロントの lib/nativeInsets.ts が行う。システムバーはインセットの値そのままではなく、WebView との
+    /// 重なりにする(エッジ・ツー・エッジでない端末では、WebView が既にバーの外側にあり、重なりは 0)。
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        // UIスケールをメタビューポートで実現するために有効にする。無効(wry の既定)だと、メタの width が
+        // 効かず、100% より小さい倍率(縮小)が反映されない。
+        webView.settings.useWideViewPort = true
         val root = window.decorView
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            publishKeyboardInset(webView, insets)
+            lastInsets = insets
+            publishInsets(webView, insets)
             // 既定のインセット処理(システムバーの確保等)は変えない。リスナーを付けると既定処理が
             // 置き換わるため、ここで明示的に既定処理へ委ねて、その結果を返す。
             ViewCompat.onApplyWindowInsets(view, insets)
         }
+        // インセットの通知が WebView の配置より先に来ても、配置が決まったあとの重なりに直す。
+        webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            lastInsets?.let { publishInsets(webView, it) }
+        }
         ViewCompat.requestApplyInsets(root)
     }
 
-    private fun publishKeyboardInset(webView: WebView, insets: WindowInsetsCompat) {
+    private fun publishInsets(webView: WebView, insets: WindowInsetsCompat) {
         val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
         val imeBottomPx = if (imeVisible) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
         // 重なり = max(0, WebView下端 − IME上端)。座標はどちらもウィンドウ内の座標。
@@ -95,13 +115,43 @@ class MainActivity : TauriActivity() {
         val webViewBottomPx = location[1] + webView.height
         val imeTopPx = windowHeight - imeBottomPx
         val overlapPx = if (imeVisible) max(0, webViewBottomPx - imeTopPx) else 0
-        val cssPx = overlapPx / resources.displayMetrics.density
-        if (cssPx == lastKeyboardInsetCssPx) return
-        lastKeyboardInsetCssPx = cssPx
-        val value = String.format(Locale.US, "%.1fpx", cssPx)
+        // システムバー・カットアウトと WebView の重なり(辺ごと)。WebView の枠とバーの内側の境界の差で求める。
+        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val windowWidth = webView.rootView.width
+        val webViewRightPx = location[0] + webView.width
+        val topPx = max(0, bars.top - location[1])
+        val bottomPx = max(0, webViewBottomPx - (windowHeight - bars.bottom))
+        val leftPx = max(0, bars.left - location[0])
+        val rightPx = max(0, webViewRightPx - (windowWidth - bars.right))
+        val json = String.format(
+            Locale.US,
+            "{\"keyboard\":%d,\"top\":%d,\"right\":%d,\"bottom\":%d,\"left\":%d,\"density\":%.4f}",
+            overlapPx, topPx, rightPx, bottomPx, leftPx, resources.displayMetrics.density,
+        )
+        if (json == lastInsetsJson) return
+        lastInsetsJson = json
+        // 表示中のページへ。フロントが口を登録する前(読み込み中)に届いても失われないよう、最新値を初期値の
+        // グローバルにも置く(lastInsetsJson で同じ値は再送しないので、取りこぼすと次の変化まで直らない)。
         webView.evaluateJavascript(
-            "document.documentElement.style.setProperty('--keyboard-inset','$value')",
+            "window.__tsumugiNativeInsetsInitial=$json;window.__tsumugiNativeInsets&&window.__tsumugiNativeInsets($json)",
             null,
+        )
+        registerInitialInsets(webView, json)
+    }
+
+    /// ページの読み込みごとに、フロントの起動前に初期値を window へ置く。ページを読み込み直しても(次のインセットの
+    /// 変化を待たずに)セーフエリアが 0 にならないようにする。addJavascriptInterface は、埋め込み iframe を含む
+    /// 全フレームに橋渡しを露出するため使わない。許可するオリジンは、本番ではアプリ自身(http://tauri.localhost)だけ。
+    /// デバッグビルドでは、cargo tauri dev の開発サーバー(ホストの IP が変わる)に合わせて全オリジンにする。
+    private fun registerInitialInsets(webView: WebView, json: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val origins = if (debuggable) setOf("*") else setOf("http://tauri.localhost")
+        insetsInitialScript?.remove()
+        insetsInitialScript = WebViewCompat.addDocumentStartJavaScript(
+            webView,
+            "window.__tsumugiNativeInsetsInitial=$json;",
+            origins,
         )
     }
 

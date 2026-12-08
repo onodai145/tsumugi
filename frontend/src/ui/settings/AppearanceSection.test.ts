@@ -48,3 +48,12 @@ describe("AppearanceSection 低帯域幅モード", () => {
     expect(saved.fontFamily).toBe("Meiryo, sans-serif");
   });
 });
+
+describe("AppearanceSection UIスケール(デスクトップ)", () => {
+  it("スライダーが出て、ピンチ操作の説明は出ない", () => {
+    const { container } = render(AppearanceSection);
+    expect(container.querySelector("#field-appearance-ui-scale")).not.toBeNull();
+    expect(container.textContent).not.toContain("ピンチ操作");
+    expect(container.textContent).toContain("同時に表示できるカラム数は減ります");
+  });
+});

@@ -17,7 +17,7 @@
   import KeysSection from "./settings/KeysSection.svelte";
   import AboutSection from "./settings/AboutSection.svelte";
   import Modal from "./Modal.svelte";
-  import { isMobilePlatform } from "../lib/platform";
+  import { isIosPlatform, isMobilePlatform } from "../lib/platform";
   import { app } from "../lib/store.svelte";
   import { onDestroy, tick } from "svelte";
   import { SECTION_LABELS, type SectionId } from "./settings/sections";
@@ -70,7 +70,7 @@
   let active = $state<SectionId>(initial);
 
   // 設定の検索(Issue #211)。デスクトップに出ないタブ(モバイル専用・MCP・未解除の開発者オプション)と、
-  // モバイルに無い項目(desktopOnly)は結果に出さない: 選んでも移動先が無いため。
+  // モバイルに無い項目(desktopOnly)と iOS に無い項目(notIos)は結果に出さない: 選んでも移動先が無いため。
   let query = $state("");
   let activeIndex = $state(0);
   const searching = $derived(query.trim() !== "");
@@ -79,7 +79,7 @@
     searchSettings(
       SETTINGS_SEARCH_INDEX,
       query,
-      (e) => visibleSections.has(e.section) && !(e.desktopOnly && isMobilePlatform),
+      (e) => visibleSections.has(e.section) && !(e.desktopOnly && isMobilePlatform) && !(e.notIos && isIosPlatform),
     ),
   );
 
