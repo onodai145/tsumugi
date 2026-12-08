@@ -92,7 +92,8 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 - 純関数 `viewportContentFor(scale, baseWidth)` を足す。`s = normalizeUiScale(scale) / 100` として、`width=<round(baseWidth / s)>, initial-scale=<s>, minimum-scale=<s>, maximum-scale=<s>, viewport-fit=cover` を返す。`viewport-fit=cover` は元のメタと同じ。
 - `applyUiScale` を分岐させる。
   - デスクトップ: 今のまま `setZoom`。
-  - Android: メタビューポートを書き換える。倍率が 100% なら、最初に保存しておいた元の `content` に戻す。
+  - Android: メタビューポートを書き換える。一度も 100% 以外を適用していなければ、倍率が 100% のときはメタに触らない。100% 以外を適用したあとで 100% に戻すときは、最初に保存しておいた元の `content` に `minimum-scale=1, maximum-scale=1` を足して書く。
+    - 当初は元の `content` へそのまま戻す設計だったが、実機(Pixel 8 Pro、WebView 158)で不具合が出た: 100% 以外で起動 → 100% に戻して保存 → 設定を閉じる(履歴を戻る)と、`visualViewport.scale` が起動時の倍率(1.5)に戻り、拡大されたまま残る。保存直後は 1.0 で、戻った直後の `resize` で 1.5 になる。起動時の倍率が復元される内部の経路は特定していないが、倍率を固定した `content` なら打ち消される(実機で確認)。`history.scrollRestoration = "manual"` では防げなかった。
   - それ以外(iOS など): 何もしない。
 - 基準幅(100% 時のレイアウト幅)は `Math.round(visualViewport.width * visualViewport.scale)` で求める。分割表示や折りたたみで WebView の幅が変わっても追従できる。`visualViewport` の `resize` で再計算し、同じ値なら書き換えない(再入を防ぐ)。回転後の収束は実装時に確認する。
 - `visualViewport` が無い、またはメタ要素が無いときは、何も書き換えずに例外を投げる(`applyUiScale` の既存の約束。`store` の `#applyUiScale` が警告ログに出す)。
@@ -128,6 +129,14 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 ### 起動時のちらつき
 
 保存値は設定の読み込み後に適用するため、一瞬 100% で描画されてから切り替わる。デスクトップのテーマ・フォントと同じで、許容する。
+
+### リアクション(絵文字)ピッカーの位置
+
+実機の確認で、`ReactionPicker` が画面外にはみ出ることが分かった。実寸は 300px 幅なのに `NoteCard` が 260px として位置を決めていた(UIスケール以前からのずれ。狭い幅で表面化する)。`ComposeBar` も幅 308px 未満で左端が負になる。
+
+- `lib/popoverPosition.ts` の純関数 `placeReactionPicker(anchor, align, gap)` に位置の計算を寄せ、両方が使う。
+- `ReactionPicker` に `max-w-[calc(100vw-16px)]` を付ける。
+- 高さ(最大 380px)が画面に入らないほど低い画面(横向きの高倍率など)は対象外。
 
 ### 触らないもの
 

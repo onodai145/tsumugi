@@ -6,6 +6,8 @@ const setZoomMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ setZoom: setZoomMock }) }));
 
 const ORIGINAL = "width=device-width, initial-scale=1.0, viewport-fit=cover";
+// 一度でも100%以外を適用したあとの100%。固定しないと、履歴を戻ったときに WebView が前の倍率を復元する(実機で確認)。
+const LOCKED_100 = `${ORIGINAL}, minimum-scale=1, maximum-scale=1`;
 
 // jsdom には visualViewport が無いので差し替える。
 class FakeVisualViewport extends EventTarget {
@@ -45,12 +47,21 @@ describe("applyUiScale(Android)", () => {
     expect(meta().content).toBe(ORIGINAL);
   });
 
-  it("100%に戻すと、元の content にそのまま戻る", async () => {
+  it("100%に戻すと、元の content に倍率1の固定を足したものになる", async () => {
     const { applyUiScale } = await load();
     await applyUiScale(150);
     expect(meta().content).not.toBe(ORIGINAL);
     await applyUiScale(100);
-    expect(meta().content).toBe(ORIGINAL);
+    expect(meta().content).toBe(LOCKED_100);
+  });
+
+  it("倍率の変更と100%への復帰を繰り返しても、固定の指定が重ならない", async () => {
+    const { applyUiScale } = await load();
+    await applyUiScale(150);
+    await applyUiScale(100);
+    await applyUiScale(60);
+    await applyUiScale(100);
+    expect(meta().content).toBe(LOCKED_100);
   });
 
   it("範囲外・壊れた値でも、有限の width で書く", async () => {
@@ -58,7 +69,7 @@ describe("applyUiScale(Android)", () => {
     await applyUiScale(1000);
     expect(meta().content).toBe("width=206, initial-scale=2, minimum-scale=2, maximum-scale=2, viewport-fit=cover");
     await applyUiScale(Number.NaN);
-    expect(meta().content).toBe(ORIGINAL);
+    expect(meta().content).toBe(LOCKED_100);
   });
 
   it("倍率を直接変えるときは、現在の倍率から基準幅を求め直す", async () => {
@@ -103,7 +114,7 @@ describe("applyUiScale(Android)", () => {
     await applyUiScale(100);
     vv.width = 600;
     vv.dispatchEvent(new Event("resize"));
-    expect(meta().content).toBe(ORIGINAL);
+    expect(meta().content).toBe(LOCKED_100);
   });
 
   it("メタタグが無いときは例外を投げる", async () => {

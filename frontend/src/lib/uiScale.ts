@@ -34,7 +34,7 @@ export function viewportContentFor(scale: number | null | undefined, baseWidth: 
 
 // --- Android: メタビューポートの反映 ---
 
-/// 最初に適用したときのメタの content。100% に戻すときに、これへ戻す。
+/// 最初に適用したときのメタの content。100% に戻すときの土台にする。
 let originalViewportContent: string | null = null;
 let androidScale = UI_SCALE_DEFAULT;
 /// 直前に書き込んだ倍率と基準幅。基準幅は丸めで ±1 揺れるので、この範囲の変化では書き直さない
@@ -51,7 +51,10 @@ function syncAndroidViewport(): void {
 
   if (androidScale === UI_SCALE_DEFAULT) {
     if (applied) {
-      meta.content = originalViewportContent;
+      // 元の content だけだと倍率が固定されず、設定画面を閉じる(履歴を戻る)ときに WebView が前の倍率を
+      // 復元して、拡大されたまま残る(Pixel 8 Pro で、100%以外で起動して100%に戻すと再現)。倍率1に固定する。
+      // 一度も100%以外を適用していないページは、元のまま触らない。
+      meta.content = `${originalViewportContent}, minimum-scale=1, maximum-scale=1`;
       applied = null;
     }
     return;
