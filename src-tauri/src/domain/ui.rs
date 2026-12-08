@@ -231,8 +231,8 @@ pub struct UiPrefs {
     /// （`commands::app::is_safe_mode` 参照）。
     #[serde(default)]
     pub custom_css: String,
-    /// UI全体の拡大率（%、50〜200）。既定は100（Issue #40）。デスクトップのみ意味を持つ
-    /// （Tauri の Webview::set_zoom は Android 非対応）。値の clamp はフロント（lib/uiScale）が
+    /// UI全体の拡大率（%、50〜200）。既定は100（Issue #40, #425）。デスクトップは Webview::set_zoom、
+    /// Android はメタビューポートで反映する（iOS は対象外）。値の clamp はフロント（lib/uiScale）が
     /// 適用時に行うため、Rust 側では不透明に永続化する。
     #[serde(default = "default_ui_scale")]
     pub ui_scale: i32,
