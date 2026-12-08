@@ -76,10 +76,15 @@ class MainActivity : TauriActivity() {
     /// ページの読み込みごとに先に効く、インセットの初期値の document-start スクリプト。値が変わるたびに登録し直す。
     private var insetsInitialScript: ScriptHandler? = null
 
+    /// 最後に受け取ったウィンドウのインセット。WebView の配置が変わったとき(レイアウトの完了後・回転など)に、
+    /// 重なりを計算し直すために持つ。
+    private var lastInsets: WindowInsetsCompat? = null
+
     /// WebView はキーボードで縮まず(adjustNothing)キーボードが重なるため、フロントは CSS だけではキーボード上端を
-    /// 知れない。ルートビューのインセットリスナーで、IME の重なりとシステムバー・カットアウトのインセットを受け取り、
+    /// 知れない。ルートビューのインセットリスナーで、IME・システムバー・カットアウトが WebView と重なる量を求め、
     /// **端末の生の px** のままフロントへ渡す(Issue #425)。CSS px への換算は、ページの倍率(visualViewport.scale)を
-    /// 知っているフロントの lib/nativeInsets.ts が行う。
+    /// 知っているフロントの lib/nativeInsets.ts が行う。システムバーはインセットの値そのままではなく、WebView との
+    /// 重なりにする(エッジ・ツー・エッジでない端末では、WebView が既にバーの外側にあり、重なりは 0)。
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
         // UIスケールをメタビューポートで実現するために有効にする。無効(wry の既定)だと、メタの width が
@@ -87,10 +92,15 @@ class MainActivity : TauriActivity() {
         webView.settings.useWideViewPort = true
         val root = window.decorView
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            lastInsets = insets
             publishInsets(webView, insets)
             // 既定のインセット処理(システムバーの確保等)は変えない。リスナーを付けると既定処理が
             // 置き換わるため、ここで明示的に既定処理へ委ねて、その結果を返す。
             ViewCompat.onApplyWindowInsets(view, insets)
+        }
+        // インセットの通知が WebView の配置より先に来ても、配置が決まったあとの重なりに直す。
+        webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            lastInsets?.let { publishInsets(webView, it) }
         }
         ViewCompat.requestApplyInsets(root)
     }
@@ -105,11 +115,18 @@ class MainActivity : TauriActivity() {
         val webViewBottomPx = location[1] + webView.height
         val imeTopPx = windowHeight - imeBottomPx
         val overlapPx = if (imeVisible) max(0, webViewBottomPx - imeTopPx) else 0
+        // システムバー・カットアウトと WebView の重なり(辺ごと)。WebView の枠とバーの内側の境界の差で求める。
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val windowWidth = webView.rootView.width
+        val webViewRightPx = location[0] + webView.width
+        val topPx = max(0, bars.top - location[1])
+        val bottomPx = max(0, webViewBottomPx - (windowHeight - bars.bottom))
+        val leftPx = max(0, bars.left - location[0])
+        val rightPx = max(0, webViewRightPx - (windowWidth - bars.right))
         val json = String.format(
             Locale.US,
             "{\"keyboard\":%d,\"top\":%d,\"right\":%d,\"bottom\":%d,\"left\":%d,\"density\":%.4f}",
-            overlapPx, bars.top, bars.right, bars.bottom, bars.left, resources.displayMetrics.density,
+            overlapPx, topPx, rightPx, bottomPx, leftPx, resources.displayMetrics.density,
         )
         if (json == lastInsetsJson) return
         lastInsetsJson = json

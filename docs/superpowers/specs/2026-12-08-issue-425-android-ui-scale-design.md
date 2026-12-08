@@ -117,7 +117,7 @@ Issue 本文の第一案は `<html>` への CSS `zoom` だったが、実測で�
 
 - `onWebViewCreate` で `webView.settings.useWideViewPort = true` にする。
 - インセットの受け渡しを、CSS px への換算から生の px の通知に変える。
-  - 通知する値: キーボードの重なり(今の計算を流用)、`systemBars | displayCutout` のインセット(上下左右)、`displayMetrics.density`。
+  - 通知する値: キーボードの重なり(今の計算を流用)、`systemBars | displayCutout` が WebView と重なる量(上下左右。インセットの値そのままではなく、WebView の枠との重なり。エッジ・ツー・エッジでない端末(API 34 の実測)では WebView が既にバーの外側にあり、インセットをそのまま渡すと 150% で不要な空白帯が出たため、実装時に変更した)、`displayMetrics.density`。WebView の配置が変わったとき(レイアウト後・回転)にも計算し直す。
   - 通知の経路は 2 本。
     1. 変化のたびの `evaluateJavascript("window.__tsumugiNativeInsets && window.__tsumugiNativeInsets({...})")`。
     2. ページの読み込みごとに先に効く初期値。`androidx.webkit` の `WebViewCompat.addDocumentStartJavaScript` で `window.__tsumugiNativeInsetsInitial = {...}` を登録し、値が変わるたびに登録し直す。許可するオリジンはアプリのオリジン(本番は `http://tauri.localhost`、`cargo tauri dev` では `devUrl`)に限る。`androidx.webkit:1.14.0` は既に依存にある。
