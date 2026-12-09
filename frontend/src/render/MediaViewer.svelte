@@ -9,6 +9,7 @@
   import { Button } from "$lib/components/ui/button";
   import { portal } from "../lib/portal";
   import { saveMediaToDisk } from "../lib/mediaDownload";
+  import { pushModalHistory } from "../lib/modalHistory";
   import { app } from "../lib/store.svelte";
   import type { DriveFile } from "../bindings/tauri.gen";
   import MediaControlBar from "./MediaControlBar.svelte";
@@ -180,6 +181,13 @@
     else if (e.key === "ArrowRight") goNext();
     else if (e.key === "ArrowLeft") goPrev();
   }
+
+  // モバイルUIでは戻るボタンで、下の画面ではなくこのビューアだけを閉じる(Issue #778)。
+  // ConfirmDialog と同じく、PCは戻るボタンが無いので履歴を積まない。
+  $effect(() => {
+    if (!app.useMobileUi()) return;
+    return pushModalHistory(() => onclose());
+  });
 
   // 低帯域幅モード(Issue #591)。ビューアは全添付の src を一括で描画するため、ここでも
   // 未読み込みの添付はカバーのままにして、実画像の取得を保留する。
