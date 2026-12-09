@@ -44,6 +44,17 @@
 | | | | [x86](https://github.com/onodai145/tsumugi/releases/download/v0.14.0/tsumugi-v0.14.0-android-x86.apk) |
 <!-- release-download-links:end -->
 
+### Obtainium で入れる（Android）
+
+[Obtainium](https://github.com/ImranR98/Obtainium) を使うと、GitHub の Releases から APK を取得して、更新の確認もまとめて行えます。
+
+1. Obtainium を入れた端末で、次のリンクを開きます（Obtainium の「アプリを追加」画面に URL が入った状態で開きます）。開けないときは、Obtainium の「アプリを追加」に `https://github.com/onodai145/tsumugi` を貼り付けてください。
+   - [obtainium://add/https://github.com/onodai145/tsumugi](obtainium://add/https://github.com/onodai145/tsumugi)
+2. Releases には APK が 5 種類（universal / arm64-v8a / armeabi-v7a / x86 / x86_64）あります。追加の前に、追加画面の「APK のフィルタ用の正規表現」に端末の ABI を入れて、1 種類に絞ってください。多くのスマホは `arm64-v8a` です。ABI が分からないときは `universal` にします。
+3. 追加すると、安定版（v0.14.0 以降）の最新の APK を取得して入れられます。以降は Obtainium が更新を確認します。
+
+nightly（`nightly` のプレリリース）を Obtainium で追う方法は、確認していません。
+
 動作環境:
 
 - Windows 10 以降
