@@ -48,10 +48,14 @@
 
 [Obtainium](https://github.com/ImranR98/Obtainium) を使うと、GitHub の Releases から APK を取得して、更新の確認もまとめて行えます。
 
-1. Obtainium を入れた端末で、次のリンクを開きます（Obtainium の「アプリを追加」画面に URL が入った状態で開きます）。開けないときは、Obtainium の「アプリを追加」に `https://github.com/onodai145/tsumugi` を貼り付けてください。
+[<img src="docs/images/badge_obtainium.png" alt="Get it on Obtainium" width="194">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.onodai.tsumugi%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fonodai145%2Ftsumugi%22%2C%22author%22%3A%22onodai145%22%2C%22name%22%3A%22tsumugi%22%7D)
+
+1. 上のバッジをタップします。Obtainium が入っていないときは、入れるための案内が出ます。バッジが使えないときは、Obtainium の「アプリを追加」に `https://github.com/onodai145/tsumugi` を貼り付けるか、次のリンクを開いてください（「アプリを追加」画面に URL が入った状態で開きます）。
    - [obtainium://add/https://github.com/onodai145/tsumugi](obtainium://add/https://github.com/onodai145/tsumugi)
-2. Releases には APK が 5 種類（universal / arm64-v8a / armeabi-v7a / x86 / x86_64）あります。追加の前に、追加画面の「APK のフィルタ用の正規表現」に端末の ABI を入れて、1 種類に絞ってください。多くのスマホは `arm64-v8a` です。ABI が分からないときは `universal` にします。
+2. Releases には APK が 5 種類（universal / arm64-v8a / armeabi-v7a / x86 / x86_64）あります。入れる前に、アプリの「APK のフィルタ用の正規表現」に端末の ABI を入れて、1 種類に絞ってください。多くのスマホは `arm64-v8a` です。ABI が分からないときは `universal` にします。
 3. 追加すると、最新の APK を取得して入れられます。以降は Obtainium が更新を確認します。
+
+バッジの画像は [Obtainium](https://github.com/ImranR98/Obtainium)（GPL-3.0）のものです。
 
 動作環境:
 
