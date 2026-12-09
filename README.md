@@ -55,8 +55,6 @@
 2. Releases には APK が 5 種類（universal / arm64-v8a / armeabi-v7a / x86 / x86_64）あります。入れる前に、アプリの「APK のフィルタ用の正規表現」に端末の ABI を入れて、1 種類に絞ってください。多くのスマホは `arm64-v8a` です。ABI が分からないときは `universal` にします。
 3. 追加すると、最新の APK を取得して入れられます。以降は Obtainium が更新を確認します。
 
-バッジの画像は [Obtainium](https://github.com/ImranR98/Obtainium)（GPL-3.0）のものです。
-
 動作環境:
 
 - Windows 10 以降
