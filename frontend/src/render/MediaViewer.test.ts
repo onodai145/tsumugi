@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import type { DriveFile } from "../bindings/tauri.gen";
 
 // store.svelte.ts が起動時に @tauri-apps/plugin-os の platform() を呼ぶため、
@@ -40,7 +41,16 @@ function file(overrides: Partial<DriveFile>): DriveFile {
   };
 }
 
-afterEach(() => cleanup());
+// history.back()/go()のpopstateは非同期なので、イベントループを少し回して待つ
+const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+
+afterEach(async () => {
+  cleanup();
+  app.ui = { ...app.ui, uiMode: "auto" };
+  // 履歴を戻すhistory.go()によるpopstateを次のテストに持ち越さない
+  await settle();
+  vi.restoreAllMocks();
+});
 
 describe("MediaViewer", () => {
   // 回帰テスト(Issue #380): スマホ版での不具合。
@@ -588,5 +598,53 @@ describe("MediaViewer 低帯域幅モード", () => {
       },
     });
     expect(document.querySelectorAll("cropper-image")).toHaveLength(2);
+  });
+});
+
+describe("MediaViewer の戻る操作(Issue #778)", () => {
+  const props = (onclose = vi.fn()) => ({
+    files: [file({})],
+    startIndex: 0,
+    revealed: {},
+    onclose,
+  });
+  const mobile = () => {
+    app.ui = { ...app.ui, uiMode: "mobile" };
+  };
+
+  it("モバイルUIでは戻る操作でビューアだけが閉じ、下の画面の履歴は残る", async () => {
+    mobile();
+    // 下にある全画面モーダル(プロフィール画面など)
+    const { pushModalHistory } = await import("../lib/modalHistory");
+    const closeBelow = vi.fn();
+    const releaseBelow = pushModalHistory(closeBelow);
+    const onclose = vi.fn();
+    render(MediaViewer, { props: props(onclose) });
+    await tick();
+    history.back();
+    await settle();
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(closeBelow).not.toHaveBeenCalled();
+    releaseBelow();
+  });
+
+  it("UI側(閉じるボタン)で閉じて消えると、積んだ履歴を戻す", async () => {
+    mobile();
+    const go = vi.spyOn(history, "go");
+    const { getByLabelText, unmount } = render(MediaViewer, { props: props() });
+    await tick();
+    await fireEvent.click(getByLabelText("閉じる"));
+    unmount();
+    await Promise.resolve();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith(-1);
+  });
+
+  it("PCでは履歴を積まない", async () => {
+    app.ui = { ...app.ui, uiMode: "desktop" };
+    const push = vi.spyOn(history, "pushState");
+    render(MediaViewer, { props: props() });
+    await tick();
+    expect(push).not.toHaveBeenCalled();
   });
 });

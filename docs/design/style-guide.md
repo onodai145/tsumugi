@@ -122,7 +122,7 @@ E2E（`e2e/specs-mobile/`）がこれらの変数を上書きしてセーフエ�
 
 ## 13. モーダル(モバイル)
 
-`ui/Modal.svelte`はモバイルUI(`app.useMobileUi()`が真)では全画面ページとして表示される(Issue #450)。上部バーは「← タイトル」、本文は`Modal`が1枚だけスクロールし、背景クリックでは閉じない。戻るジェスチャ/ボタンでも閉じられるよう、全画面表示中は`lib/modalHistory.ts`が`history.pushState`を積む。
+`ui/Modal.svelte`はモバイルUI(`app.useMobileUi()`が真)では全画面ページとして表示される(Issue #450)。上部バーは「← タイトル」、本文は`Modal`が1枚だけスクロールし、背景クリックでは閉じない。戻るジェスチャ/ボタンでも閉じられるよう、全画面表示中は`lib/modalHistory.ts`が`history.pushState`を積む。`Modal`を使わずに画面へ重ねる表示(`MediaViewer`、確認ダイアログなど)を作るときも、モバイルUIでは自分で`pushModalHistory`を呼ぶ。呼ばないと、戻る操作で下の画面が閉じるか、アプリが終了する(Issue #778)。
 
 - 新しい大きめの画面(設定・検索・フォーム等)は`Modal`をそのまま使う。モバイルでは`width`/`maxHeight`は無視される。
 - エラー表示など短い通知は`<Modal compact ...>`にして、モバイルでも従来の箱型ダイアログのままにする(履歴にも参加しない)。確認ダイアログは`ConfirmDialog`を使う。
