@@ -7,6 +7,14 @@ pub enum Error {
     #[cfg(mobile)]
     #[error(transparent)]
     PluginInvoke(#[from] tauri::plugin::mobile::PluginInvokeError),
+    /// 触覚入りの音のキャッシュファイルを書けなかった(`io::Error` の文面にフルパスは入らない)。
+    #[error("haptic audio cache I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    /// `app_cache_dir()` が取れなかった。
+    #[error(transparent)]
+    Tauri(#[from] tauri::Error),
+    #[error("haptic audio cache path is not valid UTF-8")]
+    NonUtf8Path,
 }
 
 impl Serialize for Error {
