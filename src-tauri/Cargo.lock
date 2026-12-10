@@ -6209,7 +6209,9 @@ name = "tauri-plugin-haptics"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "log",
  "serde",
+ "sha2 0.10.9",
  "specta",
  "tauri",
  "tauri-plugin",
