@@ -114,6 +114,12 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
+      # プラグインは独自の [workspace] を持つので、上の cargo test の対象外。-p で明示して実行する(Issue #652)。
+      - name: cargo test (tauri-plugin-haptics)
+        if: needs.changes.outputs.code == 'true'
+        working-directory: src-tauri
+        run: cargo test -p tauri-plugin-haptics
+
   # clippy は版を固定して -D warnings にする(Issue #707)。浮動の stable だと、Rust の新版で lint が増えたときに
   # 無関係な PR の CI が落ちる。版は src-tauri/clippy-toolchain(pre-push のフックも読む)。
   clippy:
