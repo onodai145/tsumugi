@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 
 /**
@@ -68,7 +69,12 @@ internal class HapticAudioPlayer {
                 }
                 player.setAudioAttributes(attributes.build())
                 // ファイルを開く(メインスレッドでの open は軽い)。失敗(IOException)は、下の catch で失敗として返す
-                val dataSource = FileDataSource(file)
+                // FileNotFoundException の文面にはフルパスが入るので、そのまま返さない(エラー文とログにフルパスを入れない)
+                val dataSource = try {
+                    FileDataSource(file)
+                } catch (e: IOException) {
+                    throw IllegalStateException("cannot open haptic audio file (${e.javaClass.simpleName})")
+                }
                 source = dataSource
                 player.setDataSource(dataSource)
                 player.setOnPreparedListener {
@@ -132,7 +138,13 @@ internal class HapticAudioPlayer {
      */
     private class FileDataSource(file: File) : MediaDataSource() {
         private val raf = RandomAccessFile(file, "r")
-        private val length = raf.length()
+        // length() が失敗したら、開いたファイルを GC に任せず閉じる
+        private val length = try {
+            raf.length()
+        } catch (e: IOException) {
+            raf.close()
+            throw e
+        }
 
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (position >= length) return -1

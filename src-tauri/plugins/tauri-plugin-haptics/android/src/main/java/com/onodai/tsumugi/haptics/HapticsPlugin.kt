@@ -73,8 +73,10 @@ class HapticsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /// Rust がキャッシュに書いた音声ファイル(`<cacheDir>/…/haptic-audio/*.ogg`)だけを受け付ける。
-    /// パスは Rust の内部からしか届かない(プラグインの invoke_handler に playHapticAudio は無い)が、最後の防御として
-    /// `canonicalFile` で `..` とシンボリックリンクを解決したうえで、キャッシュの外を指すものを拒否する。
+    /// パスは Rust の内部からしか届かない。画面から呼べないのは、`invoke_handler` に無いからではなく ACL による
+    /// (Tauri はモバイルで、Rust が処理しなかったプラグインのコマンドを Kotlin に転送する)。`build.rs` の `COMMANDS` に
+    /// playHapticAudio が無く permission が存在せず、capability も haptics を許可していないので、画面からの呼び出しは拒否される。
+    /// それでも最後の防御として、`canonicalFile` で `..` とシンボリックリンクを解決したうえで、キャッシュの外を指すものを拒否する。
     /// `app_cache_dir()` が `cacheDir` そのものか、識別子のサブディレクトリが付くかに依らないよう、
     /// 「`cacheDir` の配下」かつ「親ディレクトリの名前が haptic-audio」で見る。
     private fun validatedAudioFile(path: String?): File? {
