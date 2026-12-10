@@ -22,7 +22,8 @@ static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
 
 /// `bytes` を `dir/<SHA-256>.ogg` に書き、そのパスを返す。
 ///
-/// - 同名で長さが等しいファイルがあれば、書き直さずに再利用する(更新時刻だけ現在にする)。
+/// - 同名で長さが等しいファイルがあれば、書き直さずに再利用する(更新時刻だけ現在にする)。更新時刻を更新できない
+///   (読み取り専用など)ときは、再利用せず書き直す。古い更新時刻のまま使うと、直後の掃除で追い出されうるため。
 /// - 書くときは、一時ファイルに書いて `sync_all` してから `rename` する。書きかけのファイルが再生されない。
 /// - 新しく書いたときだけ、掃除する(`prune`)。失敗しても `store` は成功とする。
 pub(crate) fn store(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
@@ -33,8 +34,7 @@ pub(crate) fn store(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let reusable = fs::metadata(&target)
         .map(|m| m.is_file() && m.len() == bytes.len() as u64)
         .unwrap_or(false);
-    if reusable {
-        touch(&target);
+    if reusable && touch(&target) {
         return Ok(target);
     }
 
@@ -58,11 +58,13 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// 更新時刻を現在にする(掃除で「直近」と判定されるように)。失敗しても再生には影響しないので無視する。
-fn touch(path: &Path) {
-    if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
-        let _ = file.set_modified(SystemTime::now());
-    }
+/// 更新時刻を現在にする(掃除で「直近」と判定されるように)。できたら true。
+fn touch(path: &Path) -> bool {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(SystemTime::now()))
+        .is_ok()
 }
 
 /// `keep` と、更新時刻が新しい上位 `KEEP_FILES - 1` 件の `.ogg` を残し、ほかの `.ogg` と、古い `.tmp` を消す。
@@ -315,5 +317,50 @@ mod tests {
         fs::write(&blocker, b"i am a file").unwrap();
         let err = store(&blocker.join("haptic-audio"), b"x").unwrap_err();
         let _ = err; // 種類は OS 依存。Err であることだけを見る
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rewrites_when_the_modified_time_cannot_be_refreshed() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new();
+        let bytes = b"read-only-cache-file".to_vec();
+        let path = store(&tmp.cache(), &bytes).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        set_mtime(&path, old);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // root は権限を無視して更新時刻を変えられるので、前提が成り立つ環境だけで確かめる
+        if fs::OpenOptions::new().write(true).open(&path).is_ok() {
+            return;
+        }
+        let again = store(&tmp.cache(), &bytes).unwrap();
+        assert_eq!(path, again);
+        // 更新時刻を更新できないまま再利用すると、直後の掃除で追い出されうる。書き直して新しくする。
+        assert!(mtime(&again) > old + Duration::from_secs(1800));
+        assert_eq!(fs::read(&again).unwrap(), bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fails_when_the_directory_is_not_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        // パニックしても TempDir が消せるよう、権限を戻す(宣言の逆順で drop されるので、TempDir より先)
+        struct Restore(PathBuf);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+            }
+        }
+        let tmp = TempDir::new();
+        let cache = tmp.cache();
+        fs::create_dir_all(&cache).unwrap();
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o555)).unwrap();
+        let _restore = Restore(cache.clone());
+        // root など、権限を無視する環境では確かめられない
+        if fs::File::create(cache.join("probe")).is_ok() {
+            return;
+        }
+        assert!(store(&cache, b"x").is_err());
+        assert!(names(&cache).is_empty(), "一時ファイルが残った");
     }
 }
