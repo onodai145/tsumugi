@@ -174,7 +174,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 配布物に含めるライセンス通知を、beforeBuildCommand が生成する(Issue #747)。
-      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-about@0.8.4
 
@@ -288,7 +288,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 配布物に含めるライセンス通知を、beforeBuildCommand が生成する(Issue #747)。
-      - uses: taiki-e/install-action@26e9283f268b880168bdbd2c545dfcd60ec2c6ab # v2.87.13
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-about@0.8.4
 
