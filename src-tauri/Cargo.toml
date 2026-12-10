@@ -113,7 +113,7 @@ axum = "0.8"
 tokio-util = "0.7"
 # bearerトークンの定数時間比較と、OS乱数によるトークン生成。
 subtle = "2.6"
-getrandom = "0.3"
+getrandom = "0.4"
 # ローカル翻訳（Issue #603）。crates.io の 0.1.161 までは、同梱の llama.cpp に plamo3 トークナイザが無く
 # 公式の GGUF（tokenizer.ggml.model = plamo3）を読めない。llama.cpp v0.9.0 を同梱する git の rev を固定する。
 # crates.io の次のリリースに plamo3 が入ったら、バージョン指定へ戻す。OpenMP は使わない（default-features を切る）。
