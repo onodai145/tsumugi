@@ -90,7 +90,7 @@ async-trait = "0.1.92"
 # OS のストアを読めず、設定の CA(PEM)だけが頼り(domain/db_tls.rs)。暗号プロバイダは ring のまま。
 sqlx = { version = "0.9.0", default-features = false, features = ["mysql", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-mysql", "backend-postgres", "derive"] }
-sha2 = "0.10"
+sha2 = "0.11"
 fs4 = "1.1.0"
 # 内蔵 VOICEVOX CORE(Issue #625 段階2)。取得物の展開(zip・tgz)。全環境でビルドする(Android では使わないが、コマンドは共通)。
 zip = { version = "9", default-features = false, features = ["deflate"] }
