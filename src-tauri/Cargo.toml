@@ -81,7 +81,7 @@ png = "0.18"
 tauri-plugin-fs = "2"
 tauri-plugin-haptics = { path = "plugins/tauri-plugin-haptics" }
 infer = "0.22.0"
-rodio = "0.22"
+rodio = "0.23"
 # 読み上げが追いつかないときの引き伸ばし(Issue #703)。版を固定する。上げるときは差分を読む。
 wsola = "=0.3.0"
 async-trait = "0.1.92"
