@@ -12,6 +12,9 @@ mod mobile;
 
 mod commands;
 mod error;
+// デスクトップでは使われない(Android だけが呼ぶ)が、テストは全環境で走らせたいので cfg で絞らない。
+#[cfg_attr(not(mobile), allow(dead_code))]
+mod haptic_cache;
 mod models;
 
 pub use error::{Error, Result};

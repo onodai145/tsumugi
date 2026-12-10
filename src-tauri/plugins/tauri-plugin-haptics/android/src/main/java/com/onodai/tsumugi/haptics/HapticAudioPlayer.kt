@@ -6,6 +6,9 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 
 /**
  * 触覚チャンネル入りの音声(ogg)を MediaPlayer で再生する(Issue #592)。
@@ -22,17 +25,17 @@ internal class HapticAudioPlayer {
     private val main = Handler(Looper.getMainLooper())
     private var current: Session? = null // メインスレッドからだけ触る
 
-    fun play(data: ByteArray, hapticsEnabled: Boolean, onResult: (Throwable?) -> Unit) {
-        main.post { start(data, hapticsEnabled, onResult) }
+    fun play(file: File, hapticsEnabled: Boolean, onResult: (Throwable?) -> Unit) {
+        main.post { start(file, hapticsEnabled, onResult) }
     }
 
-    private fun start(data: ByteArray, hapticsEnabled: Boolean, onResult: (Throwable?) -> Unit) {
+    private fun start(file: File, hapticsEnabled: Boolean, onResult: (Throwable?) -> Unit) {
         current?.release() // 後勝ち。置き換えられた要求は成功として終える
         current = null
         // MediaPlayer() の生成は Session の初期化で行われる。ここで投げると、メインスレッドで捕まらずにアプリが
         // 落ちて、onResult も返らない。ここで捕まえて失敗として返す。
         val session = try {
-            Session(data, hapticsEnabled, onResult)
+            Session(file, hapticsEnabled, onResult)
         } catch (e: Exception) {
             onResult(e)
             return
@@ -42,11 +45,12 @@ internal class HapticAudioPlayer {
     }
 
     private inner class Session(
-        private val data: ByteArray,
+        private val file: File,
         private val hapticsEnabled: Boolean,
         private val onResult: (Throwable?) -> Unit,
     ) {
         private val player = MediaPlayer()
+        private var source: FileDataSource? = null // setDataSource の前に失敗したときに、自分で閉じるため
         private var settled = false
         private var released = false
         private val timeout = Runnable {
@@ -64,7 +68,15 @@ internal class HapticAudioPlayer {
                     attributes.setHapticChannelsMuted(!hapticsEnabled)
                 }
                 player.setAudioAttributes(attributes.build())
-                player.setDataSource(BytesDataSource(data))
+                // ファイルを開く(メインスレッドでの open は軽い)。失敗(IOException)は、下の catch で失敗として返す
+                // FileNotFoundException の文面にはフルパスが入るので、そのまま返さない(エラー文とログにフルパスを入れない)
+                val dataSource = try {
+                    FileDataSource(file)
+                } catch (e: IOException) {
+                    throw IllegalStateException("cannot open haptic audio file (${e.javaClass.simpleName})")
+                }
+                source = dataSource
+                player.setDataSource(dataSource)
                 player.setOnPreparedListener {
                     if (!released) {
                         try {
@@ -110,22 +122,43 @@ internal class HapticAudioPlayer {
                 // 準備前などで stop できない状態。release だけすればよい
             }
             player.release()
+            // MediaPlayer.release() が close() を呼ぶが、setDataSource の前に失敗した場合はここで閉じる(二重に閉じても害はない)
+            try {
+                source?.close()
+            } catch (_: Exception) {
+            }
             if (current === this) current = null
         }
     }
 
-    /** メモリ上のバイト列を MediaPlayer に渡す。Context が要らず、ファイルも作らない。 */
-    private class BytesDataSource(private val data: ByteArray) : MediaDataSource() {
-        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= data.size) return -1
-            val n = minOf(size.toLong(), data.size - position).toInt()
-            System.arraycopy(data, position.toInt(), buffer, offset, n)
-            return n
+    /**
+     * キャッシュのファイルを MediaPlayer に渡す(Issue #652)。Context が要らない。
+     * ファイルは `begin()` で開いたままにするので、Rust 側の掃除でファイルが消えても、再生は最後まで読める。
+     * `readAt` は MediaPlayer の別スレッドから呼ばれうるので、seek と read をひとまとめにして排他する。
+     */
+    private class FileDataSource(file: File) : MediaDataSource() {
+        private val raf = RandomAccessFile(file, "r")
+        // length() が失敗したら、開いたファイルを GC に任せず閉じる
+        private val length = try {
+            raf.length()
+        } catch (e: IOException) {
+            raf.close()
+            throw e
         }
 
-        override fun getSize(): Long = data.size.toLong()
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position >= length) return -1
+            synchronized(raf) {
+                raf.seek(position)
+                return raf.read(buffer, offset, size)
+            }
+        }
 
-        override fun close() {}
+        override fun getSize(): Long = length
+
+        override fun close() {
+            raf.close()
+        }
     }
 
     private companion object {
