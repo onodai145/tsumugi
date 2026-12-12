@@ -105,8 +105,8 @@ enum AccountCommand {
         /// 通知カラムの初期REST取得で得た最新通知id。再接続ギャップ埋めの
         /// ウォーターマークをライブ受信前から有効にするための初期値（ノートでは常に None）。
         initial_last_seen_id: Option<String>,
-        /// 追いかけ取得の起点(Issue #648)。
-        catch_up: Option<CatchUpSeed>,
+        /// 追いかけ取得の起点(Issue #648)。このコマンドだけが大きくならないように箱に入れる。
+        catch_up: Option<Box<CatchUpSeed>>,
     },
     /// そのカラムに属する購読を全て外す。
     RemoveChannel { column_id: String },
@@ -268,7 +268,7 @@ impl ConnectionManager {
             params,
             initial_last_seen_id,
             mode,
-            catch_up,
+            catch_up: catch_up.map(Box::new),
         };
         let ctl = accounts.entry(account_id.clone()).or_insert_with(|| {
             spawn_account(
@@ -871,7 +871,7 @@ async fn connect_and_run<R: Runtime>(
                             mode,
                             dedup: Dedup::new(DEDUP_CAPACITY),
                             last_seen_notification_id: initial_last_seen_id,
-                            catch_up,
+                            catch_up: catch_up.map(|seed| *seed),
                         });
                         if write
                             .send(Message::Text(protocol::connect(&channel, &sub_id, params).into()))
