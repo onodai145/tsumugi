@@ -478,6 +478,7 @@ mod removal_tests {
                 host.into(),
                 "token".into(),
                 None,
+                None,
             );
         }
         assert_eq!(state.connections.open_count(), 2);

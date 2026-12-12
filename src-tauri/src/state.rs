@@ -188,9 +188,8 @@ pub struct AppState {
     /// ノートキャッシュDB(`cache.db`)を置くディレクトリ。`set_cache_backend`がSqliteへ
     /// 切り替える際に`cache_dir.join("cache.db")`を再度開くために保持する(Issue #115 Phase 2)。
     pub cache_dir: std::path::PathBuf,
-    /// 再接続ギャップ埋め(Issue #147)が実行中の column_id 集合。フラッピング再接続で同一
-    /// カラムに対する多重実行を防ぐためのガード（commands/column.rs 側で挿入/削除する）。
-    pub gap_fill_in_flight: Mutex<HashSet<String>>,
+    /// カラムごとの、ギャップ埋め・追いかけ取得の実行中の管理(Issue #147 / #648)。
+    pub gap_fill_in_flight: Mutex<crate::stream::catch_up::InFlight>,
     /// 通知音のネイティブ再生(Issue #12)。
     pub sound: SoundPlayer,
     /// キャッシュhit/fallback回数の集計(Issue #241)。Backstageの「メトリクス」タブ用。
@@ -317,7 +316,7 @@ impl AppState {
             mcp: Default::default(),
             cache,
             cache_dir,
-            gap_fill_in_flight: Mutex::new(HashSet::new()),
+            gap_fill_in_flight: Mutex::new(Default::default()),
             sound,
             cache_metrics: CacheMetrics::default(),
             column_fence: ColumnFence::default(),
