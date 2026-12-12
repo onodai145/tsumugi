@@ -28,6 +28,11 @@ impl Epoch {
     pub fn same_column_generation(&self, other: &Epoch) -> bool {
         self.column == other.column
     }
+
+    /// カラムの世代が `other` より前か。世代はプロセス全体で単調に増える。
+    pub fn is_older_column_generation(&self, other: &Epoch) -> bool {
+        self.column < other.column
+    }
 }
 
 struct Entry {

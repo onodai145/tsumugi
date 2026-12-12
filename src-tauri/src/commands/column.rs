@@ -1500,6 +1500,10 @@ async fn fill_gap(
             }
             any_fetched = true;
             pages[i] += 1;
+            // 起点なし(取得が空だった)ソースは、起点の id が現れることが無い。ページが満杯でなければ
+            // 取り切ったので、追いついた扱いにする(扱わないと、枯渇の境界 "" が引き上がる)。
+            let exhausted =
+                plan.newest_known_id.is_empty() && page.len() < GAP_FILL_PAGE_SIZE as usize;
             if let Some(m) = page.iter().map(|n| n.id.as_str()).min() {
                 if oldest_fetched[i].as_deref().is_none_or(|o| m < o) {
                     oldest_fetched[i] = Some(m.to_string());
@@ -1526,6 +1530,10 @@ async fn fill_gap(
                 }
             }
             cursors[i] = oldest_this_page;
+            if exhausted {
+                done[i] = true;
+                reached_target[i] = true;
+            }
         }
         if !any_fetched {
             break;
@@ -6401,7 +6409,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn fill_gap_skips_unrequested_sources_and_stops_at_the_page_cap() {
         let mock = MockServer::start().await;
-        mount_one_note_page(&mock).await; // 起点 "" には追いつかない
+        mount_one_note_page(&mock).await; // "n9" だけなので、起点 "n0" には追いつかない
         let state = command_state(&mock);
         let resolved = ResolvedSources {
             kinds: vec![ColumnKind::Home, ColumnKind::Local],
@@ -6411,7 +6419,7 @@ mod tests {
         let plans = vec![
             None,
             Some(SourcePlan {
-                newest_known_id: String::new(),
+                newest_known_id: "n0".into(),
                 max_pages: 1,
             }),
         ];
@@ -6587,5 +6595,66 @@ mod tests {
             .unwrap()
             .next_or_finish("c1")
             .is_some());
+    }
+
+    /// 起点なし(取得が空だった)ソースは、満杯でないページで取り切ったとみなし、境界を変えない。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catch_up_of_an_empty_source_keeps_its_exhausted_boundary() {
+        let mock = MockServer::start().await;
+        mount_one_note_page(&mock).await;
+        let app = app_with_state(local_column_state(&mock, FilterQuery::Keywords(vec![])));
+        let state = app.state::<AppState>();
+        state
+            .cache
+            .replace_fetch_boundaries("c1", &[(0, String::new())])
+            .await
+            .unwrap();
+        let request = catch_up_request(&state, Anchor::fresh(""));
+
+        catch_up(app.handle(), "c1", request).await;
+
+        assert_eq!(cached_ids(&state).await, ["n9"]);
+        assert_eq!(
+            state.cache.get_fetch_boundaries("c1").await.unwrap(),
+            vec![(0, String::new())]
+        );
+    }
+
+    /// 起点なしでも、ページが満杯なら、その先があるので取り切ったとみなさない。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_full_page_without_an_anchor_is_not_treated_as_exhausted() {
+        let mock = MockServer::start().await;
+        let page: Vec<serde_json::Value> = (100..200)
+            .map(|i| {
+                serde_json::json!({
+                    "id": format!("n{i}"),
+                    "createdAt": "2026-07-05T12:00:00.000Z",
+                    "text": "hello",
+                    "user": { "id": "u1", "username": "alice", "host": null },
+                    "visibility": "home"
+                })
+            })
+            .collect();
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(page))
+            .mount(&mock)
+            .await;
+        let state = command_state(&mock);
+        let resolved = ResolvedSources {
+            kinds: vec![ColumnKind::Local],
+            use_cache: false,
+            filter: CompiledFilter::PassAll,
+        };
+        let plans = vec![Some(SourcePlan {
+            newest_known_id: String::new(),
+            max_pages: 1,
+        })];
+
+        let result = fill_gap(&state, "acc1", &resolved, &plans, 100)
+            .await
+            .unwrap();
+
+        assert!(!result.sources[0].reached_target);
+        assert!(result.truncated);
     }
 }

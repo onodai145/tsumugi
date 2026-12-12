@@ -121,19 +121,22 @@ impl CatchUpRequest {
         }
     }
 
-    /// 待っている依頼に、後から来た依頼をまとめる。カラムの世代が違えば、後から来た方に置き換える。
-    fn merge(&mut self, newer: CatchUpRequest) {
-        if !self.epoch.same_column_generation(&newer.epoch) {
-            *self = newer;
+    /// 待っている依頼に、後から来た依頼をまとめる。カラムの世代が違えば、新しい世代の方を残す
+    /// (依頼はタスクごとに届くので、古い世代の依頼が後から来ることがある)。
+    fn merge(&mut self, later: CatchUpRequest) {
+        if !self.epoch.same_column_generation(&later.epoch) {
+            if self.epoch.is_older_column_generation(&later.epoch) {
+                *self = later;
+            }
             return;
         }
-        for (source, anchor) in newer.anchors {
+        for (source, anchor) in later.anchors {
             self.anchors
                 .entry(source)
                 .and_modify(|current| *current = current.clone().merge(anchor.clone()))
                 .or_insert(anchor);
         }
-        self.epoch = newer.epoch;
+        self.epoch = later.epoch;
     }
 }
 
@@ -302,6 +305,22 @@ mod tests {
         assert!(inflight.try_start("c1"));
         inflight.start_or_queue("c1", request(&old, 0, Anchor::restored("n1")));
         inflight.start_or_queue("c1", request(&new, 1, Anchor::fresh("n9")));
+
+        let next = inflight.next_or_finish("c1").unwrap();
+        assert_eq!(next.anchors, BTreeMap::from([(1, Anchor::fresh("n9"))]));
+    }
+
+    /// 古い世代の依頼が後から届いても、待っている新しい世代の依頼を置き換えない。
+    #[tokio::test]
+    async fn an_older_generation_request_does_not_replace_a_newer_queued_one() {
+        let fence = ColumnFence::default();
+        let old = fence.begin("c1");
+        fence.invalidate("c1", || async {}).await;
+        let new = fence.begin("c1");
+        let mut inflight = InFlight::default();
+        assert!(inflight.try_start("c1"));
+        inflight.start_or_queue("c1", request(&new, 1, Anchor::fresh("n9")));
+        inflight.start_or_queue("c1", request(&old, 0, Anchor::restored("n1")));
 
         let next = inflight.next_or_finish("c1").unwrap();
         assert_eq!(next.anchors, BTreeMap::from([(1, Anchor::fresh("n9"))]));
