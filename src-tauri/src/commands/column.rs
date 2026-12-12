@@ -576,52 +576,28 @@ async fn resume_column_core<R: Runtime>(
                 let Some(state) = app2.try_state::<AppState>() else {
                     return;
                 };
-                let gap_result =
-                    fill_gap(&state, &account_id, &resolved, &newest_known_id, gap_limit)
-                        .await
-                        .unwrap_or(GapFillResult {
-                            notes: vec![],
-                            truncated: false,
-                            boundary_id: None,
-                            sources: vec![],
-                            all_reached: false,
-                            dropped_floor: None,
-                        });
-                // 打ち切られた(=穴が残りうる)なら境界を引き上げる。収集が0件でも未取得の範囲は
-                // 残るので、空判定の前に行う(Issue #432)。取得中に update_column / close_column が
-                // 走っていた(世代が古い)なら、何も書かず、イベントも出さない(Issue #446)。
-                let attribute_to =
-                    crate::attribution::attribution_target(&account_id, resolved.use_cache);
-                if !commit_gap_fill_writes(
-                    &state.column_fence,
-                    &state.cache,
+                let plans = uniform_plans(resolved.kinds.len(), &newest_known_id);
+                let gap_result = fill_gap(&state, &account_id, &resolved, &plans, gap_limit)
+                    .await
+                    .unwrap_or(GapFillResult {
+                        notes: vec![],
+                        truncated: false,
+                        boundary_id: None,
+                        sources: vec![],
+                        all_reached: false,
+                        dropped_floor: None,
+                    });
+                publish_gap_fill(
+                    &app2,
+                    &state,
                     &column_id,
+                    &account_id,
+                    resolved.use_cache,
                     &epoch,
-                    &gap_result,
-                    attribute_to.as_deref(),
+                    gap_result,
+                    Some(newest_known_id),
                 )
-                .await
-                {
-                    return;
-                }
-                if gap_result.notes.is_empty() {
-                    return;
-                }
-                // キャッシュへの書き込みは済んでいる(失敗時は境界を動かしていない。Issue #611)。UI へ出すコピーだけ除去する(Issue #486)。
-                let mut gap_notes = gap_result.notes;
-                state.strip_muted_replies(&account_id, &mut gap_notes);
-                let _ = crate::events::ColumnGapFill {
-                    column_id,
-                    notes: gap_notes,
-                    truncated: gap_result.truncated,
-                    boundary_id: gap_result.boundary_id,
-                    target_id: if gap_result.truncated {
-                        Some(newest_known_id)
-                    } else {
-                        None
-                    },
-                }
-                .emit(&app2);
+                .await;
             });
         }
         (notes, vec![])
@@ -1262,6 +1238,25 @@ fn open_streams_only<R: Runtime>(
     }
 }
 
+/// `fill_gap` の 1 ソース分の依頼。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SourcePlan {
+    /// これ以前の id が現れたら追いついたとみなす。空文字は起点なし。
+    newest_known_id: String,
+    max_pages: u32,
+}
+
+/// 全ソースを同じ起点で取る依頼。
+fn uniform_plans(sources: usize, newest_known_id: &str) -> Vec<Option<SourcePlan>> {
+    vec![
+        Some(SourcePlan {
+            newest_known_id: newest_known_id.to_string(),
+            max_pages: GAP_FILL_MAX_PAGES,
+        });
+        sources
+    ]
+}
+
 /// `fill_gap` の1ソース分の到達状況。打ち切られたギャップ埋めの後に、境界をどこまで
 /// 引き上げるかの計算に使う(Issue #432)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1399,7 +1394,7 @@ async fn fill_gap(
     state: &AppState,
     account_id: &str,
     resolved: &ResolvedSources,
-    newest_known_id: &str,
+    plans: &[Option<SourcePlan>],
     limit: i32,
 ) -> Result<GapFillResult> {
     if resolved.kinds.is_empty() {
@@ -1421,10 +1416,15 @@ async fn fill_gap(
     // 複数ソースを1本の until_id で回すと、疎なソースの古い1件に引きずられて密なソース側の
     // 途中が埋まらないまま打ち切られてしまうため、ソース単位で打ち切りを判定する。
     let mut cursors: Vec<Option<String>> = vec![None; resolved.kinds.len()];
-    let mut done: Vec<bool> = vec![false; resolved.kinds.len()];
-    // done とは別に「newest_known_id に本当に追いついたか」を持つ。done はページ枯渇/失敗
-    // でも true になるため、truncated 判定には使えない。
-    let mut reached_target: Vec<bool> = vec![false; resolved.kinds.len()];
+    // done とは別に「起点に本当に追いついたか」(reached_target)を持つ。done はページ枯渇/失敗でも
+    // true になるため、truncated 判定には使えない。依頼の無いソースは「追いついた」扱いにする
+    // (境界を落とさないため)。
+    let skipped: Vec<bool> = (0..resolved.kinds.len())
+        .map(|i| plans.get(i).is_none_or(Option::is_none))
+        .collect();
+    let mut done: Vec<bool> = skipped.clone();
+    let mut reached_target: Vec<bool> = skipped;
+    let mut pages: Vec<u32> = vec![0; resolved.kinds.len()];
     // ソースごとに遡れた最古の生ページIDを「ページ内の最小id」で持つ(Issue #432)。境界の比較が
     // id の辞書順のため、API用の cursors(created_at降順の最後)とは別に持つ。
     let mut oldest_fetched: Vec<Option<String>> = vec![None; resolved.kinds.len()];
@@ -1436,6 +1436,13 @@ async fn fill_gap(
         let mut any_fetched = false;
         for (i, k) in resolved.kinds.iter().enumerate() {
             if done[i] {
+                continue;
+            }
+            let Some(plan) = plans.get(i).and_then(Option::as_ref) else {
+                continue;
+            };
+            if pages[i] >= plan.max_pages {
+                done[i] = true;
                 continue;
             }
             let Some((endpoint, body)) = k.rest_request(GAP_FILL_PAGE_SIZE, cursors[i].as_deref())
@@ -1453,6 +1460,7 @@ async fn fill_gap(
                 continue;
             }
             any_fetched = true;
+            pages[i] += 1;
             if let Some(m) = page.iter().map(|n| n.id.as_str()).min() {
                 if oldest_fetched[i].as_deref().is_none_or(|o| m < o) {
                     oldest_fetched[i] = Some(m.to_string());
@@ -1465,7 +1473,7 @@ async fn fill_gap(
             });
             let oldest_this_page = page.last().map(|n| n.id.clone());
             for n in page {
-                if n.id.as_str() <= newest_known_id {
+                if n.id.as_str() <= plan.newest_known_id.as_str() {
                     done[i] = true;
                     reached_target[i] = true;
                     continue;
@@ -1570,52 +1578,22 @@ pub(crate) async fn gap_fill_on_reconnect<R: Runtime>(app: &AppHandle<R>, column
     if gap_limit == 0 {
         return;
     }
-    let Ok(gap_result) = fill_gap(
-        &state,
-        &column.account_id,
-        &resolved,
-        &newest_known_id,
-        gap_limit,
-    )
-    .await
+    let plans = uniform_plans(resolved.kinds.len(), &newest_known_id);
+    let Ok(gap_result) = fill_gap(&state, &column.account_id, &resolved, &plans, gap_limit).await
     else {
         return;
     };
-    // 打ち切られた(=穴が残りうる)なら境界を引き上げる。収集が0件でも未取得の範囲は
-    // 残るので、空判定の前に行う(Issue #432)。取得中に update_column / close_column が
-    // 走っていた(世代が古い)なら、何も書かず、イベントも出さない(Issue #446)。
-    let attribute_to =
-        crate::attribution::attribution_target(&column.account_id, resolved.use_cache);
-    if !commit_gap_fill_writes(
-        &state.column_fence,
-        &state.cache,
+    publish_gap_fill(
+        app,
+        &state,
         &column.id,
+        &column.account_id,
+        resolved.use_cache,
         &epoch,
-        &gap_result,
-        attribute_to.as_deref(),
+        gap_result,
+        Some(newest_known_id),
     )
-    .await
-    {
-        return;
-    }
-    if gap_result.notes.is_empty() {
-        return;
-    }
-    // キャッシュへの書き込みは済んでいる(失敗時は境界を動かしていない。Issue #611)。UI へ出すコピーだけ除去する(Issue #486)。
-    let mut gap_notes = gap_result.notes;
-    state.strip_muted_replies(&column.account_id, &mut gap_notes);
-    let _ = crate::events::ColumnGapFill {
-        column_id: column.id.clone(),
-        notes: gap_notes,
-        truncated: gap_result.truncated,
-        boundary_id: gap_result.boundary_id,
-        target_id: if gap_result.truncated {
-            Some(newest_known_id)
-        } else {
-            None
-        },
-    }
-    .emit(app);
+    .await;
 }
 
 /// Stream再接続時の通知ギャップ埋め(Issue #147)。通知はSQLiteキャッシュを持たないため、
@@ -1758,6 +1736,8 @@ struct FilteredFetch {
     cacheable: Vec<Note>,
     /// `resolved.kinds` と同じ並びの、ソースごとの取得結果。
     source_outcomes: Vec<SourceOutcome>,
+    /// `resolved.kinds` と同じ並びの、生ページ(フィルタ前)の一番大きい id。失敗・空は `None`。
+    source_newest: Vec<Option<String>>,
     /// この取得結果を帰属させるアカウント(Issue #557)。`from cache` を含むカラムでは None
     /// (グローバルなキャッシュ由来のノートが混ざり、そのアカウントが取得した証拠にならないため)。
     attribute_to: Option<String>,
@@ -1765,6 +1745,8 @@ struct FilteredFetch {
 
 /// `collect_backfill_pages` が1パス分の取得として受け取る結果(Issue #428)。
 struct BackfillPass {
+    /// `resolved.kinds` と同じ並びの、生ページ(フィルタ前)の一番大きい id。失敗・空は `None`。
+    newest: Vec<Option<String>>,
     /// フィルタ/ミュート適用済みのノート(重複除去前)。
     notes: Vec<Note>,
     /// `resolved.kinds` と同じ並びの、ソースごとの取得結果。
@@ -1801,12 +1783,14 @@ where
     let mut all_cacheable: Vec<Note> = Vec::new();
     let mut display_acc: Vec<Note> = Vec::new();
     let mut merged_outcomes: Vec<SourceOutcome> = Vec::new();
+    let mut source_newest: Vec<Option<String>> = Vec::new();
     let mut frozen: Vec<bool> = Vec::new();
     let mut pass_no: u32 = 0;
     loop {
         pass_no += 1;
         let pass = fetch_pass(until.clone()).await?;
         if pass_no == 1 {
+            source_newest = pass.newest.clone();
             merged_outcomes = pass.outcomes.clone();
             frozen = vec![false; pass.outcomes.len()];
         } else {
@@ -1873,6 +1857,7 @@ where
         cacheable,
         source_outcomes: merged_outcomes,
         attribute_to: None,
+        source_newest,
     })
 }
 
@@ -1980,6 +1965,55 @@ async fn commit_initial_writes(
                 "column {column_id} was modified while it was being opened"
             )))
         })
+}
+
+/// ギャップ埋め・追いかけ取得の結果を、キャッシュと境界へ書き、画面へ送る。`epoch` が古ければ
+/// 何もしない。`target_id` は、打ち切られたときにマーカーが目指す id。
+#[allow(clippy::too_many_arguments)]
+async fn publish_gap_fill<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    column_id: &str,
+    account_id: &str,
+    use_cache: bool,
+    epoch: &Epoch,
+    gap_result: GapFillResult,
+    target_id: Option<String>,
+) {
+    // 打ち切られた(=穴が残りうる)なら境界を引き上げる。収集が0件でも未取得の範囲は残るので、
+    // 空判定の前に行う(Issue #432)。取得中に update_column / close_column が走っていた(世代が
+    // 古い)なら、何も書かず、イベントも出さない(Issue #446)。
+    let attribute_to = crate::attribution::attribution_target(account_id, use_cache);
+    if !commit_gap_fill_writes(
+        &state.column_fence,
+        &state.cache,
+        column_id,
+        epoch,
+        &gap_result,
+        attribute_to.as_deref(),
+    )
+    .await
+    {
+        return;
+    }
+    if gap_result.notes.is_empty() {
+        return;
+    }
+    // キャッシュへの書き込みは済んでいる(失敗時は境界を動かしていない。Issue #611)。UI へ出すコピーだけ除去する(Issue #486)。
+    let mut gap_notes = gap_result.notes;
+    state.strip_muted_replies(account_id, &mut gap_notes);
+    let _ = crate::events::ColumnGapFill {
+        column_id: column_id.to_string(),
+        notes: gap_notes,
+        truncated: gap_result.truncated,
+        boundary_id: gap_result.boundary_id,
+        target_id: if gap_result.truncated {
+            target_id
+        } else {
+            None
+        },
+    }
+    .emit(app);
 }
 
 /// ギャップ埋めの書き込み: 境界の引き上げと、収集したノートのキャッシュ。`epoch` が古ければ
@@ -2569,15 +2603,18 @@ async fn fetch_backfill_pass(
 ) -> Result<BackfillPass> {
     let mut all: Vec<Note> = Vec::new();
     let mut outcomes: Vec<SourceOutcome> = Vec::with_capacity(resolved.kinds.len());
+    let mut newest: Vec<Option<String>> = Vec::with_capacity(resolved.kinds.len());
 
     if !resolved.kinds.is_empty() {
         let client = state.client_for(account_id)?;
         for k in &resolved.kinds {
+            let mut source_newest = None;
             let outcome = match k.rest_request(INITIAL_LIMIT, until_id) {
                 None => SourceOutcome::Failed,
                 Some((endpoint, body)) => match fetch_notes(&client, endpoint, &body).await {
                     Ok(raw) => {
                         let outcome = source_outcome_from_page(&raw);
+                        source_newest = raw.iter().map(|n| n.id.clone()).max();
                         all.extend(raw);
                         outcome
                     }
@@ -2585,6 +2622,7 @@ async fn fetch_backfill_pass(
                 },
             };
             outcomes.push(outcome);
+            newest.push(source_newest);
         }
     }
 
@@ -2631,6 +2669,7 @@ async fn fetch_backfill_pass(
         notes,
         outcomes,
         cache_min,
+        newest,
     })
 }
 
@@ -3636,6 +3675,7 @@ mod tests {
             notes: notes.iter().map(|(id, c)| note(id, *c)).collect(),
             outcomes,
             cache_min: cache_min.map(str::to_string),
+            newest: Vec::new(),
         }
     }
 
@@ -3665,6 +3705,7 @@ mod tests {
             notes,
             outcomes: vec![fetched("n500"), fetched("n200")],
             cache_min: None,
+            newest: Vec::new(),
         }]);
 
         let fetch = collect_backfill_pages(Some("n900"), false, |until| {
@@ -3741,6 +3782,7 @@ mod tests {
                 notes: range_notes(481, 498),
                 outcomes: vec![fetched("n400"), fetched("n300")],
                 cache_min: None,
+                newest: Vec::new(),
             },
         ]);
 
@@ -3951,6 +3993,7 @@ mod tests {
             cacheable,
             source_outcomes: vec![fetched("n02"), fetched("n01")],
             attribute_to: None,
+            source_newest: Vec::new(),
         };
 
         let store = cache_with(&[]).await;
@@ -3968,6 +4011,7 @@ mod tests {
             cacheable: vec![note("n01", 1)],
             source_outcomes: vec![],
             attribute_to: None,
+            source_newest: Vec::new(),
         };
 
         cache_fetched(&store, "col1", &fetch).await.unwrap();
@@ -4256,6 +4300,7 @@ mod tests {
                 .collect(),
             source_outcomes: vec![],
             attribute_to: None,
+            source_newest: Vec::new(),
         }
     }
 
@@ -6127,5 +6172,62 @@ mod tests {
         assert!(n.reply.is_none());
         assert_eq!(n.reply_id.as_deref(), Some("r1"));
         assert!(got[1].note.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fill_gap_skips_unrequested_sources_and_stops_at_the_page_cap() {
+        let mock = MockServer::start().await;
+        mount_one_note_page(&mock).await; // 起点 "" には追いつかない
+        let state = command_state(&mock);
+        let resolved = ResolvedSources {
+            kinds: vec![ColumnKind::Home, ColumnKind::Local],
+            use_cache: false,
+            filter: CompiledFilter::PassAll,
+        };
+        let plans = vec![
+            None,
+            Some(SourcePlan {
+                newest_known_id: String::new(),
+                max_pages: 1,
+            }),
+        ];
+
+        let result = fill_gap(&state, "acc1", &resolved, &plans, 100)
+            .await
+            .unwrap();
+
+        let requests = mock.received_requests().await.unwrap();
+        assert_eq!(
+            requests.len(),
+            1,
+            "依頼の無いソースは取らず、1 ページで止める"
+        );
+        assert_eq!(requests[0].url.path(), "/notes/local-timeline");
+        assert!(result.sources[0].reached_target);
+        assert!(!result.sources[1].reached_target);
+        assert!(!result.all_reached);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fetch_reports_the_newest_raw_id_of_each_source() {
+        let mock = MockServer::start().await;
+        mount_one_note_page(&mock).await;
+        let state = command_state(&mock);
+        let resolved = ResolvedSources {
+            kinds: vec![ColumnKind::Local],
+            use_cache: false,
+            filter: CompiledFilter::compile(&FilterQuery::Keywords(vec!["zzz".into()])).unwrap(),
+        };
+
+        let fetch = fetch_and_filter_multi(&state, "acc1", &resolved, None)
+            .await
+            .unwrap();
+
+        assert!(fetch.notes.is_empty(), "フィルタで落ちる");
+        assert_eq!(
+            fetch.source_newest,
+            vec![Some("n9".to_string())],
+            "起点はフィルタ前の生ページから取る"
+        );
     }
 }
