@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 pub fn connect(channel: &str, id: &str, params: Value) -> String {
     json!({
         "type": "connect",
-        "body": { "channel": channel, "id": id, "params": params }
+        "body": { "channel": channel, "id": id, "params": params, "pong": true }
     })
     .to_string()
 }
@@ -51,6 +51,8 @@ pub enum Incoming {
         kind: String,
         body: Value,
     },
+    /// 購読(`connect` の `pong`)への応答。チャンネルの初期化が終わり、購読が有効になった。
+    Connected { channel_id: String },
     /// 未対応 or 解釈不能
     Other,
 }
@@ -94,6 +96,18 @@ pub fn parse_incoming(text: &str) -> Incoming {
             }
             Incoming::Other
         }
+        Some("connected") => {
+            match v
+                .get("body")
+                .and_then(|b| b.get("id"))
+                .and_then(Value::as_str)
+            {
+                Some(id) => Incoming::Connected {
+                    channel_id: id.to_string(),
+                },
+                None => Incoming::Other,
+            }
+        }
         Some("noteUpdated") => {
             let body = v.get("body").cloned().unwrap_or(Value::Null);
             let note_id = body
@@ -133,6 +147,19 @@ mod tests {
         assert_eq!(v["body"]["channel"], "homeTimeline");
         assert_eq!(v["body"]["id"], "abc");
         assert!(v["body"]["params"].is_object());
+        assert_eq!(v["body"]["pong"], true, "params の中ではなく body に置く");
+    }
+
+    #[test]
+    fn parses_the_connect_acknowledgement() {
+        let text = json!({ "type": "connected", "body": { "id": "sub1" } }).to_string();
+        let Incoming::Connected { channel_id } = parse_incoming(&text) else {
+            panic!("connected として解釈する");
+        };
+        assert_eq!(channel_id, "sub1");
+
+        let broken = json!({ "type": "connected", "body": {} }).to_string();
+        assert!(matches!(parse_incoming(&broken), Incoming::Other));
     }
 
     #[test]

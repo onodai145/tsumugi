@@ -229,6 +229,7 @@ impl Harness {
                     account_id: "acc1".into(),
                 },
                 initial_last_seen_id: None,
+                catch_up: None,
             })
             .unwrap();
     }
@@ -247,6 +248,7 @@ impl Harness {
                     ctx: Arc::new(EvalContext::default()),
                 },
                 initial_last_seen_id: None,
+                catch_up: None,
             })
             .unwrap();
     }
@@ -557,6 +559,7 @@ async fn channel_note_strips_muted_reply_from_emit_but_keeps_it_in_cache() {
             },
             dedup: Dedup::new(DEDUP_CAPACITY),
             last_seen_notification_id: None,
+            catch_up: None,
         },
     )]);
     let sub_index = HashMap::from([("sub1".to_string(), "col1".to_string())]);
@@ -756,6 +759,7 @@ async fn add_channel_replaces_an_account_task_that_stopped_after_an_auth_failure
             server.host(),
             token.into(),
             None,
+            None,
         )
     };
 
@@ -797,6 +801,7 @@ async fn closing_the_last_column_of_a_stopped_account_removes_it() {
         server.host(),
         "old-token".into(),
         None,
+        None,
     );
     server.reject_with_status(401).await;
     wait_until_account_task_stops(&manager).await;
@@ -822,6 +827,7 @@ async fn auth_failure_keeps_the_watermark_of_a_notification_column_still_waiting
         server.host(),
         "old-token".into(),
         Some("9tj000005".into()),
+        None,
     );
     server.reject_with_status(401).await;
     wait_until_account_task_stops(&manager).await;
@@ -850,6 +856,7 @@ async fn auth_failure_keeps_the_watermark_of_a_subscribed_notification_column() 
         server.host(),
         "tok".into(),
         Some("9tj000005".into()),
+        None,
     );
     // 一度つながって購読が `subs` に入ってから切れ、再接続が 401 になる。
     let mut conn = server.accept().await;
@@ -877,6 +884,7 @@ async fn closing_a_column_drops_its_stalled_watermark() {
         server.host(),
         "tok".into(),
         Some("9tj000005".into()),
+        None,
     );
     server.reject_with_status(401).await;
     wait_until_account_task_stops(&manager).await;

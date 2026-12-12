@@ -23,6 +23,18 @@ pub struct Epoch {
     boundary: u64,
 }
 
+impl Epoch {
+    /// カラムの世代が同じか(境界の世代は見ない)。
+    pub fn same_column_generation(&self, other: &Epoch) -> bool {
+        self.column == other.column
+    }
+
+    /// カラムの世代が `other` より前か。世代はプロセス全体で単調に増える。
+    pub fn is_older_column_generation(&self, other: &Epoch) -> bool {
+        self.column < other.column
+    }
+}
+
 struct Entry {
     epoch: AtomicU64,
     lock: tokio::sync::Mutex<()>,

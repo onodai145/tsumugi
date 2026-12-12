@@ -15,6 +15,7 @@ use crate::events::{
 use crate::filter::eval::EvalContext;
 use crate::filter::CompiledFilter;
 use crate::state::AppState;
+use crate::stream::catch_up::{CatchUpRequest, CatchUpSeed};
 use crate::stream::inbox::Dedup;
 use crate::stream::protocol::{self, Incoming};
 use futures_util::stream::{SplitSink, SplitStream};
@@ -104,6 +105,8 @@ enum AccountCommand {
         /// 通知カラムの初期REST取得で得た最新通知id。再接続ギャップ埋めの
         /// ウォーターマークをライブ受信前から有効にするための初期値（ノートでは常に None）。
         initial_last_seen_id: Option<String>,
+        /// 追いかけ取得の起点(Issue #648)。このコマンドだけが大きくならないように箱に入れる。
+        catch_up: Option<Box<CatchUpSeed>>,
     },
     /// そのカラムに属する購読を全て外す。
     RemoveChannel { column_id: String },
@@ -150,6 +153,17 @@ impl ConnectionManager {
         }
     }
 
+    /// テスト専用: 他モジュールのテストから、平文 `ws://` のモックサーバーへつなぐ。
+    #[cfg(test)]
+    pub(crate) fn new_for_test_plain_ws() -> Self {
+        Self::with_config(StreamConfig {
+            scheme: "ws",
+            backoff_start: Duration::from_millis(50),
+            backoff_max: Duration::from_millis(200),
+            ..Default::default()
+        })
+    }
+
     /// ノートを流すチャンネルを開く（フィルタ適用）。同じ account の WebSocket が無ければ
     /// 張り、あれば相乗りする。`sub_key` は1カラム内の複数チャンネル購読(TQL複数ソース)を
     /// 区別する識別子。単一ソースのカラムは `sub_key == column_id` を渡せばよい。
@@ -166,6 +180,7 @@ impl ConnectionManager {
         params: serde_json::Value,
         filter: CompiledFilter,
         ctx: EvalContext,
+        catch_up: Option<CatchUpSeed>,
     ) {
         let mode = StreamMode::Notes {
             account_id: account_id.clone(),
@@ -183,10 +198,12 @@ impl ConnectionManager {
             params,
             mode,
             None,
+            catch_up,
         );
     }
 
     /// 通知(main チャンネル)を流すカラムを開く。
+    #[allow(clippy::too_many_arguments)]
     pub fn open_notifications<R: Runtime>(
         &self,
         app: AppHandle<R>,
@@ -195,6 +212,7 @@ impl ConnectionManager {
         host: String,
         token: String,
         initial_last_seen_id: Option<String>,
+        catch_up: Option<CatchUpSeed>,
     ) {
         let mode = StreamMode::Notifications {
             account_id: account_id.clone(),
@@ -210,6 +228,7 @@ impl ConnectionManager {
             serde_json::json!({}),
             mode,
             initial_last_seen_id,
+            catch_up,
         );
     }
 
@@ -226,6 +245,7 @@ impl ConnectionManager {
         params: serde_json::Value,
         mode: StreamMode,
         initial_last_seen_id: Option<String>,
+        catch_up: Option<CatchUpSeed>,
     ) {
         self.columns
             .lock()
@@ -248,6 +268,7 @@ impl ConnectionManager {
             params,
             initial_last_seen_id,
             mode,
+            catch_up: catch_up.map(Box::new),
         };
         let ctl = accounts.entry(account_id.clone()).or_insert_with(|| {
             spawn_account(
@@ -436,6 +457,8 @@ struct ChannelSub {
     /// 通知カラムのみ使用: 直近に受信した通知id。再接続時のギャップ埋め(Issue #147)の
     /// ウォーターマークとして使う（通知はSQLiteキャッシュを持たないためメモリ上で保持する）。
     last_seen_notification_id: Option<String>,
+    /// `connected` を受けたときの追いかけ取得の情報(Issue #648)。
+    catch_up: Option<CatchUpSeed>,
 }
 
 /// subNote 購読集合（接続単位・上限付き FIFO）。noteUpdated ルーティングのため
@@ -680,6 +703,43 @@ async fn run_account<R: Runtime>(
     }
 }
 
+/// 再購読の前に、追いかけ取得の起点を決め直す(Issue #648)。どの `connect` も送る前にまとめて
+/// 決める(送ったあとに届くライブのノートが、起点にならないように)。
+async fn rearm_catch_up<R: Runtime>(app: &AppHandle<R>, subs: &mut HashMap<String, ChannelSub>) {
+    let mut cached: HashMap<String, Option<String>> = HashMap::new();
+    if let Some(state) = app.try_state::<AppState>() {
+        let columns: std::collections::HashSet<String> = subs
+            .values()
+            .filter(|sub| matches!(sub.mode, StreamMode::Notes { .. }))
+            .map(|sub| sub.column_id.clone())
+            .collect();
+        // 遠い DB キャッシュでは 1 回が遅いので、カラムの分をまとめて読む。
+        let state = &state;
+        cached = futures_util::future::join_all(columns.into_iter().map(|column_id| async move {
+            let newest = state
+                .cache
+                .load_cached(&column_id, 1)
+                .await
+                .ok()
+                .and_then(|notes| notes.into_iter().next())
+                .map(|n| n.id);
+            (column_id, newest)
+        }))
+        .await
+        .into_iter()
+        .collect();
+    }
+    for sub in subs.values_mut() {
+        let current = match sub.mode {
+            StreamMode::Notes { .. } => cached.get(&sub.column_id).cloned().flatten(),
+            StreamMode::Notifications { .. } => sub.last_seen_notification_id.clone(),
+        };
+        if let Some(seed) = sub.catch_up.as_mut() {
+            seed.rearm(current);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn connect_and_run<R: Runtime>(
     app: &AppHandle<R>,
@@ -729,9 +789,12 @@ async fn connect_and_run<R: Runtime>(
     } else {
         None
     };
-    let ws = match tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
-        .await
-    {
+    // 起点の読み出しは、ハンドシェイクと並行させる(どの `connect` も、両方が終わってから送る)。
+    let (handshake, ()) = tokio::join!(
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector),
+        rearm_catch_up(app, subs),
+    );
+    let ws = match handshake {
         Ok((ws, _resp)) => ws,
         Err(e) if is_auth_failure(&e) => {
             log::warn!("[{account_id}] ws handshake rejected as unauthorized: {e}");
@@ -797,7 +860,7 @@ async fn connect_and_run<R: Runtime>(
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
-                    Some(AccountCommand::AddChannel { sub_key, column_id, channel, params, mode, initial_last_seen_id }) => {
+                    Some(AccountCommand::AddChannel { sub_key, column_id, channel, params, mode, initial_last_seen_id, catch_up }) => {
                         // 既存を張り替える場合は先に外す（同じ sub_key のみ。他ソースには影響しない）
                         if let Some(old) = subs.remove(&sub_key) {
                             sub_index.remove(&old.sub_id);
@@ -815,6 +878,7 @@ async fn connect_and_run<R: Runtime>(
                             mode,
                             dedup: Dedup::new(DEDUP_CAPACITY),
                             last_seen_notification_id: initial_last_seen_id,
+                            catch_up: catch_up.map(|seed| *seed),
                         });
                         if write
                             .send(Message::Text(protocol::connect(&channel, &sub_id, params).into()))
@@ -1130,6 +1194,24 @@ async fn handle_text<R: Runtime>(
                     let is_own = is_own_actor(&state, account_id, actor_id.as_deref());
                     apply_note_update_to_cache(&state, &note_id, &update, is_own).await;
                 }
+            }
+            HandleResult::None
+        }
+        Incoming::Connected { channel_id } => {
+            // 知らない sub_id(張り替えで置き換わった購読など)は無視する。
+            let Some(sub) = sub_index.get(&channel_id).and_then(|key| subs.get_mut(key)) else {
+                return HandleResult::None;
+            };
+            let column_id = sub.column_id.clone();
+            let Some(seed) = sub.catch_up.as_mut() else {
+                return HandleResult::None;
+            };
+            if let Some(anchor) = seed.take() {
+                let request = CatchUpRequest::single(seed.epoch.clone(), seed.source_index, anchor);
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::column::catch_up(&app, &column_id, request).await;
+                });
             }
             HandleResult::None
         }
