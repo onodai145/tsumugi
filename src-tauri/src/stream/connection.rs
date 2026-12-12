@@ -150,6 +150,15 @@ impl ConnectionManager {
         }
     }
 
+    /// テスト専用: 他モジュールのテストから、平文 `ws://` のモックサーバーへつなぐ。
+    #[cfg(test)]
+    pub(crate) fn new_for_test_plain_ws() -> Self {
+        Self::with_config(StreamConfig {
+            scheme: "ws",
+            ..Default::default()
+        })
+    }
+
     /// ノートを流すチャンネルを開く（フィルタ適用）。同じ account の WebSocket が無ければ
     /// 張り、あれば相乗りする。`sub_key` は1カラム内の複数チャンネル購読(TQL複数ソース)を
     /// 区別する識別子。単一ソースのカラムは `sub_key == column_id` を渡せばよい。

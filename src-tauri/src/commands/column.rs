@@ -2668,6 +2668,9 @@ fn filter_notifications(
 }
 
 #[cfg(test)]
+mod startup_race_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::{User, Visibility};
