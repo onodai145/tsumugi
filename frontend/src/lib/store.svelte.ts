@@ -11,6 +11,7 @@ import {
 } from "./speechDefaults";
 import { speechTextForColumnNote } from "./speechText";
 import { RecentIds } from "./recentIds";
+import { PendingColumnEvents, mergeById, type GapMarker } from "./pendingColumnEvents";
 import { invalidateReactionUsers } from "./reactionUsersCache";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -280,6 +281,10 @@ class AppStore {
   // 挿入されておらず #findTab が見つけられない一瞬の間に Connected が来て捨てられる、
   // という起動時レースが実際にあった)。#makeTab がタブ生成時にここから初期状態を拾う。
   #connState = new Map<string, ConnectionState>();
+  // タブがまだ無いカラム宛てに届いたイベントの一時保管(Issue #648)。
+  #pending = new PendingColumnEvents(MAX_NOTES);
+  // 一覧を差し替えている最中のカラム。ギャップ埋めのイベントは保管して、差し替えの後に反映する。
+  #holding = new Set<string>();
   // 直近に reconnecting を経由した columnId の集合。「再接続しました」ログを、
   // 起動時の connecting→connected ではなく実際の再接続時にだけ出すための判定に使う
   // (reconnecting→connecting→connected と必ず connecting を経由するため、
@@ -404,6 +409,7 @@ class AppStore {
           this.#insertTab(opened);
           this.#captureInitial(opened.column.id, opened.notes);
         } catch (e) {
+          this.#pending.discard(tab.id);
           this.#logFailure(e);
         }
       }
@@ -534,7 +540,30 @@ class AppStore {
     g.tabs = [...g.tabs, tab];
     if (!g.activeTabId) g.activeTabId = tab.id;
     if (!this.focusedGroupId) this.focusedGroupId = g.id;
+    // タブが無い間に届いたイベントを反映する(Issue #648)。
+    this.#flushPending(tab.id);
     return tab;
+  }
+
+  /// ギャップ埋めと一時保管の内容を、通知音・デスクトップ通知・読み上げなしで一覧へ入れる。
+  #mergeSilently(tab: TabView, notes: Note[], notifications: Notification[], gapMarker: GapMarker | null) {
+    if (notes.length > 0) {
+      const known = new Set(tab.notes.map((n) => n.id));
+      const fresh = notes.filter((n) => !known.has(n.id));
+      tab.notes = mergeById(tab.notes, fresh).slice(0, MAX_NOTES);
+      this.#captureInitial(tab.id, fresh);
+    }
+    if (notifications.length > 0) {
+      tab.notifications = mergeById(tab.notifications, notifications).slice(0, MAX_NOTES);
+    }
+    if (gapMarker) tab.gapMarker = gapMarker;
+  }
+
+  #flushPending(columnId: string) {
+    const tab = this.#findTab(columnId);
+    if (!tab) return;
+    const pending = this.#pending.take(columnId);
+    if (pending) this.#mergeSilently(tab, pending.notes, pending.notifications, pending.gapMarker);
   }
 
   // ---- Backstage（操作ログ） ----
@@ -1095,7 +1124,10 @@ class AppStore {
     this.#unlisten.push(
       await events.columnNote.listen((e) => {
         const tab = this.#findTab(e.payload.columnId);
-        if (!tab) return;
+        if (!tab) {
+          this.#pending.addNotes(e.payload.columnId, [e.payload.note]);
+          return;
+        }
         // ライブでノートを受信できている = 接続は生きている証拠。ConnectionState イベントの
         // 取りこぼし(順序/タイミングの問題等)があっても、ここで自己修復する。
         if (tab.state !== "connected") tab.state = "connected";
@@ -1126,24 +1158,17 @@ class AppStore {
     );
     this.#unlisten.push(
       await events.columnGapFill.listen((e) => {
-        const tab = this.#findTab(e.payload.columnId);
-        if (!tab) return;
-        // 起動時のギャップ埋め結果をまとめて反映する。1件ずつの新着とは違い、
-        // 新着通知/通知音は鳴らさない（不在中に溜まったノートで誤爆しないため）。
-        const known = new Set(tab.notes.map((n) => n.id));
-        const merged = [...tab.notes];
-        for (const n of e.payload.notes) {
-          if (!known.has(n.id)) merged.push(n);
+        const { columnId, notes, truncated, boundaryId, targetId } = e.payload;
+        // 打ち切られた(=起点に追いつけなかった)場合のみマーカーをセットする。
+        // truncated=false のイベントで既存マーカーを消すことはしない(Issue #148)。
+        const marker = truncated && boundaryId && targetId ? { boundaryId, targetId } : null;
+        const tab = this.#findTab(columnId);
+        if (!tab || this.#holding.has(columnId)) {
+          this.#pending.addNotes(columnId, notes, marker);
+          return;
         }
-        merged.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-        tab.notes = merged.slice(0, MAX_NOTES);
-        // 打ち切られた(=newest_known_idに追いつけなかった)場合のみマーカーをセットする。
-        // truncated=false のイベントで既存マーカーを消すことはしない — このイベントの
-        // newest_known_idは「現在のキャッシュ最新」基準であり、過去に打ち切られた
-        // もっと古い空白とは無関係な場合があるため（Issue #148）。
-        if (e.payload.truncated && e.payload.boundaryId && e.payload.targetId) {
-          tab.gapMarker = { boundaryId: e.payload.boundaryId, targetId: e.payload.targetId };
-        }
+        // 1件ずつの新着とは違い、新着通知/通知音は鳴らさない(不在中に溜まったノートで誤爆しないため)。
+        this.#mergeSilently(tab, notes, [], marker);
       }),
     );
     this.#unlisten.push(
@@ -1156,17 +1181,14 @@ class AppStore {
     );
     this.#unlisten.push(
       await events.columnNotificationGapFill.listen((e) => {
-        const tab = this.#findTab(e.payload.columnId);
-        if (!tab) return;
-        // Stream再接続時のギャップ埋め結果(Issue #147)。ColumnGapFill(ノート)と同じ理由で、
-        // 通知音/デスクトップ通知は鳴らさない（瞬断中に溜まった通知で誤爆しないため）。
-        const known = new Set(tab.notifications.map((n) => n.id));
-        const merged = [...tab.notifications];
-        for (const n of e.payload.notifications) {
-          if (!known.has(n.id)) merged.push(n);
+        const { columnId, notifications } = e.payload;
+        const tab = this.#findTab(columnId);
+        if (!tab || this.#holding.has(columnId)) {
+          this.#pending.addNotifications(columnId, notifications);
+          return;
         }
-        merged.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-        tab.notifications = merged.slice(0, MAX_NOTES);
+        // ノートのギャップ埋めと同じ理由で、通知音/デスクトップ通知は鳴らさない(Issue #147)。
+        this.#mergeSilently(tab, [], notifications, null);
       }),
     );
     this.#unlisten.push(
@@ -1178,7 +1200,10 @@ class AppStore {
     this.#unlisten.push(
       await events.columnNotification.listen((e) => {
         const tab = this.#findTab(e.payload.columnId);
-        if (!tab) return;
+        if (!tab) {
+          this.#pending.addNotifications(e.payload.columnId, [e.payload.notification]);
+          return;
+        }
         const n = e.payload.notification;
         // 再接続ギャップ埋め(columnNotificationGapFill)は tab.notifications に無音で
         // 先に挿入することがある(Issue #147)。そのため「tab.notifications に既に
@@ -1333,6 +1358,7 @@ class AppStore {
           this.#insertTab(opened);
           this.#captureInitial(opened.column.id, opened.notes);
         } catch (e) {
+          this.#pending.discard(def.id);
           this.#logFailure(e);
         }
       }
@@ -1544,25 +1570,33 @@ class AppStore {
       await this.renameTab(tabId, name ?? "");
       return;
     }
-    const opened = await unwrap(commands.updateColumn(tabId, kind, filter, name));
-    const tab = this.#findTab(tabId);
-    if (tab) {
-      tab.epoch += 1;
-      const acc = this.accounts.find((a) => a.id === opened.column.accountId);
-      const src = kindLabel(opened.column.kind);
-      tab.kind = opened.column.kind;
-      tab.filter = opened.column.filter;
-      tab.customTitle = opened.column.title;
-      tab.title = acc ? `${src} @${acc.username}` : src;
-      tab.notes = opened.notes;
-      tab.notifications = opened.notifications;
-      tab.selectedNoteId = null;
-      // 旧定義のギャップは新しい一覧と無関係。新定義で出たギャップは stream イベントが立て直す(Issue #456)。
-      tab.gapMarker = null;
-      tab.state = "connecting";
+    // 差し替えの最中に届くギャップ埋めは、保管して、差し替えの後に反映する(Issue #648)。
+    this.#pending.discard(tabId);
+    this.#holding.add(tabId);
+    try {
+      const opened = await unwrap(commands.updateColumn(tabId, kind, filter, name));
+      const tab = this.#findTab(tabId);
+      if (tab) {
+        tab.epoch += 1;
+        const acc = this.accounts.find((a) => a.id === opened.column.accountId);
+        const src = kindLabel(opened.column.kind);
+        tab.kind = opened.column.kind;
+        tab.filter = opened.column.filter;
+        tab.customTitle = opened.column.title;
+        tab.title = acc ? `${src} @${acc.username}` : src;
+        tab.notes = opened.notes;
+        tab.notifications = opened.notifications;
+        tab.selectedNoteId = null;
+        // 旧定義のギャップは新しい一覧と無関係。新定義で出たギャップは stream イベントが立て直す(Issue #456)。
+        tab.gapMarker = null;
+        tab.state = "connecting";
+      }
+      this.#captureInitial(tabId, opened.notes);
+      this.#log("success", `タブを更新: ${opened.column.title || kindLabel(kind)}`);
+    } finally {
+      this.#holding.delete(tabId);
+      this.#flushPending(tabId);
     }
-    this.#captureInitial(tabId, opened.notes);
-    this.#log("success", `タブを更新: ${opened.column.title || kindLabel(kind)}`);
   }
 
   async validateFilter(filter: FilterQuery): Promise<string | null> {
@@ -2436,6 +2470,7 @@ class AppStore {
       return await unwrap(commands.loadPaneLayout());
     });
     this.#connState.delete(tabId);
+    this.#pending.discard(tabId);
     this.#wasReconnecting.delete(tabId);
     for (const g of this.groups) {
       if (!g.tabs.some((t) => t.id === tabId)) continue;
