@@ -19,6 +19,8 @@ mod fence;
 mod file_dialogs;
 mod file_grants;
 mod filter;
+#[cfg(test)]
+mod i18n_guard;
 mod main_window;
 mod mcp;
 mod mml;

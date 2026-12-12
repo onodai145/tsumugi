@@ -156,6 +156,8 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 gtk = "0.18"
 
 [dev-dependencies]
+# i18n_guard.rs がソースをトークンに分けて、日本語の直書きを探す(Issue #782)。
+proc-macro2 = "1"
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }
 # テスト用の使い捨て CA とサーバー証明書(Issue #540)。暗号は ring だけ(aws-lc-sys を増やさない)。
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
