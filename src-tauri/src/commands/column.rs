@@ -17,7 +17,7 @@ use crate::fence::{ColumnFence, Epoch};
 use crate::filter::{ast, eval::EvalContext, parser, sql, CompiledFilter};
 use crate::state::{AppState, BackfillOutcome};
 use crate::store::NoteCacheStore;
-use crate::stream::catch_up::{depth, CatchUpRequest, Depth};
+use crate::stream::catch_up::{depth, Anchor, CatchUpRequest, CatchUpSeed, Depth};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -415,6 +415,19 @@ async fn reconnect_column_with<R: Runtime>(
     } else {
         None
     };
+    let cached_newest = if is_notif {
+        None
+    } else {
+        state
+            .cache
+            .load_cached(&column.id, 1)
+            .await
+            .ok()
+            .and_then(|notes| notes.into_iter().next())
+            .map(|n| n.id)
+    };
+    let anchors =
+        vec![cached_newest.map(Anchor::restored); resolved_ref.map_or(0, |r| r.kinds.len())];
     let opened = state
         .column_fence
         .write_if_current(&column.id, epoch, |_| async move {
@@ -427,8 +440,13 @@ async fn reconnect_column_with<R: Runtime>(
                     host,
                     token,
                     stalled_mark.clone(),
+                    Some(CatchUpSeed::new(
+                        0,
+                        epoch.clone(),
+                        stalled_mark.clone().map(Anchor::restored),
+                    )),
                 ),
-                Some(r) => open_streams_only(app, state, column, r, host, token),
+                Some(r) => open_streams_only(app, state, column, r, host, token, epoch, &anchors),
             }
         })
         .await;
@@ -568,7 +586,10 @@ async fn resume_column_core<R: Runtime>(
             .unwrap_or(0)
             .max(0);
         let newest_known_id = notes[0].id.clone(); // load_cached は created_at 降順（先頭が最新）
-        open_streams_only(app, state, &column, &resolved, host, token);
+        let anchors = vec![Some(Anchor::restored(newest_known_id.clone())); resolved.kinds.len()];
+        open_streams_only(
+            app, state, &column, &resolved, host, token, &epoch, &anchors,
+        );
         if gap_limit > 0 {
             let app2 = app.clone();
             let column_id = column.id.clone();
@@ -1110,6 +1131,7 @@ async fn open_stream_and_fetch<R: Runtime>(
         // ライブ配信で1件も受信しないまま再接続した場合でもギャップ埋めが機能するようにするため。
         let initial_last_seen_id = raw.first().map(|n| n.id.clone());
         let notifications = filter_notifications(state, &column.account_id, raw);
+        let anchor = Anchor::fresh(initial_last_seen_id.clone().unwrap_or_default());
         state.connections.open_notifications(
             app.clone(),
             column.id.clone(),
@@ -1117,6 +1139,7 @@ async fn open_stream_and_fetch<R: Runtime>(
             host,
             token,
             initial_last_seen_id,
+            Some(CatchUpSeed::new(0, epoch.clone(), Some(anchor))),
         );
         return Ok((vec![], notifications));
     }
@@ -1146,6 +1169,13 @@ async fn commit_initial_fetch<R: Runtime>(
 ) -> Result<Vec<Note>> {
     let boundaries =
         backfill_cache_eligible(resolved).then(|| plan_boundary_initial(&fetch.source_outcomes));
+    // 起点は、今取得した生ページの一番大きい id(Issue #648)。失敗・空のソースは起点なし。
+    let anchors: Vec<Option<Anchor>> = (0..resolved.kinds.len())
+        .map(|i| {
+            let newest = fetch.source_newest.get(i).cloned().flatten();
+            Some(Anchor::fresh(newest.unwrap_or_default()))
+        })
+        .collect();
     commit_initial_writes(
         &state.column_fence,
         &state.cache,
@@ -1153,7 +1183,7 @@ async fn commit_initial_fetch<R: Runtime>(
         epoch,
         &fetch,
         boundaries.as_deref(),
-        || open_streams_only(app, state, column, resolved, host, token),
+        || open_streams_only(app, state, column, resolved, host, token, epoch, &anchors),
     )
     .await?;
     // キャッシュには元の返信先を残し(上で書き終えている)、UI に返すコピーだけ除去する(Issue #486)。
@@ -1213,6 +1243,7 @@ async fn reestablish_boundary<R: Runtime>(
 
 /// 解決済みソースのうちストリーミング対応のものだけ購読を開く（REST初期取得は済んでいる前提）。
 /// 複数ソースは column_id を共有しつつ sub_key を分けて同一カラムへ多重購読させる。
+#[allow(clippy::too_many_arguments)]
 fn open_streams_only<R: Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
@@ -1220,6 +1251,8 @@ fn open_streams_only<R: Runtime>(
     resolved: &ResolvedSources,
     host: String,
     token: String,
+    epoch: &Epoch,
+    anchors: &[Option<Anchor>],
 ) {
     for (i, k) in resolved.kinds.iter().enumerate() {
         if let Some((channel, params)) = k.stream_request() {
@@ -1234,6 +1267,11 @@ fn open_streams_only<R: Runtime>(
                 params,
                 resolved.filter.clone(),
                 state.eval_context(),
+                Some(CatchUpSeed::new(
+                    i,
+                    epoch.clone(),
+                    anchors.get(i).cloned().flatten(),
+                )),
             );
         }
     }
