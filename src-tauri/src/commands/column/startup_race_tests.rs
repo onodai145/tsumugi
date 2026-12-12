@@ -163,6 +163,7 @@ impl Fake {
             return;
         };
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+        let mut has_main = false;
         loop {
             tokio::select! {
                 out = rx.recv() => {
@@ -181,6 +182,10 @@ impl Fake {
                     }
                     let sub_id = v["body"]["id"].as_str().unwrap().to_string();
                     let channel = v["body"]["channel"].as_str().unwrap().to_string();
+                    // 本家の `main` は 1 接続に 1 つだけ。2 回目の `connect` は黙って無視する。
+                    if channel == "main" && std::mem::replace(&mut has_main, true) {
+                        continue;
+                    }
                     self.wait_served_more_than(baseline).await;
                     self.post_once(if number == 1 { "n3" } else { "n6" });
                     self.timeline
@@ -598,6 +603,101 @@ async fn a_notification_posted_before_the_subscription_is_live_is_recovered() {
     harness.collect(&mut delivered, &["n2", "n3"], WAIT).await;
 
     assert_has(&delivered, &["n1", "n2", "n3"]);
+}
+
+/// 2 つ目の通知カラムは、購読を共有する。`connected` を待たずに追いかけ取得をし、
+/// ライブの通知も届く(Issue #786)。
+#[tokio::test]
+async fn a_second_notification_column_is_caught_up_and_receives_live_notifications() {
+    let harness = Harness::start(
+        &["n1"],
+        Options {
+            notifications: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let (tx, mut live) = mpsc::unbounded_channel();
+    ColumnNotification::listen_any(harness.app.handle(), move |e| {
+        let _ = tx.send((e.payload.column_id, e.payload.notification.id));
+    });
+    harness.open().await;
+    harness.wait_subscribed().await;
+    // 1 つ目は、初回取得と、`connected` を受けた追いかけ取得の 2 回。
+    wait_requests(&harness, 2).await;
+
+    add_notification_column(&harness, "c2");
+    let state = harness.app.state::<AppState>();
+    resume_column_core(harness.app.handle(), &state, "c2")
+        .await
+        .unwrap();
+    wait_requests(&harness, 4).await;
+
+    harness.fake.post("n4");
+    let mut columns = BTreeSet::new();
+    tokio::time::timeout(WAIT, async {
+        while columns.len() < 2 {
+            let (column_id, id) = live.recv().await.unwrap();
+            if id == "n4" {
+                columns.insert(column_id);
+            }
+        }
+    })
+    .await
+    .expect("両方の通知カラムに n4 が届かない");
+}
+
+/// 応答を待っている間に 2 つ目の通知カラムを開いても、1 つの `connected` で両方を追いかける。
+#[tokio::test]
+async fn notification_columns_opened_before_the_ack_are_both_caught_up() {
+    let harness = Harness::start(
+        &["n1"],
+        Options {
+            notifications: true,
+            // 両カラムの初回取得が済むまで、購読を有効にしない。
+            first_baseline: 2,
+            ..Default::default()
+        },
+    )
+    .await;
+    add_notification_column(&harness, "c2");
+    harness.open().await;
+    let state = harness.app.state::<AppState>();
+    resume_column_core(harness.app.handle(), &state, "c2")
+        .await
+        .unwrap();
+
+    // 初回取得が 2 回、追いかけ取得が 2 回。
+    wait_requests(&harness, 4).await;
+}
+
+fn add_notification_column(harness: &Harness, id: &str) {
+    harness
+        .app
+        .state::<AppState>()
+        .settings
+        .upsert_column(&Column {
+            id: id.into(),
+            account_id: "acc1".into(),
+            kind: ColumnKind::Notifications,
+            order: 1,
+            filter: FilterQuery::Keywords(vec![]),
+            notify_sound: false,
+            notify_desktop: false,
+            notify_sound_choice: String::new(),
+            speech: Default::default(),
+            group_id: "g1".into(),
+            title: None,
+        })
+        .unwrap();
+}
+
+async fn wait_requests(harness: &Harness, count: usize) {
+    let mut served = harness.fake.served.subscribe();
+    tokio::time::timeout(WAIT, served.wait_for(|n| *n >= count))
+        .await
+        .unwrap_or_else(|_| panic!("REST が {count} 回呼ばれない: {}", harness.requests()))
+        .unwrap();
 }
 
 /// ギャップ埋めが無効なら、キャッシュからの復元は追いかけない。
