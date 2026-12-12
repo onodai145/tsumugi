@@ -1,3 +1,6 @@
 {
-  "app_name": "tsumugi"
+  "app_name": "tsumugi",
+  "settings_appearance_ui_language": "表示言語",
+  "settings_appearance_ui_language_auto": "自動",
+  "settings_appearance_ui_language_ja": "日本語"
 }

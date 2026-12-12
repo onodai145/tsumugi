@@ -31,6 +31,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "layout", fieldLabel: "新規カラムの既定幅(px, 220〜720)", anchorId: "field-layout-column-width" },
   { section: "layout", fieldLabel: "メディアサムネイルの高さ上限(px, 80〜600)", anchorId: "field-layout-media-thumb-height" },
   { section: "mobile", fieldLabel: "ハプティクス(振動)を有効にする", anchorId: "field-mobile-haptics" },
+  { section: "appearance", fieldLabel: "表示言語", anchorId: "field-appearance-ui-language" },
   { section: "appearance", fieldLabel: "テーマ", anchorId: "field-appearance-theme" },
   { section: "appearance", fieldLabel: "Instance Ticker（投稿元インスタンス表示）", anchorId: "field-appearance-instance-ticker" },
   { section: "appearance", fieldLabel: "猫化", anchorId: "field-appearance-nyaize" },

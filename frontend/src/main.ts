@@ -6,6 +6,7 @@ import { installExternalLinkHandler } from './lib/externalLinks'
 import { isFramed } from './lib/appOrigin'
 import { installCspViolationRecorder } from './lib/cspViolations'
 import { installNativeInsets } from './lib/nativeInsets'
+import { refreshLocale } from './lib/refreshLocale'
 
 // CSP 違反を記録する(Issue #612)。違反イベントは非同期に届くので、import 中に起きた分も拾える。
 installCspViolationRecorder()
@@ -42,12 +43,12 @@ if (import.meta.env.DEV) {
 // 埋め込み先(isFramed)では登録しない。アプリの起動を iframe の中で行わない方針と同じ。
 if (!isFramed()) installNativeInsets()
 
+// 言語が決まってから描画する(別の言語で一瞬表示されないように)。
+async function start() {
+  await refreshLocale()
+  mount(App, { target: document.getElementById('app')! })
+}
+
 // iframe の中では起動しない。URL プレビューのプレイヤーがアプリ自身を読み込むと、boot() が
 // 二重に走るため(Issue #613)。
-const app = isFramed()
-  ? undefined
-  : mount(App, {
-      target: document.getElementById('app')!,
-    })
-
-export default app
+if (!isFramed()) void start()

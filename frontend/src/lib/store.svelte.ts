@@ -1,6 +1,7 @@
 // アプリの ViewModel（Svelte 5 runes）。視覚カラム(GroupView)=タブ(TabView)の集合を保持し、
 // Rust からの columnNote / columnNotification / columnConnectionState を購読して更新する。
 import { commands, events, playNotifySound, speakNote, unwrap, unwrapAcc, formatError, ForbiddenError, vibrate } from "./ipc";
+import { refreshLocale } from "./refreshLocale";
 import type { GrantedFile } from "./ipc";
 import {
   DEFAULT_SPEECH_SETTINGS,
@@ -385,6 +386,7 @@ class AppStore {
         avatarRadius: ui.avatarRadius ?? 20,
         uiScale: normalizeUiScale(ui.uiScale),
         customCss: ui.customCss ?? "",
+        uiLanguage: ui.uiLanguage ?? "auto",
       };
       this.#applyTheme(this.ui.theme);
       this.#applySyntaxTheme(this.ui.codeHighlightTheme ?? "auto", this.ui.customSyntaxThemes ?? []);
@@ -1971,7 +1973,9 @@ class AppStore {
         avatarRadius: prefs.avatarRadius ?? 20,
         uiScale: normalizeUiScale(prefs.uiScale),
         customCss: prefs.customCss ?? "",
+        uiLanguage: prefs.uiLanguage ?? "auto",
       };
+      if ("uiLanguage" in delta) await refreshLocale();
       if (!applyEffects) return;
       this.#applyTheme(prefs.theme);
       this.#applySyntaxTheme(prefs.codeHighlightTheme ?? "auto", this.ui.customSyntaxThemes ?? []);
