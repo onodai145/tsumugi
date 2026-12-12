@@ -146,6 +146,32 @@ impl MockConn {
         self.send_text(&frame.to_string()).await;
     }
 
+    /// 購読中チャンネル(sub_id)へ届いた通知のフレームを送る。
+    async fn send_channel_notification(&mut self, sub_id: &Value, id: &str) {
+        let frame = json!({
+            "type": "channel",
+            "body": {
+                "id": sub_id,
+                "type": "notification",
+                "body": {
+                    "id": id,
+                    "createdAt": "2026-07-05T00:00:00Z",
+                    "type": "follow",
+                    "user": { "id": "u2", "username": "alice" }
+                }
+            }
+        });
+        self.send_text(&frame.to_string()).await;
+    }
+
+    /// 次のフレームが `note_id` の subNote であることを確かめる。コマンドは順に処理されるので、
+    /// 直前に積んだコマンドが `connect` / `disconnect` を送っていないことの確認になる。
+    async fn expect_sub_note(&mut self, note_id: &str) {
+        let m = self.recv_json().await;
+        assert_eq!(m["type"], "subNote", "unexpected frame: {m}");
+        assert_eq!(m["body"]["id"], note_id);
+    }
+
     /// サーバー側から正常にクローズする。
     async fn close(mut self) {
         self.ws.close(None).await.unwrap();
@@ -158,6 +184,7 @@ struct Harness {
     task: tokio::task::JoinHandle<()>,
     states: UnboundedReceiver<ColumnConnectionState>,
     notes: UnboundedReceiver<ColumnNote>,
+    notifications: UnboundedReceiver<ColumnNotification>,
     // App を落とすと AppHandle が無効になるため保持しておく。
     _app: tauri::App<MockRuntime>,
 }
@@ -191,6 +218,11 @@ impl Harness {
             let _ = note_tx.send(ev.payload);
         });
 
+        let (notification_tx, notifications) = unbounded_channel();
+        ColumnNotification::listen_any(&handle, move |ev| {
+            let _ = notification_tx.send(ev.payload);
+        });
+
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let host = server.host();
@@ -213,6 +245,7 @@ impl Harness {
             task,
             states,
             notes,
+            notifications,
             _app: app,
         }
     }
@@ -232,6 +265,27 @@ impl Harness {
                 catch_up: None,
             })
             .unwrap();
+    }
+
+    async fn remove_column(&self, column_id: &str) {
+        self.cmd_tx
+            .send(AccountCommand::RemoveChannel {
+                column_id: column_id.into(),
+            })
+            .unwrap();
+    }
+
+    /// 次に emit された `count` 件の ColumnNotification を (カラムID, 通知ID) で返す(順不同)。
+    async fn next_notifications(&mut self, count: usize) -> Vec<(String, String)> {
+        let mut got = Vec::new();
+        for _ in 0..count {
+            let ev = within(self.notifications.recv())
+                .await
+                .expect("notification channel closed");
+            got.push((ev.column_id, ev.notification.id));
+        }
+        got.sort();
+        got
     }
 
     /// ノートを流すチャンネル(フィルタなし)を購読に加える。
@@ -549,6 +603,7 @@ async fn channel_note_strips_muted_reply_from_emit_but_keeps_it_in_cache() {
         "col1".to_string(),
         ChannelSub {
             sub_id: "sub1".into(),
+            live: false,
             column_id: "col1".into(),
             channel: "homeTimeline".into(),
             params: json!({}),
@@ -777,8 +832,10 @@ async fn add_channel_replaces_an_account_task_that_stopped_after_an_auth_failure
     assert_eq!(conn.recv_json().await["type"], "connect");
 
     // 続けて同じアカウントの別カラムを足しても、タスクは増えず、同じ接続に相乗りする。
+    // (`main` は共有するので `connect` は増えない。キャプチャが同じ接続に届くことで確かめる。)
     open("col3", "new-token");
-    assert_eq!(conn.recv_json().await["type"], "connect");
+    manager.capture("col3", vec!["x1".into()]);
+    conn.expect_sub_note("x1").await;
     assert!(
         tokio::time::timeout(Duration::from_millis(200), server.listener.accept())
             .await
@@ -892,4 +949,115 @@ async fn closing_a_column_drops_its_stalled_watermark() {
     manager.close("col1");
 
     assert_eq!(manager.take_stalled_notification_mark("col1"), None);
+}
+
+// ---- 同じアカウントの通知カラムは `main` の購読を共有する(Issue #786) ----
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(c, n)| (c.to_string(), n.to_string()))
+        .collect()
+}
+
+/// 本家の `main` は 1 接続に 1 つしか購読できないので、`connect` は 1 回だけ送り、全カラムに配る。
+#[tokio::test]
+async fn notification_columns_share_one_main_subscription() {
+    let server = MockServer::bind().await;
+    let mut h = Harness::start(&server, fast_config());
+    h.add_notifications_channel("col1").await;
+    h.add_notifications_channel("col2").await;
+    h.capture("col1", &["x1"]).await;
+
+    let mut conn = server.accept().await;
+    let first = conn.recv_json().await;
+    assert_eq!(first["type"], "connect");
+    conn.expect_sub_note("x1").await;
+
+    conn.send_channel_notification(&first["body"]["id"], "9tj000001")
+        .await;
+    assert_eq!(
+        h.next_notifications(2).await,
+        pairs(&[("col1", "9tj000001"), ("col2", "9tj000001")])
+    );
+    assert!(matches!(
+        h.next_state("col2").await,
+        ConnectionState::Connected
+    ));
+}
+
+#[tokio::test]
+async fn the_main_subscription_survives_until_the_last_notification_column_is_removed() {
+    let server = MockServer::bind().await;
+    let mut h = Harness::start(&server, fast_config());
+    h.add_notifications_channel("col1").await;
+    h.add_notifications_channel("col2").await;
+
+    let mut conn = server.accept().await;
+    let sub_id = conn.recv_json().await["body"]["id"].clone();
+
+    // 最初に購読したカラムを閉じても、購読は解かない。
+    h.remove_column("col1").await;
+    h.capture("col2", &["x1"]).await;
+    conn.expect_sub_note("x1").await;
+
+    conn.send_channel_notification(&sub_id, "9tj000001").await;
+    conn.send_channel_notification(&sub_id, "9tj000002").await;
+    assert_eq!(
+        h.next_notifications(2).await,
+        pairs(&[("col2", "9tj000001"), ("col2", "9tj000002")])
+    );
+
+    h.remove_column("col2").await;
+    let m = conn.recv_json().await;
+    assert_eq!(m["type"], "disconnect");
+    assert_eq!(m["body"]["id"], sub_id);
+}
+
+/// 同じカラムの開き直しでは、有効な購読を張り直さない(張り直すと、隙間ができる)。
+#[tokio::test]
+async fn reopening_a_notification_column_keeps_the_main_subscription() {
+    let server = MockServer::bind().await;
+    let mut h = Harness::start(&server, fast_config());
+    h.add_notifications_channel("col1").await;
+
+    let mut conn = server.accept().await;
+    let sub_id = conn.recv_json().await["body"]["id"].clone();
+
+    h.add_notifications_channel("col1").await;
+    h.capture("col1", &["x1"]).await;
+    conn.expect_sub_note("x1").await;
+
+    conn.send_channel_notification(&sub_id, "9tj000001").await;
+    assert_eq!(
+        h.next_notifications(1).await,
+        pairs(&[("col1", "9tj000001")])
+    );
+}
+
+#[tokio::test]
+async fn a_reconnect_subscribes_main_once_for_all_notification_columns() {
+    let server = MockServer::bind().await;
+    let mut h = Harness::start(&server, fast_config());
+    h.add_notifications_channel("col1").await;
+    h.add_notifications_channel("col2").await;
+    h.capture("col1", &["x1"]).await;
+
+    let mut first = server.accept().await;
+    assert_eq!(first.recv_json().await["type"], "connect");
+    first.expect_sub_note("x1").await;
+    first.close().await;
+
+    let mut second = server.accept().await;
+    let connect = second.recv_json().await;
+    assert_eq!(connect["type"], "connect");
+    second.expect_sub_note("x1").await;
+
+    second
+        .send_channel_notification(&connect["body"]["id"], "9tj000001")
+        .await;
+    assert_eq!(
+        h.next_notifications(2).await,
+        pairs(&[("col1", "9tj000001"), ("col2", "9tj000001")])
+    );
 }

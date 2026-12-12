@@ -3,6 +3,7 @@
 //!
 //! - 1 アカウント = 1 WebSocket。カラム(タブ)を追加/削除すると、その接続上で
 //!   `connect`/`disconnect` メッセージを送ってチャンネルを出し入れする。
+//!   ただし `main`(通知)は 1 接続に 1 つしか購読できないので、全通知カラムで共有する(Issue #786)。
 //! - 各チャンネルは購読ノートを subNote でキャプチャして、他者のリアクション/投票/削除を
 //!   `ColumnNoteUpdated` イベントで反映する（TQL§6: 値は更新するが出入りしない）。
 //!   subNote は接続単位のため、noteUpdated はそのノートを表示中の全カラムへ配る。
@@ -445,9 +446,18 @@ fn spawn_account<R: Runtime>(
     }
 }
 
+/// 1 接続で 1 つしか購読できないチャンネルか(本家の `shouldShare`)。2 回目の `connect` は黙って
+/// 無視され、`connected` も返らない。このアプリが使うのは `main` だけ。
+fn is_shared_channel(channel: &str) -> bool {
+    channel == "main"
+}
+
 /// 購読中の 1 チャンネル(=1カラム)。sub_id は接続ごとに振り直す。
+/// `main` は全通知カラムが 1 つの sub_id を共有する(Issue #786)。
 struct ChannelSub {
     sub_id: String,
+    /// この接続で `connected` を受けたか。有効な購読に相乗りするカラムは、応答を待たない。
+    live: bool,
     /// このチャンネル購読が属するカラム（TQL複数ソースでは複数の ChannelSub が同じ column_id を持つ）
     column_id: String,
     channel: String,
@@ -606,8 +616,10 @@ async fn run_account<R: Runtime>(
     mut cancel: watch::Receiver<bool>,
     mut cmd_rx: mpsc::UnboundedReceiver<AccountCommand>,
 ) {
-    let mut subs: HashMap<String, ChannelSub> = HashMap::new(); // sub_key -> ChannelSub
-    let mut sub_index: HashMap<String, String> = HashMap::new(); // sub_id -> sub_key
+    // sub_key -> ChannelSub
+    let mut subs: HashMap<String, ChannelSub> = HashMap::new();
+    // sub_id -> sub_key。共有しないチャンネル(ノートの購読)だけ。
+    let mut sub_index: HashMap<String, String> = HashMap::new();
     let mut captures = CaptureSet::new(CAPTURE_CAP);
     // followers限定ノート等、noteUpdated(reacted)配信がされない場合のフォールバックとして
     // reactionタイプの通知に埋め込まれたノートも使ってリアクション反映する(Issue #101)。
@@ -809,9 +821,20 @@ async fn connect_and_run<R: Runtime>(
 
     // 全チャンネルを（新しい sub_id で）再購読する。
     sub_index.clear();
+    let mut shared_sub_id: Option<String> = None;
     for (sub_key, sub) in subs.iter_mut() {
+        sub.live = false;
+        let shared = is_shared_channel(&sub.channel);
+        if let (true, Some(id)) = (shared, &shared_sub_id) {
+            sub.sub_id = id.clone();
+            continue;
+        }
         sub.sub_id = uuid::Uuid::new_v4().to_string();
-        sub_index.insert(sub.sub_id.clone(), sub_key.clone());
+        if shared {
+            shared_sub_id = Some(sub.sub_id.clone());
+        } else {
+            sub_index.insert(sub.sub_id.clone(), sub_key.clone());
+        }
         if write
             .send(Message::Text(
                 protocol::connect(&sub.channel, &sub.sub_id, sub.params.clone()).into(),
@@ -861,17 +884,32 @@ async fn connect_and_run<R: Runtime>(
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(AccountCommand::AddChannel { sub_key, column_id, channel, params, mode, initial_last_seen_id, catch_up }) => {
+                        // `main` が購読中なら、その sub_id に相乗りする(Issue #786)。
+                        let shared = is_shared_channel(&channel);
+                        let joined = subs
+                            .values()
+                            .find(|s| shared && s.channel == channel)
+                            .map(|s| (s.sub_id.clone(), s.live));
                         // 既存を張り替える場合は先に外す（同じ sub_key のみ。他ソースには影響しない）
                         if let Some(old) = subs.remove(&sub_key) {
                             sub_index.remove(&old.sub_id);
-                            let _ = write.send(Message::Text(protocol::disconnect(&old.sub_id).into())).await;
+                            let kept = joined.as_ref().is_some_and(|(id, _)| *id == old.sub_id)
+                                || is_subscription_used(subs, &old.sub_id);
+                            if !kept {
+                                let _ = write.send(Message::Text(protocol::disconnect(&old.sub_id).into())).await;
+                            }
                         }
                         // 送信前に subs へ登録しておく: send が失敗しても reconnect ループが
                         // subs を走査して再購読するので、このカラムを失わずに済む。
-                        let sub_id = uuid::Uuid::new_v4().to_string();
-                        sub_index.insert(sub_id.clone(), sub_key.clone());
-                        subs.insert(sub_key, ChannelSub {
+                        let send_connect = joined.is_none();
+                        let (sub_id, live) =
+                            joined.unwrap_or_else(|| (uuid::Uuid::new_v4().to_string(), false));
+                        if !shared {
+                            sub_index.insert(sub_id.clone(), sub_key.clone());
+                        }
+                        let sub = ChannelSub {
                             sub_id: sub_id.clone(),
+                            live,
                             column_id: column_id.clone(),
                             channel: channel.clone(),
                             params: params.clone(),
@@ -879,11 +917,17 @@ async fn connect_and_run<R: Runtime>(
                             dedup: Dedup::new(DEDUP_CAPACITY),
                             last_seen_notification_id: initial_last_seen_id,
                             catch_up: catch_up.map(|seed| *seed),
-                        });
-                        if write
-                            .send(Message::Text(protocol::connect(&channel, &sub_id, params).into()))
-                            .await
-                            .is_err()
+                        };
+                        let sub = subs.entry(sub_key).or_insert(sub);
+                        // 有効な購読に相乗りしたカラムには `connected` が来ないので、ここで追いかける。
+                        if live {
+                            spawn_catch_up(app, sub);
+                        }
+                        if send_connect
+                            && write
+                                .send(Message::Text(protocol::connect(&channel, &sub_id, params).into()))
+                                .await
+                                .is_err()
                         {
                             return RunOutcome::Disconnected;
                         }
@@ -899,7 +943,9 @@ async fn connect_and_run<R: Runtime>(
                         for key in dead {
                             if let Some(sub) = subs.remove(&key) {
                                 sub_index.remove(&sub.sub_id);
-                                let _ = write.send(Message::Text(protocol::disconnect(&sub.sub_id).into())).await;
+                                if !is_subscription_used(subs, &sub.sub_id) {
+                                    let _ = write.send(Message::Text(protocol::disconnect(&sub.sub_id).into())).await;
+                                }
                             }
                         }
                         for nid in captures.remove_column(&column_id) {
@@ -952,6 +998,27 @@ async fn connect_and_run<R: Runtime>(
             }
         }
     }
+}
+
+/// `sub_id` の購読を使っているカラムがまだあるか。無くなったら `disconnect` を送る。
+fn is_subscription_used(subs: &HashMap<String, ChannelSub>, sub_id: &str) -> bool {
+    subs.values().any(|s| s.sub_id == sub_id)
+}
+
+/// 購読が有効になったカラムの追いかけ取得を起動する(Issue #648)。起点が無い・使用済みなら何もしない。
+fn spawn_catch_up<R: Runtime>(app: &AppHandle<R>, sub: &mut ChannelSub) {
+    let Some(seed) = sub.catch_up.as_mut() else {
+        return;
+    };
+    let Some(anchor) = seed.take() else {
+        return;
+    };
+    let request = CatchUpRequest::single(seed.epoch.clone(), seed.source_index, anchor);
+    let app = app.clone();
+    let column_id = sub.column_id.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::commands::column::catch_up(&app, &column_id, request).await;
+    });
 }
 
 /// 再接続確立時、切断中に届いていたはずのノート/通知をRESTで補完する(Issue #147)。
@@ -1030,7 +1097,7 @@ async fn cache_streamed_note(state: &AppState, column_id: &str, account_id: &str
 /// テキストフレームを解釈して該当カラムへ emit する。
 /// - channel note: sub_id からカラムを特定し、フィルタ/ミュート適用後に ColumnNote を emit。
 ///   新規なら自動キャプチャのため CaptureNote を返す。
-/// - channel notification: 同様にカラム特定して ColumnNotification を emit。
+/// - channel notification: その sub_id を共有する全通知カラムへ ColumnNotification を emit。
 ///   reaction 通知は埋め込みノートを使って noteUpdated 相当の反映も行う(Issue #101)。
 /// - noteUpdated: そのノートを表示中の全カラムへ ColumnNoteUpdated を emit。
 async fn handle_text<R: Runtime>(
@@ -1100,18 +1167,25 @@ async fn handle_text<R: Runtime>(
             channel_id,
             notification,
         } => {
-            let Some(sub_key) = sub_index.get(&channel_id) else {
-                return HandleResult::None;
-            };
-            let Some(sub) = subs.get_mut(sub_key) else {
-                return HandleResult::None;
-            };
-            let column_id = sub.column_id.clone();
-            if !sub.dedup.accept(&notification.id) {
-                return HandleResult::None;
+            // 重複排除とウォーターマークはカラムごと。ミュート判定やリアクション反映は 1 回だけ。
+            let mut column_ids = Vec::new();
+            let mut account = None;
+            for sub in subs.values_mut().filter(|s| s.sub_id == channel_id) {
+                if !matches!(sub.mode, StreamMode::Notifications { .. })
+                    || !sub.dedup.accept(&notification.id)
+                {
+                    continue;
+                }
+                update_last_seen_notification_id(
+                    &mut sub.last_seen_notification_id,
+                    &notification.id,
+                );
+                account = Some(sub.mode.account_id().to_string());
+                column_ids.push(sub.column_id.clone());
             }
-            update_last_seen_notification_id(&mut sub.last_seen_notification_id, &notification.id);
-            let account_id = sub.mode.account_id().to_string();
+            let Some(account_id) = account else {
+                return HandleResult::None;
+            };
             let mut n: Notification = (*notification).into();
             if let Some(state) = app.try_state::<AppState>() {
                 if notification_muted(&state, &account_id, &n) {
@@ -1157,11 +1231,13 @@ async fn handle_text<R: Runtime>(
             if let Some(state) = app.try_state::<AppState>() {
                 state.strip_muted_reply_in_notification(&account_id, &mut n);
             }
-            let _ = ColumnNotification {
-                column_id: column_id.clone(),
-                notification: n,
+            for column_id in column_ids {
+                let _ = ColumnNotification {
+                    column_id,
+                    notification: n.clone(),
+                }
+                .emit(app);
             }
-            .emit(app);
             HandleResult::None
         }
         Incoming::NoteUpdated {
@@ -1198,20 +1274,10 @@ async fn handle_text<R: Runtime>(
             HandleResult::None
         }
         Incoming::Connected { channel_id } => {
-            // 知らない sub_id(張り替えで置き換わった購読など)は無視する。
-            let Some(sub) = sub_index.get(&channel_id).and_then(|key| subs.get_mut(key)) else {
-                return HandleResult::None;
-            };
-            let column_id = sub.column_id.clone();
-            let Some(seed) = sub.catch_up.as_mut() else {
-                return HandleResult::None;
-            };
-            if let Some(anchor) = seed.take() {
-                let request = CatchUpRequest::single(seed.epoch.clone(), seed.source_index, anchor);
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    crate::commands::column::catch_up(&app, &column_id, request).await;
-                });
+            // 知らない sub_id(張り替えで置き換わった購読など)は、どのカラムにも当たらない。
+            for sub in subs.values_mut().filter(|s| s.sub_id == channel_id) {
+                sub.live = true;
+                spawn_catch_up(app, sub);
             }
             HandleResult::None
         }
