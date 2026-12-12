@@ -1142,6 +1142,7 @@ async fn handle_text<R: Runtime>(
             }
             HandleResult::None
         }
+        Incoming::Connected { .. } => HandleResult::None,
         Incoming::Other => HandleResult::None,
     }
 }
