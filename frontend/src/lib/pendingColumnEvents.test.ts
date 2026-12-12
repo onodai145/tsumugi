@@ -32,6 +32,15 @@ describe("PendingColumnEvents", () => {
     expect(p.take("c1")!.notes.map((n) => n.id)).toEqual(["n3", "n2"]);
   });
 
+  it("close したカラムは、後から届いても保管しない", () => {
+    const p = new PendingColumnEvents(2);
+    p.addNotes("c1", [note("n1")]);
+    p.close("c1");
+    p.addNotes("c1", [note("n2")]);
+    p.addNotifications("c1", [note("x1")]);
+    expect(p.take("c1")).toBeNull();
+  });
+
   it("discard で捨てる", () => {
     const p = new PendingColumnEvents(2);
     p.addNotes("c1", [note("n1")]);

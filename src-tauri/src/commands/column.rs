@@ -1714,7 +1714,12 @@ async fn catch_up_once<R: Runtime>(
             Depth::OnePage => (1, GAP_FILL_PAGE_SIZE),
             Depth::Configured(limit) => (GAP_FILL_MAX_PAGES, limit),
         };
-        fill_notifications(app, state, &column, &anchor.newest_id, max_pages, limit).await;
+        let notifications =
+            fetch_new_notifications(state, &column, &anchor.newest_id, max_pages, limit).await;
+        // 取得の間に定義が変わっていたら、旧定義の通知を新しい一覧へ送らない。
+        if state.column_fence.is_current(column_id, &request.epoch) {
+            emit_notification_gap_fill(app, column_id, notifications);
+        }
         return;
     }
 
@@ -1844,20 +1849,21 @@ async fn reconnect_notification_fill_once<R: Runtime>(
     if limit == 0 {
         return;
     }
-    fill_notifications(app, state, &column, last_seen_id, GAP_FILL_MAX_PAGES, limit).await;
+    let notifications =
+        fetch_new_notifications(state, &column, last_seen_id, GAP_FILL_MAX_PAGES, limit).await;
+    emit_notification_gap_fill(app, &column.id, notifications);
 }
 
-/// `anchor_id` より新しい通知を、`max_pages` ページ・`limit` 件まで取って画面へ送る。
-async fn fill_notifications<R: Runtime>(
-    app: &AppHandle<R>,
+/// `anchor_id` より新しい通知を、`max_pages` ページ・`limit` 件まで取る(新しい順)。
+async fn fetch_new_notifications(
     state: &AppState,
     column: &Column,
     anchor_id: &str,
     max_pages: u32,
     limit: u32,
-) {
+) -> Vec<Notification> {
     let Ok(client) = state.client_for(&column.account_id) else {
-        return;
+        return Vec::new();
     };
     let mut collected: Vec<Notification> = Vec::new();
     let mut until_id: Option<String> = None;
@@ -1889,20 +1895,24 @@ async fn fill_notifications<R: Runtime>(
         }
     }
 
-    if collected.is_empty() {
-        return;
-    }
     let mut seen = std::collections::HashSet::new();
     collected.retain(|n| seen.insert(n.id.clone()));
     collected.sort_by(|a, b| b.id.cmp(&a.id));
     collected.truncate(limit as usize);
 
-    let notifications = filter_notifications(state, &column.account_id, collected);
+    filter_notifications(state, &column.account_id, collected)
+}
+
+fn emit_notification_gap_fill<R: Runtime>(
+    app: &AppHandle<R>,
+    column_id: &str,
+    notifications: Vec<Notification>,
+) {
     if notifications.is_empty() {
         return;
     }
     let _ = crate::events::ColumnNotificationGapFill {
-        column_id: column.id.clone(),
+        column_id: column_id.to_string(),
         notifications,
     }
     .emit(app);
@@ -6656,5 +6666,59 @@ mod tests {
 
         assert!(!result.sources[0].reached_target);
         assert!(result.truncated);
+    }
+
+    /// 通知カラムの追いかけ取得で、`edit_during_fetch` なら REST の応答を待つ間にカラムを編集する。
+    /// 画面へ送った通知の件数を返す。
+    async fn run_notification_catch_up(edit_during_fetch: bool) -> Vec<usize> {
+        let mock = MockServer::start().await;
+        let page = serde_json::json!([{
+            "id": "n9",
+            "createdAt": "2026-07-05T12:00:00.000Z",
+            "type": "follow",
+            "user": { "id": "u2", "username": "bob", "host": null }
+        }]);
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(page)
+                    .set_delay(std::time::Duration::from_millis(500)),
+            )
+            .mount(&mock)
+            .await;
+        let state = command_state(&mock);
+        state
+            .settings
+            .upsert_column(&command_column("c1", ColumnKind::Notifications))
+            .unwrap();
+        let app = app_with_state(state);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        crate::events::ColumnNotificationGapFill::listen_any(app.handle(), move |e| {
+            let _ = tx.send(e.payload.notifications.len());
+        });
+        let state = app.state::<AppState>();
+        let request = catch_up_request(&state, Anchor::restored("n1"));
+        let handle = app.handle().clone();
+        let task = tokio::spawn(async move { catch_up(&handle, "c1", request).await });
+
+        while mock.received_requests().await.unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        if edit_during_fetch {
+            state.column_fence.invalidate("c1", || async {}).await;
+        }
+        task.await.unwrap();
+
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catch_up_sends_the_new_notifications() {
+        assert_eq!(run_notification_catch_up(false).await, [1]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catch_up_drops_notifications_when_the_column_changed_during_the_fetch() {
+        assert!(run_notification_catch_up(true).await.is_empty());
     }
 }

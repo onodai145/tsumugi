@@ -14,7 +14,7 @@ use crate::events::{
 use crate::stream::ConnectionManager;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -66,6 +66,8 @@ struct Fake {
     timeline: Mutex<Timeline>,
     /// REST が応答を作った回数。
     served: watch::Sender<usize>,
+    /// REST の呼び出しのパス(どのソースを取ったかを確かめる)。
+    paths: Mutex<Vec<String>>,
     /// 有効になった購読の数。
     subscribed: watch::Sender<usize>,
     connections: AtomicUsize,
@@ -95,6 +97,7 @@ impl Fake {
                 subscribers: vec![],
             }),
             served: watch::channel(0).0,
+            paths: Mutex::new(Vec::new()),
             subscribed: watch::channel(0).0,
             connections: AtomicUsize::new(0),
         })
@@ -230,6 +233,11 @@ impl Respond for TimelineResponder {
             .take(limit)
             .map(|id| self.0.item(id))
             .collect();
+        self.0
+            .paths
+            .lock()
+            .unwrap()
+            .push(request.url.path().to_string());
         // ページを作ったあとで知らせる(この応答に隙間の投稿が入らないようにするため)。
         let mut number = 0;
         self.0.served.send_modify(|n| {
@@ -448,6 +456,21 @@ impl Harness {
     fn requests(&self) -> usize {
         *self.fake.served.borrow()
     }
+
+    fn requests_by_path(&self) -> BTreeMap<String, usize> {
+        let mut counts = BTreeMap::new();
+        for path in self.fake.paths.lock().unwrap().iter() {
+            *counts.entry(path.clone()).or_default() += 1;
+        }
+        counts
+    }
+}
+
+fn counts(expected: &[(&str, usize)]) -> BTreeMap<String, usize> {
+    expected
+        .iter()
+        .map(|(path, n)| (path.to_string(), *n))
+        .collect()
 }
 
 fn assert_has(set: &BTreeSet<String>, ids: &[&str]) {
@@ -555,7 +578,11 @@ async fn a_server_that_never_acks_gets_no_extra_requests() {
     harness.collect(&mut delivered, &[], SETTLE).await;
 
     assert_has(&delivered, &["n2"]);
-    assert_eq!(harness.requests(), 1, "起動時のギャップ埋めだけ");
+    assert_eq!(
+        harness.requests_by_path(),
+        counts(&[("/notes/local-timeline", 1)]),
+        "起動時のギャップ埋めだけ"
+    );
 }
 
 /// 通知カラム: 初回取得と購読の間の通知。
@@ -598,7 +625,10 @@ async fn with_gap_fill_disabled_a_freshly_fetched_column_is_still_caught_up() {
 
     assert_has(&delivered, &["n3"]);
     // 初回取得は 2 回(20 件に満たないので、2 ページ目も読みに行って空)+ 追いかけの 1 ページ。
-    assert_eq!(harness.requests(), 3);
+    assert_eq!(
+        harness.requests_by_path(),
+        counts(&[("/notes/local-timeline", 3)])
+    );
 }
 
 /// 複数ソースで片方が応答しなくても、もう片方は追いかける。応答しないソースは取らない。
@@ -624,9 +654,9 @@ async fn a_source_that_never_acks_does_not_block_the_others() {
 
     assert_has(&delivered, &["n2", "n3"]);
     assert_eq!(
-        harness.requests(),
-        3,
-        "起動時に 2 ソース、追いかけは応答した 1 ソース"
+        harness.requests_by_path(),
+        counts(&[("/notes/timeline", 1), ("/notes/local-timeline", 2)]),
+        "起動時に 2 ソース、追いかけは応答した local だけ"
     );
 }
 
@@ -654,5 +684,9 @@ async fn a_source_that_acks_while_another_is_catching_up_is_queued() {
     let _ = tokio::time::timeout(WAIT, served.wait_for(|n| *n >= 4)).await;
 
     assert_has(&delivered, &["n2", "n3"]);
-    assert_eq!(harness.requests(), 4, "2 ソースとも追いかける");
+    assert_eq!(
+        harness.requests_by_path(),
+        counts(&[("/notes/timeline", 2), ("/notes/local-timeline", 2)]),
+        "2 ソースとも追いかける"
+    );
 }

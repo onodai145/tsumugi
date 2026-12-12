@@ -27,6 +27,8 @@ export function mergeById<T extends { id: string }>(current: T[], incoming: T[])
 
 export class PendingColumnEvents {
   #columns = new Map<string, PendingColumn>();
+  // 閉じたカラムの id(再利用されない)。閉じたあとに届いたイベントは保管しない。
+  #closed = new Set<string>();
 
   constructor(readonly cap: number) {}
 
@@ -40,12 +42,14 @@ export class PendingColumnEvents {
   }
 
   addNotes(columnId: string, notes: Note[], gapMarker: GapMarker | null = null) {
+    if (this.#closed.has(columnId)) return;
     const entry = this.#entry(columnId);
     entry.notes = mergeById(entry.notes, notes).slice(0, this.cap);
     if (gapMarker) entry.gapMarker = gapMarker;
   }
 
   addNotifications(columnId: string, items: Notification[]) {
+    if (this.#closed.has(columnId)) return;
     const entry = this.#entry(columnId);
     entry.notifications = mergeById(entry.notifications, items).slice(0, this.cap);
   }
@@ -58,5 +62,10 @@ export class PendingColumnEvents {
 
   discard(columnId: string) {
     this.#columns.delete(columnId);
+  }
+
+  close(columnId: string) {
+    this.discard(columnId);
+    this.#closed.add(columnId);
   }
 }

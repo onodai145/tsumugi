@@ -2470,7 +2470,7 @@ class AppStore {
       return await unwrap(commands.loadPaneLayout());
     });
     this.#connState.delete(tabId);
-    this.#pending.discard(tabId);
+    this.#pending.close(tabId);
     this.#wasReconnecting.delete(tabId);
     for (const g of this.groups) {
       if (!g.tabs.some((t) => t.id === tabId)) continue;

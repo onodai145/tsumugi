@@ -708,20 +708,26 @@ async fn run_account<R: Runtime>(
 async fn rearm_catch_up<R: Runtime>(app: &AppHandle<R>, subs: &mut HashMap<String, ChannelSub>) {
     let mut cached: HashMap<String, Option<String>> = HashMap::new();
     if let Some(state) = app.try_state::<AppState>() {
-        for sub in subs.values() {
-            if !matches!(sub.mode, StreamMode::Notes { .. }) || cached.contains_key(&sub.column_id)
-            {
-                continue;
-            }
+        let columns: std::collections::HashSet<String> = subs
+            .values()
+            .filter(|sub| matches!(sub.mode, StreamMode::Notes { .. }))
+            .map(|sub| sub.column_id.clone())
+            .collect();
+        // 遠い DB キャッシュでは 1 回が遅いので、カラムの分をまとめて読む。
+        let state = &state;
+        cached = futures_util::future::join_all(columns.into_iter().map(|column_id| async move {
             let newest = state
                 .cache
-                .load_cached(&sub.column_id, 1)
+                .load_cached(&column_id, 1)
                 .await
                 .ok()
                 .and_then(|notes| notes.into_iter().next())
                 .map(|n| n.id);
-            cached.insert(sub.column_id.clone(), newest);
-        }
+            (column_id, newest)
+        }))
+        .await
+        .into_iter()
+        .collect();
     }
     for sub in subs.values_mut() {
         let current = match sub.mode {
@@ -783,9 +789,12 @@ async fn connect_and_run<R: Runtime>(
     } else {
         None
     };
-    let ws = match tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
-        .await
-    {
+    // 起点の読み出しは、ハンドシェイクと並行させる(どの `connect` も、両方が終わってから送る)。
+    let (handshake, ()) = tokio::join!(
+        tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector),
+        rearm_catch_up(app, subs),
+    );
+    let ws = match handshake {
         Ok((ws, _resp)) => ws,
         Err(e) if is_auth_failure(&e) => {
             log::warn!("[{account_id}] ws handshake rejected as unauthorized: {e}");
@@ -797,8 +806,6 @@ async fn connect_and_run<R: Runtime>(
         }
     };
     let (mut write, mut read): (SplitSink<Ws, Message>, SplitStream<Ws>) = ws.split();
-
-    rearm_catch_up(app, subs).await;
 
     // 全チャンネルを（新しい sub_id で）再購読する。
     sub_index.clear();

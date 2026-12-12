@@ -195,3 +195,17 @@ describe("updateColumn の実行中に届いたギャップ埋め(Issue #648)", 
     expect(tab().notes.map((n) => n.id)).toEqual(["n5", "n4"]);
   });
 });
+
+describe("閉じたカラム宛てに、後から届いたイベント(Issue #648)", () => {
+  it("保管しない", async () => {
+    await boot();
+    await app.closeTab("c1");
+    fire("column-note", { columnId: "c1", note: note("n9") });
+    onResume = () => opened([note("n1")]);
+
+    // 同じ id が開き直されることは実際には無いが、保管の有無はこれで観測できる。
+    await app.completeAccount("session1");
+
+    expect(tab().notes.map((n) => n.id)).toEqual(["n1"]);
+  });
+});
