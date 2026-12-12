@@ -1,6 +1,6 @@
 //! アプリ情報系コマンド。
 
-use crate::domain::{ShareReceived, SharedContent};
+use crate::domain::{ShareReceived, SharedContent, UiLocale};
 use crate::error::Result;
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,22 @@ pub fn log_frontend_event(level: String, message: String) {
 #[specta::specta]
 pub fn git_commit_hash() -> String {
     env!("TSUMUGI_GIT_HASH").to_string()
+}
+
+/// 実際に使う表示言語。設定が読めなければ OS の言語で決める。
+pub(crate) fn current_ui_locale(state: &AppState) -> UiLocale {
+    let setting = state.settings.load_ui().map(|ui| ui.ui_language);
+    UiLocale::resolve(
+        setting.as_deref().unwrap_or("auto"),
+        tauri_plugin_os::locale().as_deref(),
+    )
+}
+
+/// 画面が表示に使う言語(Issue #782)。画面側は `navigator.languages` で決めない。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_ui_locale(state: State<'_, AppState>) -> Result<UiLocale> {
+    Ok(current_ui_locale(&state))
 }
 
 const RELEASES_REPO: &str = "onodai145/tsumugi";

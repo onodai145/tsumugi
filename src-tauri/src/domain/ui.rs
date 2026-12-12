@@ -244,6 +244,9 @@ pub struct UiPrefs {
     /// PLaMo 3 Translate）。未知の値は翻訳時に `"server"` として扱う（`commands::note::effective_translate_engine`）。
     #[serde(default = "default_translate_engine")]
     pub translate_engine: String,
+    /// 表示言語(Issue #782)。`"auto"`(OS に合わせる、既定)か言語コード。未知の値は `auto` として扱う。
+    #[serde(default = "default_ui_language")]
+    pub ui_language: String,
     /// 低帯域幅モード(Issue #591)。オンの間、ノート添付・アバター・カスタム絵文字・URL プレビューを
     /// 自動では取得しない。端末依存のため、設定のエクスポートには含めず、インポートでも現在の値を維持する
     /// (`store/settings_transfer.rs`)。
@@ -419,6 +422,10 @@ fn default_translate_engine() -> String {
     "server".into()
 }
 
+fn default_ui_language() -> String {
+    "auto".into()
+}
+
 fn default_url_preview_enabled() -> bool {
     true
 }
@@ -486,6 +493,7 @@ impl Default for UiPrefs {
             ui_scale: default_ui_scale(),
             translate_target_lang: default_translate_target_lang(),
             translate_engine: default_translate_engine(),
+            ui_language: default_ui_language(),
             low_bandwidth: false,
         }
     }
@@ -598,6 +606,14 @@ mod tests {
     }
 
     #[test]
+    fn ui_language_defaults_to_auto_for_legacy_json() {
+        let mut v = serde_json::to_value(UiPrefs::default()).unwrap();
+        v.as_object_mut().unwrap().remove("uiLanguage");
+        let v: UiPrefs = serde_json::from_value(v).unwrap();
+        assert_eq!(v.ui_language, "auto");
+    }
+
+    #[test]
     fn roundtrips_keymap() {
         let mut km = HashMap::new();
         km.insert("note.next".to_string(), "down".to_string());
@@ -672,6 +688,7 @@ mod tests {
             ui_scale: 130,
             translate_target_lang: "en".into(),
             translate_engine: "local".into(),
+            ui_language: "ja".into(),
             low_bandwidth: true,
         };
         let s = serde_json::to_string(&p).unwrap();
