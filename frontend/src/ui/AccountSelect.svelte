@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { Account } from "../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
   import Avatar from "./Avatar.svelte";
@@ -64,7 +65,7 @@
   class={showLabel ? "w-full justify-start" : ""}
   onclick={toggle}
   {disabled}
-  title={selected ? handle(selected) : "アカウントを選択"}
+  title={selected ? handle(selected) : t("common_select_account")}
   bind:ref={trigger}
   data-testid="account-select-trigger"
 >

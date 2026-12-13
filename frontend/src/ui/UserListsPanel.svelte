@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // UserMenu の「リストに追加」サブメニュー(Issue #546)。開いた時に自分のリストを取得し、対象ユーザーが
   // 入っているものにチェックを付ける。押すと追加/解除をトグルする。トグルは楽観更新せず、完了後に反映する。
   import { untrack } from "svelte";
@@ -63,7 +64,7 @@
           status: "ready",
           lists: panel.lists.map((l) => (l.id === list.id ? { ...l, hasUser: true } : l)),
         };
-        toggleErr = "すでにリストに入っています。表示を更新しました";
+        toggleErr = t("profile_list_already");
       } else {
         toggleErr = String(e);
       }
@@ -78,18 +79,18 @@
 
 <button type="button" class={ITEM} onclick={onback}>
   <ChevronLeft size={16} />
-  戻る
+  {t("common_back")}
 </button>
-<span class="block px-2 py-1 text-xs text-muted-foreground">リストに追加</span>
+<span class="block px-2 py-1 text-xs text-muted-foreground">{t("profile_list_add")}</span>
 {#if panel.status === "loading"}
-  <p class="m-0 px-2 py-1.5 text-sm text-muted-foreground">読み込み中…</p>
+  <p class="m-0 px-2 py-1.5 text-sm text-muted-foreground">{t("common_loading")}</p>
 {:else if panel.status === "error"}
   <p class="m-0 px-2 py-1.5 text-sm text-destructive">{panel.message}</p>
   <div class="px-2 pb-1">
-    <Button variant="outline" size="sm" onclick={reload}>再試行</Button>
+    <Button variant="outline" size="sm" onclick={reload}>{t("common_retry")}</Button>
   </div>
 {:else if panel.lists.length === 0}
-  <p class="m-0 px-2 py-1.5 text-sm text-muted-foreground">リストがありません</p>
+  <p class="m-0 px-2 py-1.5 text-sm text-muted-foreground">{t("profile_list_empty")}</p>
 {:else}
   <div class="max-h-[240px] overflow-y-auto">
     {#each panel.lists as list (list.id)}

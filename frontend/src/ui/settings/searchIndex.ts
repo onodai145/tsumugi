@@ -24,7 +24,7 @@ export interface SearchEntry {
 export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "accounts", fieldLabel: () => t("settings_search_accounts_list"), anchorId: "field-accounts-list" },
   { section: "accounts", fieldLabel: () => t("settings_accounts_set_default"), anchorId: "field-accounts-list" },
-  { section: "accounts", fieldLabel: () => t("settings_accounts_reauth"), anchorId: "field-accounts-list" },
+  { section: "accounts", fieldLabel: () => t("common_reauth"), anchorId: "field-accounts-list" },
   { section: "accounts", fieldLabel: () => t("settings_search_account_delete"), anchorId: "field-accounts-list" },
   { section: "accounts", fieldLabel: () => t("settings_search_account_add"), anchorId: "field-accounts-add" },
   { section: "layout", fieldLabel: () => t("settings_layout_ui_mode"), anchorId: "field-layout-ui-mode" },

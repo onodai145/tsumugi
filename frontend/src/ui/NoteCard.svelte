@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { onDestroy, untrack } from "svelte";
   import type { Note } from "../bindings/tauri.gen";
   import Mfm from "../render/Mfm.svelte";
@@ -323,13 +324,13 @@
     if (m.includes("UNAVAILABLE")) return "unavailable";
     return "other";
   }
-  const TRANSLATE_ERROR_TEXT: Record<TranslateErrorKind, string> = {
-    unavailable: "このサーバーは翻訳に対応していません",
-    modelNotReady: "PLaMo のモデルが未取得か、読み込めません。設定の「外部連携」の「翻訳エンジン」からモデルをダウンロードしてください",
-    tooLong: "ノートが長すぎるため翻訳できません",
-    langUnsupported: "翻訳先の言語に PLaMo は対応していません",
-    localUnsupported: "この環境では PLaMo による翻訳は使えません",
-    other: "翻訳に失敗しました",
+  const TRANSLATE_ERROR_TEXT: Record<TranslateErrorKind, () => string> = {
+    unavailable: () => t("note_translate_unavailable"),
+    modelNotReady: () => t("note_translate_model_not_ready"),
+    tooLong: () => t("note_translate_too_long"),
+    langUnsupported: () => t("note_translate_lang_unsupported"),
+    localUnsupported: () => t("note_translate_local_unsupported"),
+    other: () => t("note_translate_failed"),
   };
   let translation = $state<TranslationState | null>(null);
   // 翻訳の読み込み中にノートが入れ替わっても古い結果を出さないための世代番号。
@@ -362,7 +363,12 @@
     }
   }
   const VIS_ICON = { public: Globe, home: House, followers: Lock, specified: Mail } as const;
-  const VIS_LABEL = { public: "公開", home: "ホーム", followers: "フォロワー", specified: "ダイレクト" } as const;
+  const VIS_LABEL = {
+    public: () => t("note_visibility_public"),
+    home: () => t("note_visibility_home"),
+    followers: () => t("note_visibility_followers"),
+    specified: () => t("note_visibility_specified"),
+  } as const;
   // reactions: { key: count } を件数降順に
   const reactionList = $derived(
     Object.entries(inner.reactions).sort((a, b) => b[1] - a[1]),
@@ -398,14 +404,14 @@
         text={displayName(note.user)}
         emojis={proxiedEmojiMap(note.user.emojis, instanceHost)}
         simple
-      /> がRenote
+      /> {t("note_renoted_after")}
     </div>
   {/if}
   {#if showReplyCard && inner.replyId && replyTarget}
     <ReplyTargetCard note={replyTarget} {accountId} emojiMap={replyEmojiMap} {instanceHost} />
   {:else if inner.replyId && !hideActionBanner}
     <div class="mb-0.5 inline-flex items-center gap-1 text-xs text-[var(--info)]">
-      <Reply size={12} /> 返信
+      <Reply size={12} /> {t("common_reply")}
     </div>
   {/if}
 
@@ -463,7 +469,7 @@
         </span>
         {#if inner.visibility !== "public"}
           {@const VisIcon = VIS_ICON[inner.visibility]}
-          <span class="inline-flex items-center rounded-sm border border-border p-0.5 text-xs text-muted-foreground" title={VIS_LABEL[inner.visibility]}><VisIcon size={12} /></span>
+          <span class="inline-flex items-center rounded-sm border border-border p-0.5 text-xs text-muted-foreground" title={VIS_LABEL[inner.visibility]()}><VisIcon size={12} /></span>
         {/if}
       </header>
 
@@ -486,7 +492,7 @@
         <div class="mt-0.5">
           <span class="text-sm [-webkit-user-select:text] select-text" oncopy={handleNyaizeCopy}><Mfm text={inner.cw} emojis={emojiMap} nyaize={effectiveIsCat(inner.user.isCat)} /></span>
           <button type="button" class="cw-toggle ml-2 rounded-md border border-border px-2 py-px text-sm text-foreground" onclick={() => (cwOpen = !cwOpen)}>
-            {cwOpen ? "隠す" : `続きを見る${inner.text ? "" : ""}`}
+            {cwOpen ? t("note_cw_hide") : t("note_cw_show")}
           </button>
         </div>
       {/if}
@@ -510,7 +516,7 @@
                   data-testid="note-text-expand"
                   onclick={() => (textExpanded = true)}
                 >
-                  もっと見る
+                  {t("note_show_more")}
                 </button>
               </div>
             {/if}
@@ -519,18 +525,18 @@
         {#if translation}
           <div class="mt-1 rounded-md border border-border bg-muted/50 px-2 py-1.5 text-sm" data-testid="note-translation">
             {#if translation.status === "loading"}
-              <span class="text-muted-foreground">翻訳中…</span>
+              <span class="text-muted-foreground">{t("note_translating")}</span>
             {:else if translation.status === "done"}
-              <div class="mb-0.5 text-xs text-muted-foreground">{translation.local ? "PLaMo で翻訳" : translation.sourceLang ? `${translation.sourceLang} から翻訳` : "翻訳"}</div>
+              <div class="mb-0.5 text-xs text-muted-foreground">{translation.local ? t("note_translate_plamo") : translation.sourceLang ? t("note_translated_from", { lang: translation.sourceLang }) : t("note_translate")}</div>
               <div class="whitespace-pre-wrap break-words leading-[1.42] [-webkit-user-select:text] select-text">{translation.text}</div>
             {:else if translation.status === "empty"}
-              <span class="text-muted-foreground">翻訳結果がありません</span>
+              <span class="text-muted-foreground">{t("note_translation_empty")}</span>
             {:else}
-              <span class="text-destructive">{TRANSLATE_ERROR_TEXT[translation.kind]}</span>
+              <span class="text-destructive">{TRANSLATE_ERROR_TEXT[translation.kind]()}</span>
             {/if}
             {#if translation.status !== "loading"}
               <div class="mt-1">
-                <button type="button" class="cw-toggle rounded-md border border-border px-2 py-px text-sm text-foreground" onclick={() => (translation = null)}>翻訳を閉じる</button>
+                <button type="button" class="cw-toggle rounded-md border border-border px-2 py-px text-sm text-foreground" onclick={() => (translation = null)}>{t("note_translation_close")}</button>
               </div>
             {/if}
           </div>
@@ -558,13 +564,13 @@
             {/each}
           </div>
           {#if pollExpired}
-            <p class="mt-1 mb-0 text-sm text-muted-foreground">投票は締め切られました</p>
+            <p class="mt-1 mb-0 text-sm text-muted-foreground">{t("note_poll_closed")}</p>
           {/if}
           {#if confirmChoice !== null}
             <ConfirmDialog
-              title="投票の確認"
-              message={`「${inner.poll.choices[confirmChoice].text}」に投票します。取り消せません。よろしいですか？`}
-              confirmLabel="投票する"
+              title={t("note_poll_confirm_title")}
+              message={t("note_poll_confirm", { choice: inner.poll.choices[confirmChoice].text })}
+              confirmLabel={t("note_poll_vote")}
               onConfirm={confirmVote}
               onCancel={() => (confirmChoice = null)}
             />
@@ -591,7 +597,7 @@
                   ? "reaction mine inline-flex items-center gap-[3px] rounded-sm border border-primary px-[7px] py-px text-sm text-foreground disabled:cursor-default disabled:opacity-60"
                   : "reaction inline-flex items-center gap-[3px] rounded-sm border border-border px-[7px] py-px text-sm text-foreground disabled:cursor-default disabled:opacity-60"}
                 disabled={!accountId || isRemoteCustomEmoji(key)}
-                aria-label={isRemoteCustomEmoji(key) ? "このインスタンスに無い絵文字のためリアクションできません" : undefined}
+                aria-label={isRemoteCustomEmoji(key) ? t("note_reaction_unavailable") : undefined}
                 onclick={() => react(key)}
               >
                 {#if key.startsWith(":")}
@@ -609,7 +615,7 @@
 
       {#if effectiveShowActions && accountId}
         <footer class="actions mt-2 flex items-center gap-[14px] text-sm text-muted-foreground">
-          <button type="button" class="inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground" aria-label="返信" onclick={() => app.openCompose(accountId!, { replyTo: inner })}>
+          <button type="button" class="inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground" aria-label={t("common_reply")} onclick={() => app.openCompose(accountId!, { replyTo: inner })}>
             <Reply size={16} /> {inner.replyCount || ""}
           </button>
           {#if canRenote}
@@ -628,7 +634,7 @@
                 <span>{inner.renoteCount}</span>
               {/if}
             </button>
-            <button type="button" class="inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground" aria-label="引用" onclick={() => app.openCompose(accountId!, { quoteOf: inner })}>
+            <button type="button" class="inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground" aria-label={t("note_quote")} onclick={() => app.openCompose(accountId!, { quoteOf: inner })}>
               <Quote size={16} />
             </button>
           {/if}
@@ -639,7 +645,7 @@
               class={showPicker
                 ? "on inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground"
                 : "inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground"}
-              aria-label="リアクション"
+              aria-label={t("note_reaction")}
               onclick={togglePicker}
             >
               <SmilePlus size={16} /> {inner.reactionCount || ""}
@@ -668,7 +674,7 @@
               class={noteMenuOpen
                 ? "on inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground"
                 : "inline-flex h-6 items-center gap-1 rounded-md px-1 text-sm leading-none text-muted-foreground"}
-              aria-label="その他"
+              aria-label={t("note_more")}
               onclick={() => {
                 app.reactPicker = null;
                 noteMenuOpen = !noteMenuOpen;

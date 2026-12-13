@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import { t } from "../lib/i18n";
   // 汎用の値+ラベル ドロップダウン（テーマ適用・portal で overflow 脱出）。
   import { Button } from "$lib/components/ui/button";
   import { placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
@@ -6,7 +7,7 @@
   let {
     value = $bindable(),
     options,
-    placeholder = "選択…",
+    placeholder,
     testid,
   }: {
     value: T;
@@ -45,7 +46,7 @@
 </script>
 
 <Button type="button" variant="outline" size="sm" class="w-full justify-between" onclick={toggle} bind:ref={trigger} data-testid={testid}>
-  <span class={current ? "overflow-hidden text-ellipsis whitespace-nowrap" : "overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"}>{current?.label ?? placeholder}</span>
+  <span class={current ? "overflow-hidden text-ellipsis whitespace-nowrap" : "overflow-hidden text-ellipsis whitespace-nowrap text-muted-foreground"}>{current?.label ?? placeholder ?? t("common_select")}</span>
   <!-- text-[0.7rem]はスタイルガイド(docs/design/style-guide.md §5)の対象外。小さめのシェブロンのため例外的に即値を維持。 -->
   <span class="flex-none text-[0.7rem] text-muted-foreground">▾</span>
 </Button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/i18n";
   import { onMount } from "svelte";
   import { app } from "./lib/store.svelte";
   import type { TabView } from "./lib/store.svelte";
@@ -200,7 +201,7 @@
        上置きのPC版はheaderが既に確保している。ただし、上のバナーが出ている間は、バナーが確保する。 -->
   <main class="min-h-0 min-w-0 flex-1" class:pt-[var(--safe-top)]={contentOwnsTopInset && !showReauthBanner}>
     {#if app.booting}
-      <div class="grid h-full place-items-center p-6 text-center text-muted-foreground">起動中…</div>
+      <div class="grid h-full place-items-center p-6 text-center text-muted-foreground">{t("common_starting")}</div>
     {:else if showAdd || reauthAccount || app.accounts.length === 0}
       <AddAccount
         reauthAccount={reauthAccount ?? undefined}
@@ -215,7 +216,7 @@
       />
     {:else if app.groups.length === 0}
       <div class="grid h-full place-items-center p-6 text-center text-muted-foreground">
-        「＋カラム」からソースとフィルタを選んでカラムを追加してください。
+        {t("column_empty_hint")}
       </div>
     {:else}
       <!-- data-columns-scrollはE2E/デバッグ向けのマーカー属性として残すが、Scroll Snap
@@ -270,14 +271,14 @@
         app.ui.tabBarPosition === "bottom" ? "bottom-[calc(60px+var(--safe-bottom))]" : "bottom-[calc(20px+var(--safe-bottom))]",
       ]}
       onclick={() => app.openCompose(app.defaultAccountId())}
-      title="投稿"
+      title={t("common_post")}
     >
       <Pencil size={20} />
     </button>
   {/if}
 
   {#if app.showComposeModal}
-    <Modal title="投稿" onclose={() => (app.showComposeModal = false)} maxHeight="100%">
+    <Modal title={t("common_post")} onclose={() => (app.showComposeModal = false)} maxHeight="100%">
       <ComposeBar onPosted={() => (app.showComposeModal = false)} expanded />
     </Modal>
   {/if}
@@ -317,10 +318,10 @@
     />
   {/if}
   {#if app.errorModal}
-    <Modal title="エラー" compact onclose={() => (app.errorModal = null)}>
+    <Modal title={t("common_error")} compact onclose={() => (app.errorModal = null)}>
       <p class="mb-3.5 mt-0 whitespace-pre-wrap break-words text-sm text-foreground">{app.errorModal}</p>
       <div class="flex justify-end">
-        <Button onclick={() => (app.errorModal = null)}>わかった</Button>
+        <Button onclick={() => (app.errorModal = null)}>{t("common_got_it")}</Button>
       </div>
     </Modal>
   {/if}

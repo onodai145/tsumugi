@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { Notification } from "../bindings/tauri.gen";
   import type { Component } from "svelte";
   import NoteCard from "./NoteCard.svelte";
@@ -42,18 +43,18 @@
       : null,
   );
 
-  const labels: Record<string, string> = {
-    follow: "にフォローされました",
-    mention: "からメンション",
-    reply: "から返信",
-    renote: "がRenote",
-    quote: "が引用",
-    reaction: "がリアクション",
-    pollEnded: "投票が終了",
-    receiveFollowRequest: "からフォローリクエスト",
-    followRequestAccepted: "がフォローを承認",
-    achievementEarned: "実績を獲得",
-    app: "アプリ通知",
+  const labels: Record<string, () => string> = {
+    follow: () => t("column_notification_follow"),
+    mention: () => t("column_notification_mention"),
+    reply: () => t("column_notification_reply"),
+    renote: () => t("column_notification_renote"),
+    quote: () => t("column_notification_quote"),
+    reaction: () => t("column_notification_reaction"),
+    pollEnded: () => t("column_notification_poll_ended"),
+    receiveFollowRequest: () => t("column_notification_follow_request"),
+    followRequestAccepted: () => t("column_notification_follow_accepted"),
+    achievementEarned: () => t("column_notification_achievement"),
+    app: () => t("column_notification_app"),
   };
   const icons: Record<string, Component> = {
     follow: UserPlus,
@@ -108,7 +109,7 @@
           style="cursor: pointer"
           ><Mfm text={actor} emojis={proxiedEmojiMap(n.user?.emojis, instanceHost)} simple /></b
         >{/if}
-      {labels[n.type] ?? n.type}
+      {labels[n.type]?.() ?? n.type}
       {#if n.type === "reaction" && n.reaction}
         <span class="ml-0.5">
           {#if reaction}

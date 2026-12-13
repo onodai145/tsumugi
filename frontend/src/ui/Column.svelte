@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { GroupView, TabView } from "../lib/store.svelte";
   import { app, tabName } from "../lib/store.svelte";
   import NoteCard from "./NoteCard.svelte";
@@ -423,62 +424,62 @@
           onpointermove={onGripPointerMove}
           onpointerup={onGripPointerUp}
           onpointercancel={onGripPointerCancel}
-          title="ドラッグでカラムを並べ替え"
+          title={t("column_reorder_drag")}
         ><GripVertical size={16} /></span>
 
-        {#each group.tabs as t (t.id)}
+        {#each group.tabs as item (item.id)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class={[
               "flex cursor-grab items-center active:cursor-grabbing select-none [touch-action:none] [-webkit-touch-callout:none]",
               {
-                "shadow-[inset_0_-2px_0_var(--color-primary)]": t.id === group.activeTabId && !tabBarBottom,
-                "shadow-[inset_0_2px_0_var(--color-primary)]": t.id === group.activeTabId && tabBarBottom,
-                "relative z-20 scale-105 shadow-[0_8px_24px_rgba(0,0,0,0.25)] pointer-events-none": touchDraggingTabId === t.id,
+                "shadow-[inset_0_-2px_0_var(--color-primary)]": item.id === group.activeTabId && !tabBarBottom,
+                "shadow-[inset_0_2px_0_var(--color-primary)]": item.id === group.activeTabId && tabBarBottom,
+                "relative z-20 scale-105 shadow-[0_8px_24px_rgba(0,0,0,0.25)] pointer-events-none": touchDraggingTabId === item.id,
               },
-              app.draggingTabId === t.id ? "opacity-40" : t.id !== group.activeTabId ? "opacity-65" : "",
+              app.draggingTabId === item.id ? "opacity-40" : item.id !== group.activeTabId ? "opacity-65" : "",
             ]}
-            style:transform={touchDraggingTabId === t.id ? `translateX(${touchDragDeltaX}px)` : undefined}
-            data-tab-id={t.id}
-            data-column-kind={t.kind.type}
+            style:transform={touchDraggingTabId === item.id ? `translateX(${touchDragDeltaX}px)` : undefined}
+            data-tab-id={item.id}
+            data-column-kind={item.kind.type}
             draggable={!app.useMobileUi()}
             ondragstart={(e) => {
-              e.dataTransfer?.setData("text/plain", t.id);
+              e.dataTransfer?.setData("text/plain", item.id);
               e.stopPropagation();
-              app.startDragTab(t.id);
+              app.startDragTab(item.id);
             }}
             ondragend={() => app.endDragTab()}
             ondragover={(e) => {
               if (app.draggingTabId) {
                 e.preventDefault();
                 e.stopPropagation();
-                app.dragOverTab(group.id, t.id);
+                app.dragOverTab(group.id, item.id);
               }
             }}
-            onpointerdown={(e) => onTabPointerDown(e, t.id)}
+            onpointerdown={(e) => onTabPointerDown(e, item.id)}
             onpointermove={onTabPointerMove}
             onpointerup={onTabPointerUp}
             onpointercancel={onTabPointerCancel}
           >
             <button
               class="flex items-center gap-1 whitespace-nowrap border-none bg-transparent px-1.5 py-0.5 text-xs text-foreground"
-              onclick={() => app.setActiveTab(group.id, t.id)}
-              ondblclick={() => onEditTab(t)}
-              title={`${tabName(t)}（ダブルクリックで編集）`}
+              onclick={() => app.setActiveTab(group.id, item.id)}
+              ondblclick={() => onEditTab(item)}
+              title={t("column_tab_title", { name: tabName(item) })}
               data-testid="column-tab-name"
             >
               <span
                 class="h-1.5 w-1.5 flex-none rounded-full bg-muted-foreground data-[state=connected]:bg-[var(--success)] data-[state=connecting]:bg-[var(--warning)] data-[state=reconnecting]:bg-[var(--warning)] data-[state=error]:bg-destructive"
-                data-state={t.state}
-              ></span>{tabName(t)}
+                data-state={item.state}
+              ></span>{tabName(item)}
             </button>
             <button
               class={[
-                t.id === group.activeTabId ? "inline-flex" : "hidden",
+                item.id === group.activeTabId ? "inline-flex" : "hidden",
                 "border-none bg-transparent py-0 pr-1 text-muted-foreground",
               ]}
-              title="タブを閉じる"
-              onclick={() => app.closeTab(t.id)}
+              title={t("column_tab_close")}
+              onclick={() => app.closeTab(item.id)}
             ><X size={12} /></button>
           </div>
         {/each}
@@ -488,7 +489,7 @@
         variant="ghost"
         size="icon-xs"
         class={["flex-none text-muted-foreground", tabBarBottom ? "self-end" : "self-start"]}
-        title="メニュー"
+        title={t("common_menu")}
         onclick={toggleMenu}
         bind:ref={menuTrigger}
       ><MoreHorizontal size={16} /></Button>
@@ -520,7 +521,7 @@
           class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
           onclick={() => pickMenuItem(() => onAddTab(group.id))}
         >
-          <Plus size={16} /> タブを追加
+          <Plus size={16} /> {t("column_tab_add")}
         </button>
         <button
           type="button"
@@ -528,7 +529,7 @@
           class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
           onclick={() => pickMenuItem(() => onSplitRight(group.id))}
         >
-          <SquareSplitHorizontal size={16} /> 右に分割
+          <SquareSplitHorizontal size={16} /> {t("column_split_right")}
         </button>
         <button
           type="button"
@@ -536,7 +537,7 @@
           class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
           onclick={() => pickMenuItem(() => onSplitDown(group.id))}
         >
-          <SquareSplitVertical size={16} /> 下に分割
+          <SquareSplitVertical size={16} /> {t("column_split_down")}
         </button>
         {#if app.canMoveColumnAdjacent(group.id, "prev")}
           <button
@@ -545,7 +546,7 @@
             class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
             onclick={() => pickMenuItem(() => void app.moveColumnAdjacent(group.id, "prev"))}
           >
-            <ChevronLeft size={16} /> 左に移動
+            <ChevronLeft size={16} /> {t("column_move_left")}
           </button>
         {/if}
         {#if app.canMoveColumnAdjacent(group.id, "next")}
@@ -555,7 +556,7 @@
             class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
             onclick={() => pickMenuItem(() => void app.moveColumnAdjacent(group.id, "next"))}
           >
-            <ChevronRight size={16} /> 右に移動
+            <ChevronRight size={16} /> {t("column_move_right")}
           </button>
         {/if}
         <button
@@ -564,7 +565,7 @@
           class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
           onclick={() => pickMenuItem(() => onEditGroup(group.id))}
         >
-          <Settings size={16} /> カラム設定
+          <Settings size={16} /> {t("column_settings")}
         </button>
       </div>
     </div>
@@ -577,7 +578,7 @@
         <NotificationCard notification={n} accountId={tab.accountId} />
       {/each}
       {#if tab.notifications.length === 0 && !tab.loadingMore}
-        <div class="p-3.5 text-center text-sm text-muted-foreground">まだ通知がありません</div>
+        <div class="p-3.5 text-center text-sm text-muted-foreground">{t("column_no_notifications")}</div>
       {/if}
     {:else}
       {#each notesForSlot(tab.notes, role) as note (note.id)}
@@ -591,7 +592,7 @@
         />
         {#if tab.gapMarker && note.id === tab.gapMarker.boundaryId}
           <div class="flex items-center gap-2 border-y border-border bg-muted/40 px-3.5 py-2 text-sm text-muted-foreground">
-            <span class="flex-1">この間の投稿は省略されています</span>
+            <span class="flex-1">{t("column_gap")}</span>
             <Button
               type="button"
               variant="outline"
@@ -599,16 +600,16 @@
               disabled={tab.fillingGap}
               onclick={() => app.fillRemainingGap(tab.id)}
             >
-              {tab.fillingGap ? "取得中…" : "省略された投稿を表示"}
+              {tab.fillingGap ? t("column_gap_loading") : t("column_gap_show")}
             </Button>
           </div>
         {/if}
       {/each}
       {#if tab.notes.length === 0 && !tab.loadingMore}
-        <div class="p-3.5 text-center text-sm text-muted-foreground">まだノートがありません</div>
+        <div class="p-3.5 text-center text-sm text-muted-foreground">{t("column_no_notes")}</div>
       {/if}
     {/if}
-    {#if tab.loadingMore}<div class="p-3.5 text-center text-sm text-muted-foreground">読み込み中…</div>{/if}
+    {#if tab.loadingMore}<div class="p-3.5 text-center text-sm text-muted-foreground">{t("common_loading")}</div>{/if}
   {/snippet}
 
   {#if activeTab}
@@ -640,7 +641,7 @@
       onpointermove={onResizeMove}
       onpointerup={onResizeUp}
       role="separator"
-      aria-label="幅を変更"
+      aria-label={t("column_resize_width")}
     ></div>
   {/if}
 
@@ -662,10 +663,10 @@
     <div class="pointer-events-none fixed inset-x-0 top-[max(4px,var(--safe-top))] z-30 flex justify-center" use:portal>
       <div class="flex items-center gap-3 rounded-lg bg-background px-3 py-1.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
         <span class:text-foreground={columnDragHint === "prev"} class:text-muted-foreground={columnDragHint !== "prev"}>
-          <ChevronLeft size={16} class="inline" /> 前へ
+          <ChevronLeft size={16} class="inline" /> {t("common_prev")}
         </span>
         <span class:text-foreground={columnDragHint === "next"} class:text-muted-foreground={columnDragHint !== "next"}>
-          次へ <ChevronRight size={16} class="inline" />
+          {t("common_next")} <ChevronRight size={16} class="inline" />
         </span>
       </div>
     </div>

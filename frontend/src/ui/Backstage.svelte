@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { onMount } from "svelte";
   import { app } from "../lib/store.svelte";
   import type { LogLevel } from "../lib/store.svelte";
@@ -78,17 +79,17 @@
         variant={panelView === "log" ? "secondary" : "ghost"}
         size="xs"
         onclick={() => (panelView = "log")}
-      >ログ</Button>
+      >{t("common_log")}</Button>
       <Button
         variant={panelView === "metrics" ? "secondary" : "ghost"}
         size="xs"
         onclick={() => (panelView = "metrics")}
-      >メトリクス</Button>
+      >{t("common_metrics")}</Button>
     </div>
     <div class="h-[min(38vh,320px)] overflow-y-auto border-b border-border bg-background font-mono text-xs">
       {#if panelView === "log"}
         {#if app.logs.length === 0}
-          <div class="p-3.5 text-center text-muted-foreground">ログはまだありません</div>
+          <div class="p-3.5 text-center text-muted-foreground">{t("common_log_empty")}</div>
         {:else}
           {#each app.logs as l (l.id)}
             {@const Ic = icon[l.level]}
@@ -107,22 +108,22 @@
               <span class="flex-none text-muted-foreground">{hhmmss(l.at)}</span>
               <span class="flex-1 break-words">{l.text}</span>
               {#if l.reauthAccountId}
-                <Button variant="outline" size="xs" onclick={() => onReauth(l.reauthAccountId!)}>再認証</Button>
+                <Button variant="outline" size="xs" onclick={() => onReauth(l.reauthAccountId!)}>{t("common_reauth")}</Button>
               {/if}
             </div>
           {/each}
         {/if}
       {:else if !metrics}
-        <div class="p-3.5 text-center text-muted-foreground">読み込み中…</div>
+        <div class="p-3.5 text-center text-muted-foreground">{t("common_loading")}</div>
       {:else}
         <div class="flex flex-col gap-1 p-2.5">
-          <div>backfill キャッシュhit率: {formatHitRate(metrics.backfillCacheHit, metrics.backfillCacheFallbackBoundary, metrics.backfillCacheFallbackOther)}</div>
+          <div>{t("column_metrics_hit_rate", { rate: formatHitRate(metrics.backfillCacheHit, metrics.backfillCacheFallbackBoundary, metrics.backfillCacheFallbackOther) })}</div>
           <div>backfill hit: {metrics.backfillCacheHit}</div>
-          <div>backfill fallback(境界未確定): {metrics.backfillCacheFallbackBoundary}</div>
-          <div>backfill fallback(その他): {metrics.backfillCacheFallbackOther}</div>
+          <div>{t("column_metrics_fallback_boundary", { count: metrics.backfillCacheFallbackBoundary, shown: metrics.backfillCacheFallbackBoundary })}</div>
+          <div>{t("column_metrics_fallback_misc", { count: metrics.backfillCacheFallbackOther, shown: metrics.backfillCacheFallbackOther })}</div>
           <div>resume hit: {metrics.resumeCacheHit}</div>
           <div>resume fallback: {metrics.resumeCacheFallback}</div>
-          <div>resume 境界再確定: {metrics.resumeBoundaryRefetch}</div>
+          <div>{t("column_metrics_resume_boundary", { count: metrics.resumeBoundaryRefetch, shown: metrics.resumeBoundaryRefetch })}</div>
         </div>
       {/if}
     </div>
@@ -131,8 +132,8 @@
   <div
     class="flex min-h-6 items-center gap-2 pt-[3px] pr-[max(8px,var(--safe-right))] pb-[max(3px,var(--safe-bottom))] pl-[max(8px,var(--safe-left))] text-xs"
   >
-    <Button variant="outline" size="xs" onclick={() => (open = !open)} title="操作ログ (Backstage)">
-      {#if open}<ChevronDown size={12} />{:else}<ChevronUp size={12} />{/if} ログ
+    <Button variant="outline" size="xs" onclick={() => (open = !open)} title={t("common_operation_log_title")}>
+      {#if open}<ChevronDown size={12} />{:else}<ChevronUp size={12} />{/if} {t("common_log")}
       <!-- text-[0.68rem]はスタイルガイド(docs/design/style-guide.md §5)の対象外。極小バッジのため例外的に即値を維持。 -->
       {#if errorCount > 0}<span class="rounded-lg bg-destructive px-[5px] text-[0.68rem] leading-[1.4] text-white">{errorCount}</span>{/if}
     </Button>
@@ -153,18 +154,18 @@
         <span class="flex-none text-muted-foreground">{hhmmss(latest.at)}</span>
         <span class="overflow-hidden text-ellipsis">{latest.text}</span>
       {:else}
-        <span class="overflow-hidden text-ellipsis text-muted-foreground">操作すると、ここに履歴が表示されます</span>
+        <span class="overflow-hidden text-ellipsis text-muted-foreground">{t("common_log_hint")}</span>
       {/if}
     </div>
     {#if open && app.logs.length > 0}
-      <Button variant="ghost" size="xs" class="flex-none text-muted-foreground" onclick={() => app.clearLogs()}>クリア</Button>
+      <Button variant="ghost" size="xs" class="flex-none text-muted-foreground" onclick={() => app.clearLogs()}>{t("common_clear")}</Button>
     {/if}
     <div
       class="flex flex-none items-center gap-2.5 whitespace-nowrap text-muted-foreground [font-variant-numeric:tabular-nums]"
-      title="DB件数 / 流速(件・分) / 起動からの経過時間"
+      title={t("common_status_title")}
     >
-      <span class="inline-flex items-center gap-0.5"><Database size={12} />{formatNumber(app.noteCount)}件</span>
-      <span class="inline-flex items-center gap-0.5"><Activity size={12} />{app.noteRatePerMin}件/分</span>
+      <span class="inline-flex items-center gap-0.5"><Database size={12} />{t("common_items", { count: app.noteCount, shown: formatNumber(app.noteCount) })}</span>
+      <span class="inline-flex items-center gap-0.5"><Activity size={12} />{t("common_items_per_min", { count: app.noteRatePerMin, shown: app.noteRatePerMin })}</span>
       <span class="inline-flex items-center gap-0.5"><Clock size={12} />{elapsed}</span>
     </div>
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { MutePeriod, Note } from "../bindings/tauri.gen";
   import type { ProfileTarget } from "../lib/profileModal.svelte";
   import { app } from "../lib/store.svelte";
@@ -181,7 +182,7 @@
       (p) => (p.isMuted = true),
       {
         code: "ALREADY_MUTING",
-        message: "すでにミュート中です。表示を更新しました",
+        message: t("profile_already_muted"),
         fix: (p) => (p.isMuted = true),
       },
     );
@@ -192,7 +193,7 @@
       (p) => (p.isMuted = false),
       {
         code: "NOT_MUTING",
-        message: "すでにミュート中ではありません。表示を更新しました",
+        message: t("profile_already_unmuted"),
         fix: (p) => (p.isMuted = false),
       },
     );
@@ -203,7 +204,7 @@
       (p) => (p.isRenoteMuted = true),
       {
         code: "ALREADY_MUTING",
-        message: "すでにリノートをミュート中です。表示を更新しました",
+        message: t("profile_already_renote_muted"),
         fix: (p) => (p.isRenoteMuted = true),
       },
     );
@@ -214,7 +215,7 @@
       (p) => (p.isRenoteMuted = false),
       {
         code: "NOT_MUTING",
-        message: "すでにリノートをミュート中ではありません。表示を更新しました",
+        message: t("profile_already_renote_unmuted"),
         fix: (p) => (p.isRenoteMuted = false),
       },
     );
@@ -230,7 +231,7 @@
       },
       {
         code: "ALREADY_BLOCKING",
-        message: "すでにブロック中です。表示を更新しました",
+        message: t("profile_already_blocked"),
         fix: (p) => (p.isBlocking = true),
       },
     );
@@ -242,7 +243,7 @@
       (p) => (p.isBlocking = false),
       {
         code: "NOT_BLOCKING",
-        message: "すでにブロック中ではありません。表示を更新しました",
+        message: t("profile_already_unblocked"),
         fix: (p) => (p.isBlocking = false),
       },
     );
@@ -265,7 +266,7 @@
     await app.reportUser(accountId, profileState.profile.user.id, comment);
     if (gen !== requestGen) return; // 送信中にプロフィールが切り替わったら、新しい側を触らない
     reportOpen = false;
-    notice = "通報しました";
+    notice = t("profile_reported");
   }
 
   function openProfilePage() {
@@ -314,7 +315,7 @@
 
 <svelte:window onkeydowncapture={onWindowKeydown} />
 
-<Modal title="プロフィール" {onclose} maxHeight={mobileUi ? "100%" : undefined}>
+<Modal title={t("profile_title")} {onclose} maxHeight={mobileUi ? "100%" : undefined}>
   <!-- モバイルは全画面ページ。プロフィール全体を1つのスクロール領域にし(ノート一覧の自前スクロールは
        やめる)、無限スクロールもこの領域のscrollで行う(Issue #450)。PCでは素通し(display: contents)で
        従来どおりノート一覧が自前スクロールする。同じ要素のままクラスだけ切り替えるのは、{#if}で
@@ -325,10 +326,10 @@
     onscroll={mobileUi ? onNotesScroll : undefined}
   >
     {#if profileState.status === "loading"}
-      <p class="text-sm text-muted-foreground">読み込み中…</p>
+      <p class="text-sm text-muted-foreground">{t("common_loading")}</p>
     {:else if profileState.status === "error"}
       <p class="my-2 text-sm text-destructive">{profileState.message}</p>
-      <Button variant="outline" size="sm" onclick={load}>再試行</Button>
+      <Button variant="outline" size="sm" onclick={load}>{t("common_retry")}</Button>
     {:else}
       {@const profile = profileState.profile}
       {#if profile.user.bannerUrl}
@@ -353,10 +354,10 @@
           >
           <span class="text-sm text-muted-foreground">{acct(profile.user)}</span>
           {#if profile.isMuted}
-            <span class="inline-flex w-fit items-center rounded-sm border border-border px-1 text-xs text-muted-foreground">ミュート中</span>
+            <span class="inline-flex w-fit items-center rounded-sm border border-border px-1 text-xs text-muted-foreground">{t("profile_muted")}</span>
           {/if}
           {#if profile.isBlocking}
-            <span class="inline-flex w-fit items-center rounded-sm border border-border px-1 text-xs text-muted-foreground">ブロック中</span>
+            <span class="inline-flex w-fit items-center rounded-sm border border-border px-1 text-xs text-muted-foreground">{t("profile_blocked")}</span>
           {/if}
         </div>
         {#if !profile.isSelf}
@@ -365,16 +366,16 @@
             variant={profile.isFollowing ? "outline" : "default"}
             class="flex-none rounded-full {profile.isFollowing ? 'hover:border-destructive hover:text-destructive' : ''}"
             disabled={followBusy || profile.isBlocking === true}
-            title={profile.isBlocking === true ? "ブロック中はフォローできません" : undefined}
+            title={profile.isBlocking === true ? t("profile_follow_blocked") : undefined}
             onclick={toggleFollow}
           >
-            {profile.isFollowing ? "フォロー解除" : "フォロー"}
+            {profile.isFollowing ? t("profile_unfollow") : t("profile_follow")}
           </Button>
           <span class="flex-none" bind:this={userMenuAnchor}>
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="ユーザーメニュー"
+              aria-label={t("profile_user_menu")}
               disabled={actionBusy}
               onclick={() => (userMenuOpen = !userMenuOpen)}
             >
@@ -432,16 +433,16 @@
         <!-- aria-label で明示: "フォロー中" の文字列を含む accessible name にすると
              フォロー/フォロー解除トグルボタンを name=/フォロー/ で探すクエリと衝突するため -->
         <Button variant="ghost" size="xs" aria-label="following-count" onclick={() => (followListKind = "following")}>
-          <strong class="font-semibold text-foreground">{profile.user.followingCount}</strong> フォロー中
+          <strong class="font-semibold text-foreground">{profile.user.followingCount}</strong> {t("profile_following")}
         </Button>
         <Button variant="ghost" size="xs" aria-label="followers-count" onclick={() => (followListKind = "followers")}>
-          <strong class="font-semibold text-foreground">{profile.user.followersCount}</strong> フォロワー
+          <strong class="font-semibold text-foreground">{profile.user.followersCount}</strong> {t("profile_followers")}
         </Button>
         <span class="px-1.5 py-[3px] text-sm text-muted-foreground"
-          ><strong class="font-semibold text-foreground">{profile.user.notesCount}</strong> ノート</span
+          ><strong class="font-semibold text-foreground">{profile.user.notesCount}</strong> {t("profile_notes")}</span
         >
       </div>
-      <Button variant="outline" size="sm" class="mt-2.5" onclick={addAsColumn}>カラムとして追加</Button>
+      <Button variant="outline" size="sm" class="mt-2.5" onclick={addAsColumn}>{t("profile_add_column")}</Button>
       <div
         class={mobileUi
         ? "mt-3 flex flex-col gap-2 border-t border-border pt-2.5"
@@ -452,10 +453,10 @@
         {#each notes as note (note.id)}
           <NoteCard {note} {accountId} />
         {/each}
-        {#if notesBusy}<p class="m-0 text-center text-sm text-muted-foreground">読み込み中…</p>{/if}
+        {#if notesBusy}<p class="m-0 text-center text-sm text-muted-foreground">{t("common_loading")}</p>{/if}
         {#if notesErr}
           <p class="my-2 text-sm text-destructive">{notesErr}</p>
-          <Button variant="outline" size="sm" onclick={() => loadMoreNotes(profile.user.id)} disabled={notesBusy}>再試行</Button>
+          <Button variant="outline" size="sm" onclick={() => loadMoreNotes(profile.user.id)} disabled={notesBusy}>{t("common_retry")}</Button>
         {/if}
       </div>
       {#if followListKind}
@@ -468,9 +469,9 @@
       {/if}
       {#if confirmBlock}
         <ConfirmDialog
-          title="ブロック"
-          message={`${acct(profile.user)} をブロックしますか?\n相手はあなたをフォローできなくなり、フォロー関係も解除されます。`}
-          confirmLabel="ブロックする"
+          title={t("profile_block")}
+          message={t("profile_block_confirm", { acct: acct(profile.user) })}
+          confirmLabel={t("profile_block_action")}
           danger
           z={1020}
           onConfirm={block}

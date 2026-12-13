@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { UrlPreview } from "../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
   import { app } from "../lib/store.svelte";
@@ -50,7 +51,7 @@
 {#if deferred}
   <div class="mt-2">
     <!-- 1 つのノートに URL が複数あるとき、同じ名前のボタンが並ぶので、title で対象の URL を示す。 -->
-    <Button type="button" variant="outline" size="sm" title={url} onclick={() => (loadRequested = true)}>プレビューを読み込む</Button>
+    <Button type="button" variant="outline" size="sm" title={url} onclick={() => (loadRequested = true)}>{t("media_preview_load")}</Button>
   </div>
 {:else if preview}
   {@const hasPlayer = preview.player && isSafeUrl(preview.player.url)}
@@ -90,7 +91,7 @@
                 class="sensitive-cover h-full w-full border-0 text-xs text-muted-foreground"
                 onclick={() => (revealed = true)}
               >
-                閲覧注意
+                {t("media_sensitive")}
               </button>
             {:else}
               {#if preview.thumbnail}
@@ -106,7 +107,7 @@
                   type="button"
                   class="play-button absolute inset-0 flex items-center justify-center border-0 bg-black/30 text-lg text-white"
                   onclick={() => (playing = true)}
-                  aria-label="再生"
+                  aria-label={t("media_play")}
                 >
                   ▶
                 </button>
@@ -121,7 +122,7 @@
 {:else if lowBandwidth && loadRequested}
   <!-- 低帯域幅モードでボタンを押したあと。ボタンが黙って消えないよう、取得中と結果なしを示す。 -->
   <div class="mt-2 text-xs text-muted-foreground" role="status">
-    {preview === undefined ? "読み込み中…" : "プレビューはありません"}
+    {preview === undefined ? t("common_loading") : t("media_preview_none")}
   </div>
 {/if}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { PaneChild, PaneNode } from "../bindings/tauri.gen";
   import type { TabView } from "../lib/store.svelte";
   import { app } from "../lib/store.svelte";
@@ -210,7 +211,7 @@
               onpointermove={(e) => onRowSplitResizeMove(e, child)}
               onpointerup={() => onRowSplitResizeUp(child)}
               role="separator"
-              aria-label="幅を変更"
+              aria-label={t("column_resize_width")}
             ></div>
           {/if}
         </div>
@@ -231,7 +232,7 @@
           onpointermove={onColSplitResizeMove}
           onpointerup={onColSplitResizeUp}
           role="separator"
-          aria-label="高さを変更"
+          aria-label={t("column_resize_height")}
         ></div>
       {/if}
     {/each}

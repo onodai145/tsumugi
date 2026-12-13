@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { Download } from "@lucide/svelte";
   import type { DriveFile } from "../bindings/tauri.gen";
   import { formatFileSize } from "../lib/fileSize";
@@ -28,13 +29,13 @@
             class="file-row w-full rounded-md border-0 px-2 py-2 text-left text-sm text-muted-foreground {focusRing}"
             onclick={() => onreveal(f)}
           >
-            閲覧注意（クリックで表示）
+            {t("media_sensitive_reveal")}
           </button>
         {:else}
           <button
             class="file-row flex w-full items-center gap-2 rounded-md border-0 px-2 py-2 text-left text-sm {focusRing}"
             onclick={() => saveMediaToDisk(f.url, fileName(f), (e) => app.reportError(e))}
-            aria-label={`${fileName(f)} を保存`}
+            aria-label={t("media_save_file", { name: fileName(f) })}
           >
             <Download size={16} class="flex-none text-primary" />
             <span class="min-w-0 flex-1 truncate">{fileName(f)}</span>

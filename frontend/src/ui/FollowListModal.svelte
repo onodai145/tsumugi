@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { untrack } from "svelte";
   import type { FollowListEntry } from "../bindings/tauri.gen";
   import { app } from "../lib/store.svelte";
@@ -94,7 +95,7 @@
   }
 </script>
 
-<Modal title={kind === "followers" ? "フォロワー" : "フォロー中"} {onclose} maxHeight={mobileUi ? "100%" : undefined}>
+<Modal title={kind === "followers" ? t("profile_followers") : t("profile_following")} {onclose} maxHeight={mobileUi ? "100%" : undefined}>
   <ul
     class={mobileUi
       ? "-mx-4 mt-1 mb-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
@@ -130,11 +131,11 @@
         </button>
       </li>
     {/each}
-    {#if busy}<li class="px-4 py-2.5 text-center text-sm text-muted-foreground">読み込み中…</li>{/if}
+    {#if busy}<li class="px-4 py-2.5 text-center text-sm text-muted-foreground">{t("common_loading")}</li>{/if}
   </ul>
   {#if err}
     <p class="mt-0 mb-2 text-sm text-destructive">{err}</p>
-    <Button variant="outline" size="sm" class="mt-2" onclick={loadMore} disabled={busy}>再試行</Button>
+    <Button variant="outline" size="sm" class="mt-2" onclick={loadMore} disabled={busy}>{t("common_retry")}</Button>
   {/if}
 </Modal>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // Issue #96: 「＋カラム」「設定」ボタンを投稿欄の隣（旧header）から、画面下部バーの
   // 左端のハンバーガーメニューへ移設。位置計算・portal・外側クリックで閉じる挙動は
   // Dropdown.svelte と同じパターン。画面最下部のバーなので常に上方向に開く。
@@ -45,7 +46,7 @@
 <div
   class="flex min-h-6 flex-none items-center self-end border-t border-border bg-card pt-[3px] pr-1 pb-[max(3px,var(--safe-bottom))] pl-[max(8px,var(--safe-left))]"
 >
-  <Button type="button" variant="outline" size="icon-xs" onclick={toggle} bind:ref={trigger} title="メニュー" data-testid="app-menu-trigger">
+  <Button type="button" variant="outline" size="icon-xs" onclick={toggle} bind:ref={trigger} title={t("common_menu")} data-testid="app-menu-trigger">
     <Menu size={16} />
   </Button>
 </div>
@@ -70,7 +71,7 @@
         data-testid="app-menu-add-column"
         onclick={() => pick(onAddColumn)}
       >
-        <Plus size={16} /> カラム追加
+        <Plus size={16} /> {t("column_add")}
       </button>
       <button
         type="button"
@@ -79,7 +80,7 @@
         data-testid="app-menu-search"
         onclick={() => pick(onOpenSearch)}
       >
-        <Search size={16} /> 検索
+        <Search size={16} /> {t("common_search")}
       </button>
       <button
         type="button"
@@ -88,7 +89,7 @@
         data-testid="app-menu-open-settings"
         onclick={() => pick(onOpenSettings)}
       >
-        <Settings size={16} /> 設定
+        <Settings size={16} /> {t("common_settings")}
       </button>
     </div>
   </div>
