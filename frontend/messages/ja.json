@@ -971,5 +971,12 @@
   "lib_sound_beep": "ビープ",
   "lib_sound_chime": "チャイム",
   "lib_sound_ping": "ピン",
-  "lib_sound_pop": "ポップ"
+  "lib_sound_pop": "ポップ",
+  "error_column_source_unsupported": "このソースはまだ未対応です",
+  "error_column_tql_needs_from": "TQLカラムには from 節を含むクエリが必要です",
+  "error_column_needs_source": "from 節に1つ以上ソースが必要です",
+  "error_column_mentions_unsupported": "mentions ソースは現在未対応です",
+  "error_column_no_valid_source": "有効なソースがありません",
+  "error_report_empty": "通報の内容を入力してください",
+  "error_report_too_long": "通報の内容は{{max}}文字以内にしてください"
 }

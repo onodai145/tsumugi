@@ -926,7 +926,9 @@ export type Error =
 /**  ローカル DB（SQLite）の失敗 */
 { kind: "db"; message: string } | 
 /**  入力・状態の不整合（未知の session_id、未登録アカウント等） */
-{ kind: "invalid"; message: string };
+{ kind: "invalid"; message: string } | 
+/**  画面の言語で表示する文章(Issue #782)。`Display` はログ用。 */
+{ kind: "localized"; message: UiMessage };
 
 /**  MVP=Keywords のみ。Phase 4 で Tql を有効化（filter/ast.rs の Query を保持）。 */
 export type FilterQuery = 
@@ -1521,6 +1523,22 @@ export type Translation = {
 export type Transport = "wifi" | "ethernet" | "cellular" | "other" | "unknown";
 
 export type UiLocale = "ja";
+
+export type UiMessage = 
+/**  「このソースはまだ未対応です」 */
+{ code: "columnSourceUnsupported" } | 
+/**  「TQLカラムには from 節を含むクエリが必要です」 */
+{ code: "columnTqlNeedsFrom" } | 
+/**  「from 節に1つ以上ソースが必要です」 */
+{ code: "columnNeedsSource" } | 
+/**  「mentions ソースは現在未対応です」 */
+{ code: "columnMentionsUnsupported" } | 
+/**  「有効なソースがありません」 */
+{ code: "columnNoValidSource" } | 
+/**  「通報の内容を入力してください」 */
+{ code: "reportEmpty" } | 
+/**  「通報の内容は{max}文字以内にしてください」 */
+{ code: "reportTooLong"; max: number };
 
 /**  表示まわりのグローバル設定。テーマ・新規カラムの既定幅・キーバインド上書き・フォント・背景。 */
 export type UiPrefs = {

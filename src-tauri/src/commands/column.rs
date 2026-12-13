@@ -9,8 +9,8 @@ use crate::api::notes::{fetch_notes, search_notes, SearchParams};
 use crate::api::notifications::fetch_notifications;
 use crate::domain::{
     clamp_group_width, search_capabilities, Column, ColumnGroup, ColumnKind, Edge, FilterQuery,
-    MuteConfig, Note, Notification, PaneNode, SearchCapabilities, SourceItem, SplitDirection, User,
-    UserList, GROUP_WIDTH_MAX, GROUP_WIDTH_MIN,
+    MuteConfig, Note, Notification, PaneNode, SearchCapabilities, SourceItem, SplitDirection,
+    UiMessage, User, UserList, GROUP_WIDTH_MAX, GROUP_WIDTH_MIN,
 };
 use crate::error::{Error, Result};
 use crate::fence::{ColumnFence, Epoch};
@@ -908,7 +908,7 @@ pub async fn validate_filter(filter: FilterQuery) -> Result<()> {
 pub async fn validate_tql_query(text: String) -> Result<()> {
     let q = parser::parse(&text).map_err(Error::Invalid)?;
     if q.sources.is_empty() {
-        return Err(Error::Invalid("from 節に1つ以上ソースが必要です".into()));
+        return Err(UiMessage::ColumnNeedsSource.into());
     }
     Ok(())
 }
@@ -1048,7 +1048,7 @@ async fn resolve_sources(
 ) -> Result<ResolvedSources> {
     if !matches!(kind, ColumnKind::Tql) {
         if kind.rest_request(1, None).is_none() {
-            return Err(Error::Invalid("このソースはまだ未対応です".into()));
+            return Err(UiMessage::ColumnSourceUnsupported.into());
         }
         let compiled = CompiledFilter::compile(filter).map_err(Error::Invalid)?;
         return Ok(ResolvedSources {
@@ -1059,13 +1059,11 @@ async fn resolve_sources(
     }
 
     let FilterQuery::Tql(text) = filter else {
-        return Err(Error::Invalid(
-            "TQLカラムには from 節を含むクエリが必要です".into(),
-        ));
+        return Err(UiMessage::ColumnTqlNeedsFrom.into());
     };
     let q = parser::parse(text).map_err(Error::Invalid)?;
     if q.sources.is_empty() {
-        return Err(Error::Invalid("from 節に1つ以上ソースが必要です".into()));
+        return Err(UiMessage::ColumnNeedsSource.into());
     }
 
     let mut kinds = Vec::new();
@@ -1073,9 +1071,7 @@ async fn resolve_sources(
     for s in &q.sources {
         match s {
             ast::Source::Cache => use_cache = true,
-            ast::Source::Mentions => {
-                return Err(Error::Invalid("mentions ソースは現在未対応です".into()))
-            }
+            ast::Source::Mentions => return Err(UiMessage::ColumnMentionsUnsupported.into()),
             ast::Source::User(acct) => {
                 let client = state.client_for(account_id)?;
                 let u = resolve_user(&client, acct).await?;
@@ -1101,7 +1097,7 @@ async fn resolve_sources(
         }
     }
     if kinds.is_empty() && !use_cache {
-        return Err(Error::Invalid("有効なソースがありません".into()));
+        return Err(UiMessage::ColumnNoValidSource.into());
     }
     let filter = match q.predicate {
         Some(expr) => CompiledFilter::from_expr(expr),

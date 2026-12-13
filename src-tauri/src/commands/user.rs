@@ -1,8 +1,8 @@
 //! ユーザープロフィール取得・フォロー操作。
 
 use crate::api;
-use crate::domain::{Account, ColumnKind, Note, User, UserListMembership};
-use crate::error::{Error, Result};
+use crate::domain::{Account, ColumnKind, Note, UiMessage, User, UserListMembership};
+use crate::error::Result;
 use crate::state::AppState;
 use specta::Type;
 use tauri::State;
@@ -172,16 +172,17 @@ pub async fn get_user_following(
 const REPORT_COMMENT_MAX_CHARS: usize = 2048;
 
 /// 通報コメントを検証して前後の空白を削る(純粋関数、テスト用に分離)。空(空白のみを含む)と
-/// 2048文字超はサーバーに送らず `Invalid` にする。
+/// 2048文字超はサーバーに送らず `Localized` にする。
 pub(crate) fn validate_report_comment(comment: &str) -> Result<String> {
     let trimmed = comment.trim();
     if trimmed.is_empty() {
-        return Err(Error::Invalid("通報の内容を入力してください".into()));
+        return Err(UiMessage::ReportEmpty.into());
     }
     if trimmed.chars().count() > REPORT_COMMENT_MAX_CHARS {
-        return Err(Error::Invalid(format!(
-            "通報の内容は{REPORT_COMMENT_MAX_CHARS}文字以内にしてください"
-        )));
+        return Err(UiMessage::ReportTooLong {
+            max: REPORT_COMMENT_MAX_CHARS as u32,
+        }
+        .into());
     }
     Ok(trimmed.to_string())
 }
@@ -241,6 +242,7 @@ pub async fn remove_user_from_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
 
     fn make_account(id: &str, user_id: &str) -> Account {
         Account {
@@ -339,13 +341,20 @@ mod tests {
             validate_report_comment("  スパムです \n").unwrap(),
             "スパムです"
         );
-        assert!(validate_report_comment("").is_err());
-        assert!(validate_report_comment("  \n\t ").is_err());
+        for empty in ["", "  \n\t "] {
+            assert!(matches!(
+                validate_report_comment(empty),
+                Err(Error::Localized(UiMessage::ReportEmpty))
+            ));
+        }
     }
 
     #[test]
     fn report_comment_longer_than_2048_chars_is_rejected() {
         assert!(validate_report_comment(&"あ".repeat(2048)).is_ok());
-        assert!(validate_report_comment(&"あ".repeat(2049)).is_err());
+        assert!(matches!(
+            validate_report_comment(&"あ".repeat(2049)),
+            Err(Error::Localized(UiMessage::ReportTooLong { max: 2048 }))
+        ));
     }
 }

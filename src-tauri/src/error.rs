@@ -1,6 +1,7 @@
 //! 型付きエラー。ネットワーク/レート/権限/APIエラーを正規化し、
 //! `serde` でフロントへ返せる形にする（token 等の機微情報は含めない）。
 
+use crate::domain::UiMessage;
 use serde::Serialize;
 use specta::Type;
 
@@ -44,6 +45,16 @@ pub enum Error {
     /// 入力・状態の不整合（未知の session_id、未登録アカウント等）
     #[error("invalid: {0}")]
     Invalid(String),
+
+    /// 画面の言語で表示する文章(Issue #782)。`Display` はログ用。
+    #[error("localized: {0:?}")]
+    Localized(UiMessage),
+}
+
+impl From<UiMessage> for Error {
+    fn from(message: UiMessage) -> Self {
+        Error::Localized(message)
+    }
 }
 
 impl From<reqwest::Error> for Error {

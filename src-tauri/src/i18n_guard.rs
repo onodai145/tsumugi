@@ -43,14 +43,12 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
 /// まだ文言を移していないファイル。移したら消す。
 const PENDING: &[&str] = &[
     "api/url_preview.rs",
-    "commands/column.rs",
     "commands/local_model.rs",
     "commands/mcp.rs",
     "commands/mute.rs",
     "commands/note.rs",
     "commands/settings_transfer.rs",
     "commands/speech_core.rs",
-    "commands/user.rs",
     "domain/speech.rs",
     "domain/ui.rs",
     "mcp/server.rs",

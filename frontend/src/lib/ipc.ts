@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { commands, type Error as ApiError, type HapticPattern } from "../bindings/tauri.gen";
 import { resolveSoundChoice } from "./soundChoice";
 import { t } from "./i18n";
+import { uiMessageText } from "./uiMessage";
 
 export { commands };
 export * from "../bindings/tauri.gen";
@@ -50,6 +51,7 @@ export async function unwrapAcc<T>(accountId: string, p: Promise<Result<T>>): Pr
 /// 利用者に見せるエラー文。`kind` の接頭辞は付けず、message だけを返す。
 /// message を持たない種別は日本語の文にする。
 export function formatError(e: ApiError): string {
+  if (e.kind === "localized") return uiMessageText(e.message);
   if ("message" in e) return e.message;
   switch (e.kind) {
     case "rateLimited":
