@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { Account } from "../bindings/tauri.gen";
   import NotifySection from "./settings/NotifySection.svelte";
   import SpeechSection from "./settings/SpeechSection.svelte";
@@ -62,7 +63,7 @@
         "about",
         ...(app.ui.developerOptionsEnabled ? (["developer"] as const) : []),
       ] satisfies SectionId[]
-    ).map((id) => ({ id, label: SECTION_LABELS[id] })),
+    ).map((id) => ({ id, label: SECTION_LABELS[id]() })),
   );
 
   // initial は開いた時点の初期タブのみ。モーダルは開くたび再生成されるので初期値参照でよい。
@@ -141,7 +142,7 @@
   {/if}
 {/snippet}
 
-<Modal title="設定" {onclose} width="640px" maxHeight={mobileUi ? undefined : "83vh"}>
+<Modal title={t("common_settings")} {onclose} width="640px" maxHeight={mobileUi ? undefined : "83vh"}>
   <!-- PC/モバイルで要素を同じ位置・同じ種類のままクラスだけ切り替える。{#if}で分岐すると
        UIモード切替(レイアウトの保存直後)で本文セクションが作り直され、「保存しました」等の表示が消える。
        PC: rounded-b-[11px]はModal.svelteのrounded-xl(12px) - border(1px)を差し引いた値

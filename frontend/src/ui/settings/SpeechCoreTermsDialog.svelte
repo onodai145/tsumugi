@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import { app } from "../../lib/store.svelte";
   import { pushModalHistory } from "../../lib/modalHistory";
@@ -59,20 +60,19 @@
     tabindex="-1"
     data-testid="speech-terms-dialog"
   >
-    <header id="speech-terms-title" class="mb-2.5 font-semibold">VOICEVOX の利用規約への同意</header>
+    <header id="speech-terms-title" class="mb-2.5 font-semibold">{t("settings_speech_terms_title")}</header>
     <p class="mb-2 mt-0 text-sm text-foreground">
-      内蔵の読み上げエンジンは、VOICEVOX の音声モデルと ONNX Runtime を使います。取得するには、次の規約への同意が必要です。
-      声を使った音声を公開する場合は、「VOICEVOX:キャラクター名」のクレジット表記と、各キャラクターの利用規約の遵守が必要です。
+      {t("settings_speech_terms_intro")}
     </p>
-    <p class="mb-2 mt-0 text-sm text-foreground">取得するファイルは約 {formatBytes(sizeBytes)} です。規約が更新されたときは、次の取得の前に、再度同意を求めます。</p>
+    <p class="mb-2 mt-0 text-sm text-foreground">{t("settings_speech_terms_size", { size: formatBytes(sizeBytes) })}</p>
     <div class="mb-3 max-h-[40vh] overflow-auto rounded-lg border border-border bg-muted p-2.5">
       <pre class="m-0 whitespace-pre-wrap break-words font-[inherit] text-xs text-foreground" data-testid="speech-terms-text">{terms.voiceModels}
 
 {terms.onnxruntime}</pre>
     </div>
     <div class="flex justify-end gap-2">
-      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel} data-testid="speech-terms-cancel">キャンセル</Button>
-      <Button size="sm" onclick={onAccept} disabled={busy} data-testid="speech-terms-accept">同意して取得</Button>
+      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel} data-testid="speech-terms-cancel">{t("common_cancel")}</Button>
+      <Button size="sm" onclick={onAccept} disabled={busy} data-testid="speech-terms-accept">{t("settings_speech_terms_agree")}</Button>
     </div>
   </div>
 </div>

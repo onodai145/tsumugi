@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { Button } from "$lib/components/ui/button";
@@ -134,29 +135,29 @@
     {#if err}
       <p class="m-0 text-xs text-destructive" role="alert">{err}</p>
     {:else}
-      <p class="m-0 text-muted-foreground">読み込み中…</p>
+      <p class="m-0 text-muted-foreground">{t("common_loading")}</p>
     {/if}
   {:else if !info.supported}
-    <p class="m-0 text-muted-foreground">この環境では PLaMo による翻訳は使えません。</p>
+    <p class="m-0 text-muted-foreground">{t("settings_local_model_unsupported")}</p>
   {:else}
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-col gap-0.5">
-        <span class="font-semibold">PLaMo 3 Translate（0.8B・Q4_K_M）</span>
+        <span class="font-semibold">{t("settings_local_model_name")}</span>
         <span class="text-xs text-muted-foreground" data-testid="local-model-status">{statusText(status)}</span>
-        <span class="text-xs text-muted-foreground">サイズ {formatBytes(info.sizeBytes)}</span>
+        <span class="text-xs text-muted-foreground">{t("settings_local_model_size", { size: formatBytes(info.sizeBytes) })}</span>
         {#if (status.type === "notInstalled" || status.type === "failed") && info.partialBytes > 0}
           <span class="text-xs text-muted-foreground">
-            途中まで取得済み（{formatBytes(info.partialBytes)}）。ダウンロードで続きから再開します
+            {t("settings_local_model_partial", { size: formatBytes(info.partialBytes) })}
           </span>
         {/if}
       </div>
       <div class="flex gap-2">
         {#if status.type === "notInstalled" || status.type === "failed"}
-          <Button size="sm" onclick={onDownload} disabled={starting || checking} data-testid="local-model-download">ダウンロード</Button>
+          <Button size="sm" onclick={onDownload} disabled={starting || checking} data-testid="local-model-download">{t("settings_local_model_download")}</Button>
         {:else if status.type === "downloading"}
-          <Button size="sm" variant="secondary" onclick={cancel} data-testid="local-model-cancel">キャンセル</Button>
+          <Button size="sm" variant="secondary" onclick={cancel} data-testid="local-model-cancel">{t("common_cancel")}</Button>
         {:else if status.type === "ready"}
-          <Button size="sm" variant="secondary" onclick={() => (deleteOpen = true)} data-testid="local-model-delete">削除</Button>
+          <Button size="sm" variant="secondary" onclick={() => (deleteOpen = true)} data-testid="local-model-delete">{t("common_delete")}</Button>
         {/if}
       </div>
     </div>
@@ -190,9 +191,9 @@
 
 {#if confirmOpen && info}
   <ConfirmDialog
-    title="モデルをダウンロード"
+    title={t("settings_local_model_download_title")}
     message={networkWarning ?? ""}
-    confirmLabel="ダウンロード"
+    confirmLabel={t("settings_local_model_download")}
     onConfirm={start}
     onCancel={() => (confirmOpen = false)}
   />
@@ -209,9 +210,9 @@
 {/if}
 {#if deleteOpen}
   <ConfirmDialog
-    title="モデルを削除"
-    message="取得した PLaMo のモデルを削除します。再び使うには、もう一度ダウンロードが必要です。"
-    confirmLabel="削除"
+    title={t("settings_local_model_delete_title")}
+    message={t("settings_local_model_delete_message")}
+    confirmLabel={t("common_delete")}
     danger
     onConfirm={remove}
     onCancel={() => (deleteOpen = false)}

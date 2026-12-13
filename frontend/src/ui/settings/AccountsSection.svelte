@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { app } from "../../lib/store.svelte";
   import type { Account } from "../../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
@@ -40,10 +41,10 @@
   }
 </script>
 
-<h3 id="field-accounts-list" class="mb-3.5 mt-0 text-base font-semibold">アカウント</h3>
+<h3 id="field-accounts-list" class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_accounts")}</h3>
 
 {#if app.accounts.length === 0}
-  <p class="mb-3.5 mt-0 text-xs text-muted-foreground">ログイン中のアカウントはありません。</p>
+  <p class="mb-3.5 mt-0 text-xs text-muted-foreground">{t("settings_accounts_empty")}</p>
 {:else}
   <ul class="m-0 mb-3 flex list-none flex-col gap-1.5 p-0">
     {#each app.accounts as a (a.id)}
@@ -57,23 +58,23 @@
         </Avatar>
         <div class="min-w-0 flex-1">
           <!-- text-[0.68rem]はスタイルガイド(docs/design/style-guide.md §5)の対象外。極小バッジのため例外的に即値を維持。 -->
-          <div class="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold">{a.displayName || a.username}{#if a.id === app.defaultAccountId()}<span class="default-badge ml-1.5 rounded px-1.5 py-px text-[0.68rem] font-semibold text-primary">既定</span>{/if}{#if needsLogin.has(a.id)}<span class="ml-1.5 rounded px-1.5 py-px text-[0.68rem] font-semibold text-destructive" data-testid="needs-login-badge">要ログイン</span>{/if}</div>
+          <div class="overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold">{a.displayName || a.username}{#if a.id === app.defaultAccountId()}<span class="default-badge ml-1.5 rounded px-1.5 py-px text-[0.68rem] font-semibold text-primary">{t("settings_accounts_default")}</span>{/if}{#if needsLogin.has(a.id)}<span class="ml-1.5 rounded px-1.5 py-px text-[0.68rem] font-semibold text-destructive" data-testid="needs-login-badge">{t("settings_accounts_needs_login")}</span>{/if}</div>
           <div class="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">@{a.username}@{a.host}</div>
         </div>
         {#if confirmId === a.id}
           <div class="flex flex-none items-center gap-1.5 text-sm text-muted-foreground">
-            <span>削除？</span>
+            <span>{t("settings_accounts_confirm_delete")}</span>
             <Button type="button" variant="destructive" size="xs" disabled={busyId === a.id} onclick={() => remove(a.id)}>
-              {busyId === a.id ? "…" : "はい"}
+              {busyId === a.id ? "…" : t("settings_accounts_yes")}
             </Button>
-            <Button type="button" variant="outline" size="xs" onclick={() => (confirmId = null)}>いいえ</Button>
+            <Button type="button" variant="outline" size="xs" onclick={() => (confirmId = null)}>{t("settings_accounts_no")}</Button>
           </div>
         {:else}
           {#if a.id !== app.defaultAccountId()}
-            <Button type="button" variant="outline" size="xs" onclick={() => makeDefault(a.id)}>既定に設定</Button>
+            <Button type="button" variant="outline" size="xs" onclick={() => makeDefault(a.id)}>{t("settings_accounts_set_default")}</Button>
           {/if}
-          <Button type="button" variant={needsLogin.has(a.id) ? "default" : "outline"} size="xs" onclick={() => onReauth(a)}>再認証</Button>
-          <Button type="button" variant="outline" size="xs" onclick={() => (confirmId = a.id)}>削除</Button>
+          <Button type="button" variant={needsLogin.has(a.id) ? "default" : "outline"} size="xs" onclick={() => onReauth(a)}>{t("settings_accounts_reauth")}</Button>
+          <Button type="button" variant="outline" size="xs" onclick={() => (confirmId = a.id)}>{t("common_delete")}</Button>
         {/if}
       </li>
     {/each}
@@ -81,11 +82,11 @@
 {/if}
 
 <p class="mb-3.5 mt-0 text-xs text-muted-foreground">
-  アカウントを削除すると、そのアカウントのカラム(タブ)も表示されなくなり、保存済みトークンは keyring から破棄されます。
+  {t("settings_accounts_delete_help")}
 </p>
 
 <div id="field-accounts-add" class="flex justify-start">
-  <Button type="button" variant="outline" class="border-primary text-primary hover:text-primary" data-testid="settings-accounts-add" onclick={onAddAccount}>＋ アカウントを追加</Button>
+  <Button type="button" variant="outline" class="border-primary text-primary hover:text-primary" data-testid="settings-accounts-add" onclick={onAddAccount}>{t("settings_accounts_add")}</Button>
 </div>
 {#if err}<p class="mt-2 mb-0 text-sm text-destructive">{err}</p>{/if}
 

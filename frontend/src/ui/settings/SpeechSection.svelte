@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
+  import { formatNumber } from "../../lib/format";
+  import { SPEECH_TRY_TEXT } from "../../lib/speechText";
   import { onMount } from "svelte";
   import SaveBar from "./SaveBar.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -50,12 +53,12 @@
     // 状態は、保存済みのエンジンのもの。保存前にラジオを切り替えただけなら、出さない(別のエンジンの状態になる)。
     if (engine !== app.speech.engine) return "";
     if (engine === "voicevoxCore") {
-      if (s.type === "ok") return "内蔵エンジンで読み上げられています";
-      if (s.type === "error") return `読み上げに失敗しています(${speechErrorText(s.message)})`;
+      if (s.type === "ok") return t("settings_speech_core_working");
+      if (s.type === "error") return t("settings_speech_failing", { message: speechErrorText(s.message) });
       return "";
     }
-    if (s.type === "ok") return "エンジンに接続できています";
-    if (s.type === "error") return `エンジンに接続できません(${s.message})`;
+    if (s.type === "ok") return t("settings_speech_engine_connected");
+    if (s.type === "error") return t("settings_speech_engine_unreachable", { message: s.message });
     return "";
   });
   /// 声の選択肢。外部は接続テストで取得したもの、内蔵は取得済みの VVM の声。
@@ -74,11 +77,11 @@
     connecting = true;
     try {
       voices = await unwrap(commands.listSpeechVoices(externalUrl.trim()));
-      connectResult = `接続できました(声 ${voices.length} 件)`;
+      connectResult = t("settings_speech_connected_voices", { count: voices.length, shown: formatNumber(voices.length) });
       if (!voices.some((v) => v.id === defaultVoiceId)) defaultVoiceId = voices[0]?.id ?? "";
     } catch (e) {
       voices = [];
-      connectResult = `接続できませんでした: ${reason(e)}`;
+      connectResult = t("settings_speech_connect_failed", { message: reason(e) });
     } finally {
       connecting = false;
     }
@@ -111,7 +114,7 @@
   async function trySpeak() {
     actionErr = null;
     try {
-      await unwrap(commands.testSpeech("こんにちは。読み上げのテストです。"));
+      await unwrap(commands.testSpeech(SPEECH_TRY_TEXT));
     } catch (e) {
       actionErr = reason(e);
     }
@@ -129,34 +132,33 @@
   const inputClass = "rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground";
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">読み上げ</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_speech")}</h3>
 
 <label id="field-speech-enabled" class="mb-2 flex items-center gap-2 text-sm">
-  <input type="checkbox" data-testid="speech-enabled" bind:checked={enabled} /> 読み上げを使う(全体スイッチ)
+  <input type="checkbox" data-testid="speech-enabled" bind:checked={enabled} /> {t("settings_speech_enabled")}
 </label>
 <p class="my-1 mb-4 text-xs text-muted-foreground">
-  読み上げをオンにしたカラム(カラムをダブルクリック → 「このタブの読み上げ」)に届いた新着ノートを、順番に読み上げます。
-  ここは全カラム共通のマスタースイッチです(両方オンのときだけ読み上げます)。
+  {t("settings_speech_enabled_help")}
 </p>
 
 <fieldset id="field-speech-engine" class="mb-3 mt-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0 text-sm">
-  <legend class="mb-1 text-muted-foreground">音声合成エンジン</legend>
+  <legend class="mb-1 text-muted-foreground">{t("settings_speech_engine")}</legend>
   <label class="flex items-center gap-1.5">
-    <input type="radio" name="speech-engine" value="external" data-testid="speech-engine-external" bind:group={engine} /> 外部のエンジン(VOICEVOX ENGINE / AivisSpeech Engine)
+    <input type="radio" name="speech-engine" value="external" data-testid="speech-engine-external" bind:group={engine} /> {t("settings_speech_engine_external")}
   </label>
   <label class="flex items-center gap-1.5">
-    <input type="radio" name="speech-engine" value="voicevoxCore" data-testid="speech-engine-core" bind:group={engine} disabled={coreUnsupported} /> 内蔵の VOICEVOX CORE{coreUnsupported ? "(この環境では使えません)" : ""}
+    <input type="radio" name="speech-engine" value="voicevoxCore" data-testid="speech-engine-core" bind:group={engine} disabled={coreUnsupported} /> {t("settings_speech_engine_core")}{coreUnsupported ? t("settings_speech_engine_unavailable") : ""}
   </label>
 </fieldset>
 
 {#if engine === "external"}
   <label class="mb-2 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">音声合成エンジンの URL(VOICEVOX ENGINE / AivisSpeech Engine)</span>
+    <span class="text-muted-foreground">{t("settings_speech_engine_url")}</span>
     <input class={inputClass} data-testid="speech-url" placeholder="http://192.168.1.10:50021" bind:value={externalUrl} />
   </label>
   <div class="mb-2 flex items-center gap-2 text-sm">
     <Button variant="outline" disabled={connecting || !externalUrl.trim()} onclick={connectTest} data-testid="speech-connect-test">
-      {connecting ? "接続中…" : "接続テスト"}
+      {connecting ? t("settings_speech_connecting") : t("settings_speech_connect_test")}
     </Button>
     {#if connectResult}<span class="break-words text-xs text-muted-foreground" data-testid="speech-connect-result">{connectResult}</span>{/if}
   </div>
@@ -168,46 +170,45 @@
 {/if}
 {#if engine === "external"}
   <p class="my-1 mb-4 text-xs text-muted-foreground">
-    エンジンは別途起動してください。LAN 内のサーバーに接続する場合は、そのアドレスを指定します。
+    {t("settings_speech_engine_external_help")}
     {#if isMobilePlatform}
-      Android では、端末の設定によって LAN 内の平文(http://)のサーバーに接続できないことがあります。接続テストが失敗する場合は、https:// の URL を指定してください。
+      {t("settings_speech_android_http_help")}
     {/if}
   </p>
 {/if}
 
 <div id="field-speech-voice" class="mb-2 flex flex-col gap-1 text-sm">
-  <span class="text-muted-foreground">既定の声(カラムごとに上書きできます)</span>
+  <span class="text-muted-foreground">{t("settings_speech_default_voice")}</span>
   <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う(スタイルガイド)。 -->
   <Dropdown
     bind:value={defaultVoiceId}
     options={voiceOptions.map((v) => ({ value: v.id, label: v.label }))}
-    placeholder={defaultVoiceId ? `現在の声: ${defaultVoiceId}` : engine === "voicevoxCore" ? "声を取得してください" : "接続テストで声を取得してください"}
+    placeholder={defaultVoiceId ? t("settings_speech_current_voice", { voice: defaultVoiceId }) : engine === "voicevoxCore" ? t("settings_speech_fetch_voices") : t("settings_speech_fetch_voices_by_test")}
     testid="speech-voice"
   />
 </div>
 {#if credit}
-  <p class="my-1 mb-3 text-xs text-muted-foreground" data-testid="speech-core-credit">クレジット表記: {credit}</p>
+  <p class="my-1 mb-3 text-xs text-muted-foreground" data-testid="speech-core-credit">{t("settings_speech_credit", { credit })}</p>
 {/if}
 
 <label id="field-speech-speed" class="mb-2 flex flex-col gap-1 text-sm">
-  <span class="text-muted-foreground">話速({speedScale})</span>
+  <span class="text-muted-foreground">{t("settings_speech_speed_value", { value: speedScale })}</span>
   <input type="range" min="0.5" max="2" step="0.1" data-testid="speech-speed" bind:value={speedScale} />
 </label>
 <label id="field-speech-volume" class="mb-3 flex flex-col gap-1 text-sm">
-  <span class="text-muted-foreground">音量({volume})</span>
+  <span class="text-muted-foreground">{t("settings_speech_volume_value", { value: volume })}</span>
   <input type="range" min="0.1" max="2" step="0.1" data-testid="speech-volume" bind:value={volume} />
 </label>
 
 <div id="field-speech-try" class="mb-2 flex items-center gap-2 text-sm">
-  <Button variant="outline" onclick={trySpeak} data-testid="speech-try">試し聞き</Button>
-  <Button variant="outline" onclick={stop} data-testid="speech-stop">停止</Button>
-  <span class="text-xs text-muted-foreground">試し聞きは保存済みの設定で読み上げます。</span>
+  <Button variant="outline" onclick={trySpeak} data-testid="speech-try">{t("settings_speech_try")}</Button>
+  <Button variant="outline" onclick={stop} data-testid="speech-stop">{t("common_stop")}</Button>
+  <span class="text-xs text-muted-foreground">{t("settings_speech_try_help")}</span>
 </div>
 {#if actionErr}<p class="my-1 break-words text-sm text-destructive">{actionErr}</p>{/if}
 
 <p class="my-3 text-xs text-muted-foreground" data-testid="speech-credit">
-  VOICEVOX 系の声を使った音声を公開する場合は、「VOICEVOX:キャラクター名」のクレジット表記と、各キャラクターの
-  利用規約の遵守が必要です(VOICEVOX 音声モデル利用規約)。利用する声の規約を確認してください。
+  {t("settings_speech_credit_help")}
 </p>
 
 <SaveBar {busy} {saved} {err} onsave={save} />

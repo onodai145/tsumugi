@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import SettingsImport from "./SettingsImport.svelte";
   import { commands, unwrap } from "../../lib/ipc";
@@ -24,7 +25,7 @@
     try {
       // 保存ダイアログは Rust 側で開く(Issue #612)。キャンセルなら false。
       const saved = await unwrap(commands.exportSettings(defaultFileName()));
-      if (saved) message = "書き出しました";
+      if (saved) message = t("settings_transfer_exported");
     } catch (e) {
       err = String(e);
     } finally {
@@ -33,10 +34,10 @@
   }
 </script>
 
-<h4 class="mb-2 mt-4 text-sm font-semibold text-muted-foreground">設定のバックアップ</h4>
+<h4 class="mb-2 mt-4 text-sm font-semibold text-muted-foreground">{t("settings_transfer_title")}</h4>
 
 <div class="mb-2 flex flex-wrap gap-2">
-  <Button type="button" variant="outline" disabled={busy || importBusy} onclick={exportSettings}>エクスポート…</Button>
+  <Button type="button" variant="outline" disabled={busy || importBusy} onclick={exportSettings}>{t("settings_transfer_export")}</Button>
   <SettingsImport
     {reload}
     disabled={busy}
@@ -48,9 +49,7 @@
   />
 </div>
 <p class="mb-2 mt-0 text-xs text-muted-foreground">
-  アカウント一覧・カラム構成・各種設定(カスタムCSSを含む)をファイルに書き出します。トークンは含みません。
-  インポートすると現在の設定とカラムが置き換わり、取り込んだアカウントは再認証が必要になります。
-  背景画像・動画とノートキャッシュは対象外です。
+  {t("settings_transfer_help")}
 </p>
 {#if message}
   <p class="mb-2 mt-0 text-sm text-muted-foreground" data-testid="settings-transfer-message">{message}</p>

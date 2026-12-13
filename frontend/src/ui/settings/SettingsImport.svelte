@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import { commands, unwrap, fileErrorMessage, type ImportPreview } from "../../lib/ipc";
@@ -25,16 +26,16 @@
   let preview = $state<ImportPreview | null>(null);
 
   function previewMessage(p: ImportPreview): string {
-    const lines = [`カラム${p.columnCount}件・アカウント${p.accountCount}件を読み込みます。`];
+    const lines = [t("settings_import_summary", { columns: p.columnCount, accounts: p.accountCount })];
     if (p.accountsNeedingLogin > 0) {
-      lines.push(`うち${p.accountsNeedingLogin}件のアカウントは、取り込み後に再認証が必要です。`);
+      lines.push(t("settings_import_needs_login", { count: p.accountsNeedingLogin, shown: p.accountsNeedingLogin }));
     }
-    if (p.hasCustomCss) lines.push("カスタムCSSを含みます。");
-    if (p.hasCustomThemes) lines.push("カスタムテーマを含みます。");
+    if (p.hasCustomCss) lines.push(t("settings_import_has_custom_css"));
+    if (p.hasCustomThemes) lines.push(t("settings_import_has_custom_themes"));
     if (p.hasCustomEndpoints) {
-      lines.push("検索エンジンまたはURLプレビューの送信先URLが、初期値から変更されています。");
+      lines.push(t("settings_import_has_custom_endpoints"));
     }
-    lines.push("現在の設定とカラムは置き換えられます。");
+    lines.push(t("settings_import_replaces"));
     return lines.join("\n");
   }
 
@@ -77,13 +78,13 @@
   }
 </script>
 
-<Button type="button" variant="outline" disabled={busy || disabled} onclick={pickImportFile}>インポート…</Button>
+<Button type="button" variant="outline" disabled={busy || disabled} onclick={pickImportFile}>{t("settings_import_button")}</Button>
 
 {#if preview && pendingFileId}
   <ConfirmDialog
-    title="設定をインポート"
+    title={t("settings_import_title")}
     message={previewMessage(preview)}
-    confirmLabel="インポート"
+    confirmLabel={t("settings_import_confirm")}
     danger
     onConfirm={confirmImport}
     onCancel={cancelImport}

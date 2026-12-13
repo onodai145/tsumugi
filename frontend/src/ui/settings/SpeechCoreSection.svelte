@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { onMount, tick } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import { commands, events, unwrap } from "../../lib/ipc";
@@ -173,37 +174,37 @@
 <div class="mb-3 rounded-lg border border-border p-3" data-testid="speech-core-section">
   {#if info && !info.supported}
     <p class="m-0 text-sm text-muted-foreground" data-testid="speech-core-unsupported">
-      この環境では、内蔵の読み上げエンジンを使えません(対応: Linux・macOS の x64 と ARM64、Windows の x64、Android の ARM64 と x86_64)。外部のエンジンを使ってください。
+      {t("settings_speech_core_unsupported")}
     </p>
   {:else if info}
     <div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
-      <span class="font-medium" data-testid="speech-core-engine-label">エンジン一式(約 {formatBytes(info.engine.sizeBytes)})</span>
+      <span class="font-medium" data-testid="speech-core-engine-label">{t("settings_speech_core_engine_size", { size: formatBytes(info.engine.sizeBytes) })}</span>
       <span class="text-xs text-muted-foreground" data-testid="speech-core-engine-status">{statusText(info.engine.status)}</span>
       {#if canGet(info.engine)}
-        <Button variant="outline" size="sm" disabled={busy || starting || checking || !!networkConfirm} onclick={(e) => onGet("engine", info!.engine.sizeBytes, e.currentTarget)} data-testid="speech-core-engine-get">取得</Button>
+        <Button variant="outline" size="sm" disabled={busy || starting || checking || !!networkConfirm} onclick={(e) => onGet("engine", info!.engine.sizeBytes, e.currentTarget)} data-testid="speech-core-engine-get">{t("settings_speech_core_get")}</Button>
       {:else if info.engine.status.type === "downloading"}
-        <Button variant="outline" size="sm" onclick={cancel} data-testid="speech-core-engine-cancel">キャンセル</Button>
+        <Button variant="outline" size="sm" onclick={cancel} data-testid="speech-core-engine-cancel">{t("common_cancel")}</Button>
       {:else if info.engine.status.type === "ready"}
-        <Button variant="outline" size="sm" disabled={busy} onclick={() => remove("engine")} data-testid="speech-core-engine-delete">削除</Button>
+        <Button variant="outline" size="sm" disabled={busy} onclick={() => remove("engine")} data-testid="speech-core-engine-delete">{t("common_delete")}</Button>
       {/if}
     </div>
-    <p class="mb-2 mt-0 text-xs text-muted-foreground">エンジン一式は、CORE・ONNX Runtime・辞書です。声(VVM)は、使うものだけを取得します。</p>
+    <p class="mb-2 mt-0 text-xs text-muted-foreground">{t("settings_speech_core_engine_help")}</p>
     {#if !engineReady}
-      <p class="mb-2 mt-0 text-xs text-muted-foreground" data-testid="speech-core-voices-hint">声の取得は、エンジン一式を取得してからできます。</p>
+      <p class="mb-2 mt-0 text-xs text-muted-foreground" data-testid="speech-core-voices-hint">{t("settings_speech_core_voices_need_engine")}</p>
     {/if}
-    <p class="mb-1 mt-2 text-sm font-medium">声のモデル</p>
+    <p class="mb-1 mt-2 text-sm font-medium">{t("settings_speech_core_voice_models")}</p>
     <p class="mb-2 mt-0 text-xs text-muted-foreground" data-testid="speech-core-voices-intro">
-      1 つのファイルに複数のキャラクターが入っています。使いたいキャラクターが入っているものを取得してください(同じキャラクターが、複数のファイルに入っていることもあります)。
+      {t("settings_speech_core_voice_models_help")}
     </p>
     <input
       class="mb-2 w-full rounded-lg border border-border bg-muted px-2.5 py-1.5 font-[inherit] text-sm text-foreground"
-      placeholder="キャラクター名で絞り込む"
-      aria-label="キャラクター名で絞り込む"
+      placeholder={t("settings_speech_core_filter")}
+      aria-label={t("settings_speech_core_filter")}
       data-testid="speech-core-search"
       bind:value={search}
     />
     {#if visibleVoices.length === 0}
-      <p class="m-0 text-sm text-muted-foreground" data-testid="speech-core-no-match">該当する声がありません。</p>
+      <p class="m-0 text-sm text-muted-foreground" data-testid="speech-core-no-match">{t("settings_speech_core_no_voices")}</p>
     {/if}
     <ul class="m-0 list-none p-0">
       {#each visibleVoices as v (v.id)}
@@ -211,22 +212,22 @@
           <div class="flex flex-wrap items-center gap-2">
             <span class="min-w-0 flex-1 break-words" data-testid="speech-core-voice-{v.id}-label">
               <span class="font-medium">{voiceCharactersLabel(v)}</span>
-              <span class="text-xs text-muted-foreground">(約 {formatBytes(v.pack.sizeBytes)})</span>
+              <span class="text-xs text-muted-foreground">{t("settings_speech_core_pack_size", { size: formatBytes(v.pack.sizeBytes) })}</span>
             </span>
             <span class="text-xs text-muted-foreground" data-testid="speech-core-voice-{v.id}-status">{statusText(v.pack.status)}</span>
             {#if canGet(v.pack)}
-              <Button variant="outline" size="sm" disabled={!engineReady || busy || starting || checking || !!networkConfirm} onclick={(e) => onGet(v.id, v.pack.sizeBytes, e.currentTarget)} data-testid="speech-core-voice-{v.id}-get">取得</Button>
+              <Button variant="outline" size="sm" disabled={!engineReady || busy || starting || checking || !!networkConfirm} onclick={(e) => onGet(v.id, v.pack.sizeBytes, e.currentTarget)} data-testid="speech-core-voice-{v.id}-get">{t("settings_speech_core_get")}</Button>
             {:else if v.pack.status.type === "downloading"}
-              <Button variant="outline" size="sm" onclick={cancel} data-testid="speech-core-voice-{v.id}-cancel">キャンセル</Button>
+              <Button variant="outline" size="sm" onclick={cancel} data-testid="speech-core-voice-{v.id}-cancel">{t("common_cancel")}</Button>
             {:else if v.pack.status.type === "ready"}
-              <Button variant="outline" size="sm" disabled={busy} onclick={() => remove(v.id)} data-testid="speech-core-voice-{v.id}-delete">削除</Button>
+              <Button variant="outline" size="sm" disabled={busy} onclick={() => remove(v.id)} data-testid="speech-core-voice-{v.id}-delete">{t("common_delete")}</Button>
             {/if}
           </div>
           <details class="mt-1 text-xs text-muted-foreground">
-            <summary class="cursor-pointer">含まれるスタイル</summary>
+            <summary class="cursor-pointer">{t("settings_speech_core_styles")}</summary>
             <ul class="my-1 list-none pl-3" data-testid="speech-core-voice-{v.id}-styles">
               {#each v.characters as c, ci (ci)}
-                <li>{c.name}: {c.styles.map((st) => st.name).join("・")}</li>
+                <li>{c.name}: {c.styles.map((st) => st.name).join(t("settings_speech_core_style_separator"))}</li>
               {/each}
             </ul>
           </details>
@@ -234,16 +235,16 @@
       {/each}
     </ul>
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">読み込み中…</p>
+    <p class="m-0 text-sm text-muted-foreground">{t("common_loading")}</p>
   {/if}
   {#if err}<p class="my-2 break-words text-sm text-destructive" data-testid="speech-core-error">{err}</p>{/if}
 </div>
 
 {#if networkConfirm}
   <ConfirmDialog
-    title="取得の確認"
+    title={t("settings_speech_core_confirm_title")}
     message={networkConfirm.message}
-    confirmLabel="取得"
+    confirmLabel={t("settings_speech_core_get")}
     onConfirm={() => {
       const c = networkConfirm!;
       networkConfirm = null;

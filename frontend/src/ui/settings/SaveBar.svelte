@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import { app } from "../../lib/store.svelte";
 
@@ -38,9 +39,9 @@
   data-testid="settings-save-bar"
 >
   <div class="flex items-center justify-end gap-3">
-    {#if saved}<span class="text-sm text-[var(--success)]">保存しました</span>{/if}
+    {#if saved}<span class="text-sm text-[var(--success)]">{t("common_saved")}</span>{/if}
     <Button type="button" disabled={busy || disabled} onclick={onsave} data-testid={testid}>
-      {busy ? "保存中…" : "保存"}
+      {busy ? t("common_saving") : t("common_save")}
     </Button>
   </div>
   {#if err}<p class="mt-2 mb-0 text-sm text-destructive">{err}</p>{/if}

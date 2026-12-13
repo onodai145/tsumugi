@@ -29,23 +29,23 @@
   let saved = $state(false);
   const customCssTooLarge = $derived(customCssBytes(customCss) > CUSTOM_CSS_MAX_BYTES);
 
-  const themes: { id: string; label: string }[] = [
-    { id: "auto", label: "OSに合わせる" },
-    { id: "light", label: "ライト" },
-    { id: "dark", label: "ダーク" },
-  ];
+  const themes = $derived<{ id: string; label: string }[]>([
+    { id: "auto", label: t("settings_appearance_theme_auto") },
+    { id: "light", label: t("settings_appearance_theme_light") },
+    { id: "dark", label: t("settings_appearance_theme_dark") },
+  ]);
 
-  const instanceTickerOptions: { id: string; label: string }[] = [
-    { id: "off", label: "表示しない" },
-    { id: "remote", label: "リモートのみ" },
-    { id: "always", label: "常に表示" },
-  ];
+  const instanceTickerOptions = $derived<{ id: string; label: string }[]>([
+    { id: "off", label: t("settings_appearance_ticker_off") },
+    { id: "remote", label: t("settings_appearance_ticker_remote") },
+    { id: "always", label: t("settings_appearance_ticker_always") },
+  ]);
 
-  const catModeOptions: { id: string; label: string }[] = [
-    { id: "respect", label: "ユーザー設定に従う" },
-    { id: "cat", label: "全員を猫化" },
-    { id: "human", label: "全員を人間化" },
-  ];
+  const catModeOptions = $derived<{ id: string; label: string }[]>([
+    { id: "respect", label: t("settings_appearance_cat_respect") },
+    { id: "cat", label: t("settings_appearance_cat_all") },
+    { id: "human", label: t("settings_appearance_cat_human") },
+  ]);
 
   let uiLanguage = $state(normalizeUiLanguage(app.ui.uiLanguage));
   const uiLanguageLabels: Record<UiLanguage, () => string> = {
@@ -53,38 +53,38 @@
     ja: () => t("settings_appearance_ui_language_ja"),
   };
 
-  const emojiStyles: { id: EmojiStyle; label: string }[] = [
+  const emojiStyles = $derived<{ id: EmojiStyle; label: string }[]>([
     { id: "twemoji", label: "Twemoji" },
     { id: "fluentEmoji", label: "Fluent Emoji" },
-    { id: "native", label: "OS標準" },
-  ];
+    { id: "native", label: t("settings_appearance_emoji_native") },
+  ]);
   function emojiPreviewUrl(style: EmojiStyle): string | null {
     return unicodeEmojiUrl("😺", style);
   }
 
-  const fontPresets: { label: string; value: string }[] = [
-    { label: "既定", value: "" },
-    { label: "游ゴシック", value: '"Yu Gothic", "Hiragino Kaku Gothic ProN", sans-serif' },
-    { label: "メイリオ", value: "Meiryo, sans-serif" },
-    { label: "等幅", value: 'ui-monospace, "Cascadia Code", "SF Mono", monospace' },
-    { label: "明朝", value: '"Yu Mincho", "Hiragino Mincho ProN", serif' },
-  ];
+  const fontPresets = $derived<{ label: string; value: string }[]>([
+    { label: t("settings_appearance_font_default"), value: "" },
+    { label: t("settings_appearance_font_yu_gothic"), value: '"Yu Gothic", "Hiragino Kaku Gothic ProN", sans-serif' },
+    { label: t("settings_appearance_font_meiryo"), value: "Meiryo, sans-serif" },
+    { label: t("settings_appearance_font_monospace"), value: 'ui-monospace, "Cascadia Code", "SF Mono", monospace' },
+    { label: t("settings_appearance_font_mincho"), value: '"Yu Mincho", "Hiragino Mincho ProN", serif' },
+  ]);
 
   // ---- カスタムテーマ(プリセット + ユーザー作成) ----
   const customThemes = $derived(app.ui.customThemes ?? []);
-  const colorLabels: Record<keyof ThemeColors, string> = {
-    surface1: "背景1",
-    surface2: "背景2",
-    surface3: "背景3",
-    border: "枠線",
-    text: "文字",
-    textDim: "文字(淡)",
-    accent: "アクセント",
-    success: "成功色(Renoteバナー等)",
-    info: "情報色(リプライバナー等)",
-    danger: "危険色(削除ボタン等)",
-    warning: "警告色",
-  };
+  const colorLabels = $derived<Record<keyof ThemeColors, string>>({
+    surface1: t("settings_appearance_color_surface1"),
+    surface2: t("settings_appearance_color_surface2"),
+    surface3: t("settings_appearance_color_surface3"),
+    border: t("settings_appearance_color_border"),
+    text: t("settings_appearance_color_text"),
+    textDim: t("settings_appearance_color_text_dim"),
+    accent: t("settings_appearance_color_accent"),
+    success: t("settings_appearance_color_success"),
+    info: t("settings_appearance_color_info"),
+    danger: t("settings_appearance_color_danger"),
+    warning: t("settings_appearance_color_warning"),
+  });
   const HEX_RE = /^#[0-9a-fA-F]{6}$/;
   function blankColors(): ThemeColors {
     return {
@@ -121,12 +121,12 @@
   async function saveCustomTheme() {
     if (!editingTheme) return;
     if (!editingTheme.name.trim()) {
-      editErr = "名前を入力してください";
+      editErr = t("settings_appearance_name_required");
       return;
     }
     for (const { key } of THEME_VAR_KEYS) {
       if (!HEX_RE.test(editingTheme.colors[key] ?? "")) {
-        editErr = `${colorLabels[key]}は #rrggbb 形式で入力してください`;
+        editErr = t("settings_appearance_color_format_error", { label: colorLabels[key] });
         return;
       }
     }
@@ -149,21 +149,21 @@
 
   // ---- カスタムシンタックステーマ ----
   const customSyntaxThemes = $derived(app.ui.customSyntaxThemes ?? []);
-  const syntaxColorLabels: Record<keyof CustomSyntaxTheme, string> = {
+  const syntaxColorLabels = $derived<Record<keyof CustomSyntaxTheme, string>>({
     id: "id",
-    name: "名前",
-    background: "背景",
-    text: "文字（既定）",
-    comment: "コメント",
-    string: "文字列",
-    keyword: "キーワード",
-    function: "関数",
-    constant: "定数・数値",
-    parameter: "引数",
-    stringExpression: "文字列内の式展開",
-    punctuation: "記号",
-    link: "リンク",
-  };
+    name: t("settings_appearance_syntax_name"),
+    background: t("settings_appearance_syntax_background"),
+    text: t("settings_appearance_syntax_text"),
+    comment: t("settings_appearance_syntax_comment"),
+    string: t("settings_appearance_syntax_string"),
+    keyword: t("settings_appearance_syntax_keyword"),
+    function: t("settings_appearance_syntax_function"),
+    constant: t("settings_appearance_syntax_constant"),
+    parameter: t("settings_appearance_syntax_parameter"),
+    stringExpression: t("settings_appearance_syntax_string_expression"),
+    punctuation: t("settings_appearance_syntax_punctuation"),
+    link: t("settings_appearance_syntax_link"),
+  });
   function blankSyntaxColors(): CustomSyntaxTheme {
     return {
       id: crypto.randomUUID(),
@@ -199,12 +199,12 @@
   async function saveCustomSyntaxTheme() {
     if (!editingSyntaxTheme) return;
     if (!editingSyntaxTheme.name.trim()) {
-      syntaxEditErr = "名前を入力してください";
+      syntaxEditErr = t("settings_appearance_name_required");
       return;
     }
     for (const { key } of SYNTAX_VAR_KEYS) {
       if (!HEX_RE.test(editingSyntaxTheme[key] ?? "")) {
-        syntaxEditErr = `${syntaxColorLabels[key]}は #rrggbb 形式で入力してください`;
+        syntaxEditErr = t("settings_appearance_color_format_error", { label: syntaxColorLabels[key] });
         return;
       }
     }
@@ -230,7 +230,7 @@
     err = null;
     saved = false;
     if (customCssTooLarge) {
-      err = `カスタムCSSが上限(${CUSTOM_CSS_MAX_BYTES / 1024} KiB)を超えています`;
+      err = t("settings_appearance_custom_css_over_limit", { size: CUSTOM_CSS_MAX_BYTES / 1024 });
       return;
     }
     busy = true;
@@ -259,7 +259,7 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">外観</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_appearance")}</h3>
 
 <div id="field-appearance-ui-language" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">{t("settings_appearance_ui_language")}</span>
@@ -279,78 +279,75 @@
 </div>
 
 <div id="field-appearance-theme" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">テーマ</span>
+  <span class="text-muted-foreground">{t("settings_appearance_theme")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
-    {#each themes as t (t.id)}
+    {#each themes as item (item.id)}
       <button
         type="button"
-        class={theme === t.id
+        class={theme === item.id
           ? "border-r border-border bg-primary px-3.5 py-1.5 text-sm text-primary-foreground last:border-r-0"
           : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground last:border-r-0"}
-        onclick={() => (theme = t.id)}
-      >{t.label}</button>
+        onclick={() => (theme = item.id)}
+      >{item.label}</button>
     {/each}
   </div>
 </div>
 
 <div id="field-appearance-instance-ticker" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">Instance Ticker（投稿元インスタンス表示）</span>
+  <span class="text-muted-foreground">{t("settings_appearance_instance_ticker")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
-    {#each instanceTickerOptions as t (t.id)}
+    {#each instanceTickerOptions as item (item.id)}
       <button
         type="button"
-        class={instanceTicker === t.id
+        class={instanceTicker === item.id
           ? "border-r border-border bg-primary px-3.5 py-1.5 text-sm text-primary-foreground last:border-r-0"
           : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground last:border-r-0"}
-        onclick={() => (instanceTicker = t.id)}
-      >{t.label}</button>
+        onclick={() => (instanceTicker = item.id)}
+      >{item.label}</button>
     {/each}
   </div>
   <p class="mb-4 mt-0 text-xs text-muted-foreground">
-    ノートの投稿者名の下に、投稿元インスタンスのアイコン・名前をテーマカラーで表示します。
-    「常に表示」はローカルユーザー（自分と同じインスタンス）の投稿にも表示します。
+    {t("settings_appearance_instance_ticker_help")}
   </p>
 </div>
 
 <div id="field-appearance-nyaize" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">猫化</span>
+  <span class="text-muted-foreground">{t("settings_appearance_nyaize")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
-    {#each catModeOptions as t (t.id)}
+    {#each catModeOptions as item (item.id)}
       <button
         type="button"
-        class={catMode === t.id
+        class={catMode === item.id
           ? "border-r border-border bg-primary px-3.5 py-1.5 text-sm text-primary-foreground last:border-r-0"
           : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground last:border-r-0"}
-        onclick={() => (catMode = t.id)}
-      >{t.label}</button>
+        onclick={() => (catMode = item.id)}
+      >{item.label}</button>
     {/each}
   </div>
   <p class="mb-4 mt-0 text-xs text-muted-foreground">
-    ノート本文・CWのにゃん語化とアバターの猫耳に反映されます。
-    「全員を猫化」「全員を人間化」は各ユーザーの猫設定より優先されます。
+    {t("settings_appearance_nyaize_help")}
   </p>
 </div>
 
 <label id="field-appearance-avatar-radius" class="mb-2.5 flex flex-col gap-1 text-sm">
-  <span class="text-muted-foreground">アイコンの丸み({avatarRadius}%)</span>
+  <span class="text-muted-foreground">{t("settings_appearance_avatar_radius_value", { percent: avatarRadius })}</span>
   <input class="w-full max-w-[320px] accent-primary" type="range" min="0" max="100" step="5" bind:value={avatarRadius} />
 </label>
 <p class="mb-2 mt-0 flex items-center gap-2 text-xs text-muted-foreground">
-  プレビュー:
+  {t("settings_appearance_preview_label")}
   <span
     class="inline-block h-8 w-8 flex-none bg-accent"
     style={`border-radius:${avatarRadius}%`}
   ></span>
 </p>
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
-  ノート・アカウント切替・プロフィール等、アプリ内すべてのアイコンに反映されます。
-  0%が直角、100%が真円です。
+  {t("settings_appearance_avatar_radius_help")}
 </p>
 
 <!-- iOS では UIスケールが効かない(lib/uiScale.ts)ので出さない。searchIndex の notIos と対。 -->
 {#if !isIosPlatform}
   <label id="field-appearance-ui-scale" class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">UIスケール({uiScale}%)</span>
+    <span class="text-muted-foreground">{t("settings_appearance_ui_scale_value", { percent: uiScale })}</span>
     <span class="flex items-center gap-2">
       <input
         class="w-full max-w-[320px] accent-primary"
@@ -361,14 +358,14 @@
         bind:value={uiScale}
       />
       <Button type="button" variant="outline" size="sm" onclick={() => (uiScale = UI_SCALE_DEFAULT)}>
-        100%に戻す
+        {t("settings_appearance_ui_scale_reset")}
       </Button>
     </span>
   </label>
   <p class="mb-4 mt-0 text-xs text-muted-foreground">
-    文字・余白・アイコン・画像を含むUI全体の大きさを変えます。保存すると反映されます。
+    {t("settings_appearance_ui_scale_help")}
     {#if !isMobilePlatform}
-      拡大すると同時に表示できるカラム数は減ります。
+      {t("settings_appearance_ui_scale_help_columns")}
     {/if}
   </p>
 {/if}
@@ -382,7 +379,7 @@
 {/snippet}
 
 <div id="field-appearance-presets" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">プリセットテーマ</span>
+  <span class="text-muted-foreground">{t("settings_appearance_presets")}</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     {#each PRESETS as p (p.id)}
       {@const isActive = theme === `preset:${p.id}`}
@@ -404,36 +401,36 @@
 </div>
 
 <div id="field-appearance-custom-themes" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">カスタムテーマ</span>
+  <span class="text-muted-foreground">{t("settings_appearance_custom_themes")}</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
-    {#each customThemes as t (t.id)}
-      {@const isActive = theme === `custom:${t.id}`}
+    {#each customThemes as item (item.id)}
+      {@const isActive = theme === `custom:${item.id}`}
       <div class="flex flex-col gap-1">
         <button
           type="button"
           class={isActive
             ? "flex w-full flex-col overflow-hidden rounded-lg border border-primary bg-muted p-0 text-left text-sm text-foreground shadow-[0_0_0_1px_var(--accent)]"
             : "flex w-full flex-col overflow-hidden rounded-lg border border-border bg-muted p-0 text-left text-sm text-foreground hover:border-primary"}
-          onclick={() => (theme = `custom:${t.id}`)}
+          onclick={() => (theme = `custom:${item.id}`)}
         >
-          {@render swatchStrip(t.colors)}
+          {@render swatchStrip(item.colors)}
           <span class="flex items-center justify-between gap-1 px-2.5 py-[7px]">
-            {t.name}
+            {item.name}
             {#if isActive}<Check size={12} class="flex-none text-primary" />{/if}
           </span>
         </button>
         <div class="flex gap-1">
-          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title="編集" onclick={() => startEditTheme(t)}><Pencil size={12} /></button>
-          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title="削除" onclick={() => removeCustomTheme(t.id)}><Trash2 size={12} /></button>
+          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title={t("common_edit")} onclick={() => startEditTheme(item)}><Pencil size={12} /></button>
+          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title={t("common_delete")} onclick={() => removeCustomTheme(item.id)}><Trash2 size={12} /></button>
         </div>
       </div>
     {/each}
   </div>
-  <Button type="button" variant="outline" size="sm" class="mt-2" onclick={startCreateTheme}><Plus size={12} /> 新規作成</Button>
+  <Button type="button" variant="outline" size="sm" class="mt-2" onclick={startCreateTheme}><Plus size={12} /> {t("common_create_new")}</Button>
 
   {#if editingTheme}
     <div class="mt-2.5 flex flex-col gap-2 rounded-lg border border-border bg-muted p-3">
-      <input type="text" class="rounded-md border border-border bg-background px-2.5 py-[7px] font-[inherit] text-foreground" placeholder="テーマ名" bind:value={editingTheme.name} />
+      <input type="text" class="rounded-md border border-border bg-background px-2.5 py-[7px] font-[inherit] text-foreground" placeholder={t("settings_appearance_theme_name")} bind:value={editingTheme.name} />
       {#each THEME_VAR_KEYS as v (v.key)}
         <div class="flex items-center gap-2">
           <span class="w-20 flex-none text-sm text-muted-foreground">{colorLabels[v.key]}</span>
@@ -443,15 +440,15 @@
       {/each}
       {#if editErr}<p class="mt-2 mb-0 text-sm text-destructive">{editErr}</p>{/if}
       <div class="mt-1 flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onclick={cancelEditTheme}><X size={12} /> キャンセル</Button>
-        <Button type="button" size="sm" onclick={saveCustomTheme}>このテーマを保存</Button>
+        <Button type="button" variant="outline" size="sm" onclick={cancelEditTheme}><X size={12} /> {t("common_cancel")}</Button>
+        <Button type="button" size="sm" onclick={saveCustomTheme}>{t("settings_appearance_save_theme")}</Button>
       </div>
     </div>
   {/if}
 </div>
 
 <div id="field-appearance-code-theme" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">コードハイライトテーマ</span>
+  <span class="text-muted-foreground">{t("settings_appearance_code_theme")}</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
     <button
       type="button"
@@ -461,26 +458,26 @@
       onclick={() => (codeHighlightTheme = "auto")}
     >
       <span class="flex items-center justify-between gap-1 px-2.5 py-[7px]">
-        自動(OSに合わせる)
+        {t("settings_appearance_code_theme_auto")}
         {#if codeHighlightTheme === "auto"}<Check size={12} class="flex-none text-primary" />{/if}
       </span>
     </button>
-    {#each BUNDLED_SHIKI_THEMES as t (t.id)}
-      {@const isActive = codeHighlightTheme === `shiki:${t.id}`}
+    {#each BUNDLED_SHIKI_THEMES as item (item.id)}
+      {@const isActive = codeHighlightTheme === `shiki:${item.id}`}
       <button
         type="button"
         class={isActive
           ? "flex w-full flex-col overflow-hidden rounded-lg border border-primary bg-muted p-0 text-left text-sm text-foreground shadow-[0_0_0_1px_var(--accent)]"
           : "flex w-full flex-col overflow-hidden rounded-lg border border-border bg-muted p-0 text-left text-sm text-foreground hover:border-primary"}
-        onclick={() => (codeHighlightTheme = `shiki:${t.id}`)}
+        onclick={() => (codeHighlightTheme = `shiki:${item.id}`)}
       >
         <span class="flex h-[30px] w-full flex-none">
-          <span class="h-full flex-1" style={`background:${t.swatch.bg}`}></span>
-          <span class="h-full flex-1" style={`background:${t.swatch.fg}`}></span>
-          <span class="h-full flex-1" style={`background:${t.swatch.accent}`}></span>
+          <span class="h-full flex-1" style={`background:${item.swatch.bg}`}></span>
+          <span class="h-full flex-1" style={`background:${item.swatch.fg}`}></span>
+          <span class="h-full flex-1" style={`background:${item.swatch.accent}`}></span>
         </span>
         <span class="flex items-center justify-between gap-1 px-2.5 py-[7px]">
-          {t.label}
+          {item.label}
           {#if isActive}<Check size={12} class="flex-none text-primary" />{/if}
         </span>
       </button>
@@ -489,40 +486,40 @@
 </div>
 
 <div id="field-appearance-syntax-themes" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">カスタムシンタックステーマ</span>
+  <span class="text-muted-foreground">{t("settings_appearance_syntax_themes")}</span>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
-    {#each customSyntaxThemes as t (t.id)}
-      {@const isActive = codeHighlightTheme === `custom:${t.id}`}
+    {#each customSyntaxThemes as item (item.id)}
+      {@const isActive = codeHighlightTheme === `custom:${item.id}`}
       <div class="flex flex-col gap-1">
         <button
           type="button"
           class={isActive
             ? "flex w-full flex-col overflow-hidden rounded-lg border border-primary bg-muted p-0 text-left text-sm text-foreground shadow-[0_0_0_1px_var(--accent)]"
             : "flex w-full flex-col overflow-hidden rounded-lg border border-border bg-muted p-0 text-left text-sm text-foreground hover:border-primary"}
-          onclick={() => (codeHighlightTheme = `custom:${t.id}`)}
+          onclick={() => (codeHighlightTheme = `custom:${item.id}`)}
         >
           <span class="flex h-[30px] w-full flex-none">
             {#each SYNTAX_VAR_KEYS as v (v.key)}
-              <span class="h-full flex-1" style={`background:${t[v.key]}`}></span>
+              <span class="h-full flex-1" style={`background:${item[v.key]}`}></span>
             {/each}
           </span>
           <span class="flex items-center justify-between gap-1 px-2.5 py-[7px]">
-            {t.name}
+            {item.name}
             {#if isActive}<Check size={12} class="flex-none text-primary" />{/if}
           </span>
         </button>
         <div class="flex gap-1">
-          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title="編集" onclick={() => startEditSyntaxTheme(t)}><Pencil size={12} /></button>
-          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title="削除" onclick={() => removeCustomSyntaxTheme(t.id)}><Trash2 size={12} /></button>
+          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title={t("common_edit")} onclick={() => startEditSyntaxTheme(item)}><Pencil size={12} /></button>
+          <button type="button" class="flex flex-1 items-center justify-center rounded-md border border-border bg-muted py-[5px] text-muted-foreground hover:border-primary hover:text-primary" title={t("common_delete")} onclick={() => removeCustomSyntaxTheme(item.id)}><Trash2 size={12} /></button>
         </div>
       </div>
     {/each}
   </div>
-  <Button type="button" variant="outline" size="sm" class="mt-2" onclick={startCreateSyntaxTheme}><Plus size={12} /> 新規作成</Button>
+  <Button type="button" variant="outline" size="sm" class="mt-2" onclick={startCreateSyntaxTheme}><Plus size={12} /> {t("common_create_new")}</Button>
 
   {#if editingSyntaxTheme}
     <div class="mt-2.5 flex flex-col gap-2 rounded-lg border border-border bg-muted p-3">
-      <input type="text" class="rounded-md border border-border bg-background px-2.5 py-[7px] font-[inherit] text-foreground" placeholder="テーマ名" bind:value={editingSyntaxTheme.name} />
+      <input type="text" class="rounded-md border border-border bg-background px-2.5 py-[7px] font-[inherit] text-foreground" placeholder={t("settings_appearance_theme_name")} bind:value={editingSyntaxTheme.name} />
       {#each SYNTAX_VAR_KEYS as v (v.key)}
         <div class="flex items-center gap-2">
           <span class="w-20 flex-none text-sm text-muted-foreground">{syntaxColorLabels[v.key]}</span>
@@ -532,15 +529,15 @@
       {/each}
       {#if syntaxEditErr}<p class="mt-2 mb-0 text-sm text-destructive">{syntaxEditErr}</p>{/if}
       <div class="mt-1 flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onclick={cancelEditSyntaxTheme}><X size={12} /> キャンセル</Button>
-        <Button type="button" size="sm" onclick={saveCustomSyntaxTheme}>このテーマを保存</Button>
+        <Button type="button" variant="outline" size="sm" onclick={cancelEditSyntaxTheme}><X size={12} /> {t("common_cancel")}</Button>
+        <Button type="button" size="sm" onclick={saveCustomSyntaxTheme}>{t("settings_appearance_save_theme")}</Button>
       </div>
     </div>
   {/if}
 </div>
 
 <div id="field-appearance-emoji-style" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">絵文字のスタイル</span>
+  <span class="text-muted-foreground">{t("settings_appearance_emoji_style")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each emojiStyles as s (s.id)}
       <button
@@ -558,7 +555,7 @@
     {/each}
   </div>
   <p class="mb-4 mt-0 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-    Unicode絵文字(リアクション等)の見た目です。プレビュー:
+    {t("settings_appearance_emoji_style_help")}
     {#each ["😺", "👍", "🎉"] as c}
       {#if emojiPreviewUrl(emojiStyle)}
         <img class="h-[1.3em] w-[1.3em] object-contain" src={unicodeEmojiUrl(c, emojiStyle) ?? undefined} alt={c} />
@@ -570,28 +567,21 @@
 </div>
 
 <label id="field-appearance-low-bandwidth" class="mb-2 flex items-center gap-2 text-sm"
-  ><input type="checkbox" bind:checked={lowBandwidth} /> 低帯域幅モードを有効にする</label
+  ><input type="checkbox" bind:checked={lowBandwidth} /> {t("settings_appearance_low_bandwidth")}</label
 >
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
-  回線が遅い・従量制のときに通信量を減らします。オンの間は、ノートの添付(画像・動画・音声)、アバター、
-  カスタム絵文字、URLプレビューを自動では取得しません。添付とURLプレビューはタップしたときだけ読み込み、
-  アバターは表示せず、カスタム絵文字は <code>:name:</code> の文字で表示します(プロフィール・フォロー一覧・
-  アカウント選択のアバターは通常どおり表示します)。端末ごとの設定で、設定のエクスポートには含まれず、
-  インポートしても変わりません。保存すると反映されます。
+  {t("settings_appearance_low_bandwidth_help_before")} <code>:name:</code> {t("settings_appearance_low_bandwidth_help_after")}
 </p>
 
 <label id="field-appearance-mfm-animation" class="mb-2 flex items-center gap-2 text-sm"
-  ><input type="checkbox" bind:checked={mfmAnimationEnabled} /> MFMアニメーション($[shake]等)を有効にする</label
+  ><input type="checkbox" bind:checked={mfmAnimationEnabled} /> {t("settings_appearance_mfm_animation")}</label
 >
 <p class="mb-4 mt-0 text-xs text-muted-foreground">
-  他人の投稿に含まれる装飾($[shake]/$[spin]/$[rainbow]等)のアニメーション表示です。
-  環境によってはこの描画コストが高く、CPU使用率が上がることがあります
-  (Linux/Wayland環境で特に発生しやすい既知の問題です)。気になる場合はOFFにしてください
-  (静的な装飾は残ります)。
+  {t("settings_appearance_mfm_animation_help")}
 </p>
 
 <div id="field-appearance-font" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">フォント</span>
+  <span class="text-muted-foreground">{t("settings_appearance_font")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
     {#each fontPresets as p (p.value)}
       <button
@@ -608,36 +598,35 @@
   <input
     type="text"
     class="mt-1.5 w-full rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground"
-    placeholder='CSS の font-family 値(例: "Noto Sans JP", sans-serif)'
+    placeholder={t("settings_appearance_font_placeholder")}
     bind:value={fontFamily}
   />
 </div>
 <p class="mb-4 mt-0 text-xs text-muted-foreground" style={fontFamily ? `font-family: ${fontFamily}` : undefined}>
-  プレビュー: あいうえお ABCDEFG 123
+  {t("settings_appearance_font_preview")}
 </p>
 
 <div id="field-appearance-custom-css" class="mb-4 flex flex-col gap-1.5 text-sm">
-  <label for="custom-css-input" class="text-muted-foreground">カスタムCSS</label>
+  <label for="custom-css-input" class="text-muted-foreground">{t("settings_appearance_custom_css")}</label>
   {#if app.safeMode}
     <p class="m-0 rounded-md border border-border bg-muted px-2.5 py-2 text-sm text-[var(--warning)]">
-      セーフモードで起動中のため、カスタムCSSは適用されていません(編集・保存はできます)。
+      {t("settings_appearance_safe_mode_notice")}
     </p>
   {/if}
   <textarea
     id="custom-css-input"
     class="min-h-[160px] w-full rounded-md border border-border bg-muted px-[9px] py-[7px] font-[ui-monospace,monospace] text-sm text-foreground"
     spellcheck="false"
-    placeholder={'/* 例: ノート本文の文字サイズを変える */\n[data-testid="note-text"] { font-size: 15px; }'}
+    placeholder={t("settings_appearance_custom_css_placeholder")}
     bind:value={customCss}
   ></textarea>
   {#if customCssTooLarge}
     <p class="m-0 text-xs text-destructive" role="alert">
-      CSSが大きすぎます(上限 {CUSTOM_CSS_MAX_BYTES / 1024} KiB)。保存するには短くしてください。
+      {t("settings_appearance_custom_css_too_large", { size: CUSTOM_CSS_MAX_BYTES / 1024 })}
     </p>
   {/if}
   <p class="m-0 text-xs text-muted-foreground">
-    アプリ全体に適用されます。「保存」を押すと反映されます。
-    CSSで画面が操作できなくなった場合は、環境変数 <code>TSUMUGI_SAFE_MODE=1</code> を付けて起動するとカスタムCSSが適用されません(Androidでは使えません)。
+    {t("settings_appearance_custom_css_help_before")} <code>TSUMUGI_SAFE_MODE=1</code> {t("settings_appearance_custom_css_help_after")}
   </p>
 </div>
 

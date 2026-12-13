@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import SaveBar from "./SaveBar.svelte";
   import { app } from "../../lib/store.svelte";
   import SoundChoicePicker from "./SoundChoicePicker.svelte";
@@ -34,23 +35,21 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">通知</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_notify")}</h3>
 
-<label id="field-notify-desktop" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={desktop} /> デスクトップ通知を出す(全体スイッチ)</label>
-<label id="field-notify-sound" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={sound} /> 通知音を鳴らす(全体スイッチ)</label>
+<label id="field-notify-desktop" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={desktop} /> {t("settings_notify_desktop")}</label>
+<label id="field-notify-sound" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={sound} /> {t("settings_notify_sound")}</label>
 
 {#if sound}
   <div class="my-1 mb-3 flex flex-col gap-1.5 text-sm">
-    <span class="text-muted-foreground">通知音の種類(既定。タブごとに上書き可)</span>
+    <span class="text-muted-foreground">{t("settings_notify_sound_kind")}</span>
     <SoundChoicePicker bind:value={soundChoice} onvalidity={(v) => (soundInvalid = v)} />
   </div>
 {/if}
 
 <p class="my-2 mb-4 text-xs text-muted-foreground">
-  通知は<b>通知カラムへの新着</b>、または<b>通知をONにしたタブへの新着ノート</b>で発火します。
-  ここは全タブ共通のマスタースイッチで、タブごとの個別ON/OFFは各タブをダブルクリックして
-  編集してください(両方ONのときのみ実際に発火します)。
-  {#if !hasNotifyEnabledTab}<br /><span class="text-[var(--warning)]">※ 現在、通知がONのタブがありません。タブをダブルクリック→「このタブの通知」で有効にしてください。</span>{/if}
+  {t("settings_notify_fires_before")}<b>{t("settings_notify_fires_column")}</b>{t("settings_notify_fires_or")}<b>{t("settings_notify_fires_tab")}</b>{t("settings_notify_fires_after")}
+  {#if !hasNotifyEnabledTab}<br /><span class="text-[var(--warning)]">{t("settings_notify_no_enabled_tab")}</span>{/if}
 </p>
 
 <SaveBar {busy} disabled={soundInvalid} {saved} {err} onsave={save} />
