@@ -11,6 +11,7 @@ mod clip;
 mod column;
 mod db_tls;
 mod list;
+mod locale;
 mod mml;
 mod mute;
 mod note;
@@ -37,6 +38,7 @@ pub use column::{
 pub(crate) use db_tls::der_to_pem;
 pub use db_tls::{DbTls, DbTlsMode};
 pub use list::{SourceItem, UserList, UserListMembership};
+pub use locale::UiLocale;
 pub use mml::{
     DelayParams, EnvelopeParams, Glide, MmlError, MmlParseResult, MmlScore, NoteEvent,
     ReverbParams, Timbre, TimbreParams, VibratoParams,

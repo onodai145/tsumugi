@@ -6990,6 +6990,7 @@ dependencies = [
  "log",
  "ndk-context",
  "png",
+ "proc-macro2",
  "rcgen",
  "regex",
  "reqwest",

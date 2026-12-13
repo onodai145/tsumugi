@@ -50,6 +50,8 @@ export const commands = {
 	 *  および Android 以外では `Unknown / Unknown`。
 	 */
 	getNetworkStatus: () => __TAURI_INVOKE<NetworkStatus>("get_network_status"),
+	/**  画面が表示に使う言語(Issue #782)。画面側は `navigator.languages` で決めない。 */
+	getUiLocale: () => typedError<UiLocale, Error>(__TAURI_INVOKE("get_ui_locale")),
 	/**
 	 *  セーフモード（カスタムCSSを適用しない）で起動しているか（Issue #93）。
 	 *  CSSで設定画面を操作不能にした場合の復旧手段で、`TSUMUGI_SAFE_MODE=1` を付けて起動する。
@@ -1518,6 +1520,8 @@ export type Translation = {
 
 export type Transport = "wifi" | "ethernet" | "cellular" | "other" | "unknown";
 
+export type UiLocale = "ja";
+
 /**  表示まわりのグローバル設定。テーマ・新規カラムの既定幅・キーバインド上書き・フォント・背景。 */
 export type UiPrefs = {
 	/**  "auto" | "light" | "dark" | "preset:<id>"(フロント側定義) | "custom:<CustomTheme.id>" */
@@ -1690,6 +1694,8 @@ export type UiPrefs = {
 	 *  PLaMo 3 Translate）。未知の値は翻訳時に `"server"` として扱う（`commands::note::effective_translate_engine`）。
 	 */
 	translateEngine?: string,
+	/**  表示言語(Issue #782)。`"auto"`(OS に合わせる、既定)か言語コード。未知の値は `auto` として扱う。 */
+	uiLanguage?: string,
 	/**
 	 *  低帯域幅モード(Issue #591)。オンの間、ノート添付・アバター・カスタム絵文字・URL プレビューを
 	 *  自動では取得しない。端末依存のため、設定のエクスポートには含めず、インポートでも現在の値を維持する

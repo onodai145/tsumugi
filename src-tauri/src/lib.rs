@@ -19,6 +19,8 @@ mod fence;
 mod file_dialogs;
 mod file_grants;
 mod filter;
+#[cfg(test)]
+mod i18n_guard;
 mod main_window;
 mod mcp;
 mod mml;
@@ -59,6 +61,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::app::log_frontend_event,
             commands::app::get_pending_share,
             commands::app::get_network_status,
+            commands::app::get_ui_locale,
             commands::app::is_safe_mode,
             commands::account::start_miauth,
             commands::account::complete_miauth,
