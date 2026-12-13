@@ -57,3 +57,13 @@ describe("AppearanceSection UIスケール(デスクトップ)", () => {
     expect(container.textContent).toContain("同時に表示できるカラム数は減ります");
   });
 });
+
+describe("AppearanceSection 表示言語", () => {
+  it("未知の言語は、自動が選ばれた状態で出す", () => {
+    app.ui = { ...app.ui, uiLanguage: "fr" };
+    const { container } = render(AppearanceSection);
+    const auto = container.querySelector("#field-appearance-ui-language button");
+    expect(auto?.textContent?.trim()).toBe("自動");
+    expect(auto?.classList.contains("bg-primary")).toBe(true);
+  });
+});

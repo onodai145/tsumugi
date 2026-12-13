@@ -36,22 +36,17 @@ describe("表示言語の保存", () => {
     expect(appliedWithoutWaiting).toBe(true);
   });
 
-  it("未知の言語を保存しようとしたら、自動にする", async () => {
-    invokeMock.mockImplementation(async (cmd: string) => (cmd === "get_ui_locale" ? "ja" : null));
-    await app.updateUiPrefs({ uiLanguage: "fr" });
-    expect(app.ui.uiLanguage).toBe("auto");
-  });
-
-  it("起動時に読んだ未知の言語は、自動として扱う", async () => {
+  it("起動後の別の保存で、未知の言語を上書きしない", async () => {
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "get_ui_prefs") return { ...app.ui, uiLanguage: "fr" };
-      if (cmd === "get_ui_locale") return "ja";
       if (cmd === "get_notify") return { ...app.notify };
       return ["list_accounts", "list_groups", "list_columns", "accounts_without_token"].includes(cmd) ? [] : null;
     });
-    app.ui = { ...app.ui, uiLanguage: "ja" };
     await app.boot().catch(() => {});
+    invokeMock.mockClear();
+    await app.updateUiPrefs({ theme: "dark" });
     app.teardown();
-    expect(app.ui.uiLanguage).toBe("auto");
+    const saved = invokeMock.mock.calls.find((c) => c[0] === "set_ui_prefs");
+    expect(saved?.[1]).toMatchObject({ prefs: { uiLanguage: "fr" } });
   });
 });
