@@ -6,9 +6,10 @@
 //! 音色は 2026-10-16-issue-494-mml-timbre-design.md、
 //! 構文の拡張(タイ・連符・コメントなど)は 2026-10-20-issue-499-mml-syntax-extension-design.md を参照。
 
+use crate::domain::UiMessage;
 use crate::domain::{
-    DelayParams, EnvelopeParams, Glide, MmlError, MmlScore, NoteEvent, ReverbParams, Timbre,
-    TimbreParams, VibratoParams,
+    DelayParams, EnvelopeParams, Glide, MmlError, MmlReason, MmlScore, NoteEvent, ReverbParams,
+    Timbre, TimbreParams, VibratoParams,
 };
 use crate::error::Error;
 use std::collections::HashMap;
@@ -47,15 +48,11 @@ const MAX_DELAY_FEEDBACK: u32 = 90;
 /// 1 トラックに書ける、リバーブ(長さ)とディレイ((間隔, 繰り返し))の、種類の数の上限。
 /// 種類ごとに描画のエフェクトを作る(リバーブは作るたびに重い)ので、数を抑える。
 const MAX_EFFECT_KINDS: usize = 4;
-const REVERB_KINDS_MESSAGE: &str =
-    "1 トラックに書けるリバーブは 4 種類までです(長さが違うものを数えます)";
-const DELAY_KINDS_MESSAGE: &str =
-    "1 トラックに書けるディレイは 4 種類までです(間隔・繰り返しが違うものを数えます)";
 
-fn mml_err(pos: usize, message: impl Into<String>) -> MmlError {
+fn mml_err(pos: usize, reason: MmlReason) -> MmlError {
     MmlError {
         position: pos as u32,
-        message: message.into(),
+        reason,
     }
 }
 
@@ -177,8 +174,14 @@ impl Cursor<'_> {
     }
 
     fn require_number(&mut self, cmd_pos: usize, cmd: char) -> Result<(u32, usize), MmlError> {
-        self.number()
-            .ok_or_else(|| mml_err(cmd_pos, format!("`{cmd}` の後に数値が必要です")))
+        self.number().ok_or_else(|| {
+            mml_err(
+                cmd_pos,
+                MmlReason::NumberRequired {
+                    command: cmd.to_string(),
+                },
+            )
+        })
     }
 
     /// `y a,d,s,r` / `m 速さ,深さ` の、カンマで区切った `count` 個の数。最初の数は読み済みで、その (値, 先頭の位置) を渡す。
@@ -187,22 +190,22 @@ impl Cursor<'_> {
         &mut self,
         first: (u32, usize),
         count: usize,
-        usage: &str,
+        usage: &MmlReason,
     ) -> Result<Vec<(u32, usize)>, MmlError> {
         let mut out = vec![first];
         while out.len() < count {
             if self.peek() != Some(',') {
-                return Err(mml_err(self.pos(), usage));
+                return Err(mml_err(self.pos(), usage.clone()));
             }
             self.bump();
             let Some(n) = self.number() else {
-                return Err(mml_err(self.pos(), usage));
+                return Err(mml_err(self.pos(), usage.clone()));
             };
             out.push(n);
         }
         // 決めた数より多いとき(`y1,2,3,4,5`、末尾のカンマ)は、余分なカンマの位置を、同じ使い方の文で指す
         if self.peek() == Some(',') {
-            return Err(mml_err(self.pos(), usage));
+            return Err(mml_err(self.pos(), usage.clone()));
         }
         Ok(out)
     }
@@ -212,7 +215,7 @@ impl Cursor<'_> {
         let len = match self.number() {
             Some((n, p)) => {
                 if !VALID_LENGTHS.contains(&n) {
-                    return Err(mml_err(p, "長さは 1, 2, 4, 8, 16, 32, 64 のいずれかです"));
+                    return Err(mml_err(p, MmlReason::InvalidLength));
                 }
                 Some(n)
             }
@@ -224,7 +227,7 @@ impl Cursor<'_> {
             self.bump();
             dots += 1;
             if dots > MAX_DOTS {
-                return Err(mml_err(p, "付点は 2 個までです"));
+                return Err(mml_err(p, MmlReason::TooManyDots));
             }
         }
         Ok((len, dots))
@@ -264,7 +267,9 @@ fn extend_checked(
     if out.len() + len > MAX_EXPANDED_OPS {
         return Err(mml_err(
             pos,
-            format!("繰り返しを展開した命令が {MAX_EXPANDED_OPS} 個を超えました"),
+            MmlReason::TooManyRepeatedOps {
+                max: MAX_EXPANDED_OPS as u32,
+            },
         ));
     }
     out.extend_from_within(start..start + len);
@@ -344,40 +349,37 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
             'o' => {
                 let (n, p) = c.require_number(pos, 'o')?;
                 if !(1..=8).contains(&n) {
-                    return Err(mml_err(p, "オクターブは 1〜8 です"));
+                    return Err(mml_err(p, MmlReason::OctaveRange));
                 }
                 Op::Octave(n as u8)
             }
             'l' => {
                 let (n, p) = c.require_number(pos, 'l')?;
                 if !VALID_LENGTHS.contains(&n) {
-                    return Err(mml_err(p, "長さは 1, 2, 4, 8, 16, 32, 64 のいずれかです"));
+                    return Err(mml_err(p, MmlReason::InvalidLength));
                 }
                 Op::DefaultLen(n)
             }
             't' if c.peek() == Some('=') => {
                 c.bump();
                 if !stack.is_empty() {
-                    return Err(mml_err(pos, "`t=` は繰り返し・連符の外に書いてください"));
+                    return Err(mml_err(pos, MmlReason::TempoInsideRepeat));
                 }
                 if seen_length {
-                    return Err(mml_err(
-                        pos,
-                        "`t=` はトラックの最初の音符・休符・和音より前に書いてください",
-                    ));
+                    return Err(mml_err(pos, MmlReason::TempoAfterNote));
                 }
                 let Some((n, p)) = c.number() else {
-                    return Err(mml_err(pos, "`t=` の後に数値が必要です"));
+                    return Err(mml_err(pos, MmlReason::TempoNumberRequired));
                 };
                 if !(32..=255).contains(&n) {
-                    return Err(mml_err(p, "テンポは 32〜255 です"));
+                    return Err(mml_err(p, MmlReason::TempoRange));
                 }
                 Op::SharedTempo(n)
             }
             't' => {
                 let (n, p) = c.require_number(pos, 't')?;
                 if !(32..=255).contains(&n) {
-                    return Err(mml_err(p, "テンポは 32〜255 です"));
+                    return Err(mml_err(p, MmlReason::TempoRange));
                 }
                 Op::Tempo(n)
             }
@@ -387,7 +389,7 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                     let n = match c.number() {
                         Some((n, p)) => {
                             if !(1..=15).contains(&n) {
-                                return Err(mml_err(p, "相対音量は 1〜15 です"));
+                                return Err(mml_err(p, MmlReason::RelativeVolumeRange));
                             }
                             n
                         }
@@ -397,7 +399,7 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 } else {
                     let (n, p) = c.require_number(pos, 'v')?;
                     if n > 15 {
-                        return Err(mml_err(p, "音量は 0〜15 です"));
+                        return Err(mml_err(p, MmlReason::VolumeRange));
                     }
                     Op::Volume(n as u8)
                 }
@@ -405,29 +407,29 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
             'q' => {
                 let (n, p) = c.require_number(pos, 'q')?;
                 if !(1..=MAX_GATE).contains(&n) {
-                    return Err(mml_err(p, format!("ゲートタイムは 1〜{MAX_GATE} です")));
+                    return Err(mml_err(p, MmlReason::GateRange { max: MAX_GATE }));
                 }
                 Op::Gate(n as u8)
             }
             'y' => {
-                let usage = "`y` は `y0`(解除)か `y a,d,s,r`(4 つの数)です";
+                let usage = MmlReason::EnvelopeUsage;
                 let first = c.require_number(pos, 'y')?;
                 if c.peek() != Some(',') {
                     if first.0 != 0 {
-                        return Err(mml_err(c.pos(), usage));
+                        return Err(mml_err(c.pos(), usage.clone()));
                     }
                     Op::Envelope(None)
                 } else {
-                    let nums = c.comma_numbers(first, 4, usage)?;
+                    let nums = c.comma_numbers(first, 4, &usage)?;
                     let limits = [
-                        (2000, "アタックは 0〜2000 ミリ秒です"),
-                        (2000, "ディケイは 0〜2000 ミリ秒です"),
-                        (100, "サステインは 0〜100 です"),
-                        (600, "リリースは 0〜600 ミリ秒です"),
+                        (2000, MmlReason::AttackRange),
+                        (2000, MmlReason::DecayRange),
+                        (100, MmlReason::SustainRange),
+                        (600, MmlReason::ReleaseRange),
                     ];
-                    for (&(n, p), (max, message)) in nums.iter().zip(limits) {
+                    for (&(n, p), (max, reason)) in nums.iter().zip(limits) {
                         if n > max {
-                            return Err(mml_err(p, message));
+                            return Err(mml_err(p, reason));
                         }
                     }
                     Op::Envelope(Some(EnvelopeParams {
@@ -439,20 +441,20 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 }
             }
             'm' => {
-                let usage = "`m` は `m0`(解除)か `m 速さ,深さ`(2 つの数)です";
+                let usage = MmlReason::VibratoUsage;
                 let first = c.require_number(pos, 'm')?;
                 if c.peek() != Some(',') {
                     if first.0 != 0 {
-                        return Err(mml_err(c.pos(), usage));
+                        return Err(mml_err(c.pos(), usage.clone()));
                     }
                     Op::Vibrato(None)
                 } else {
-                    let nums = c.comma_numbers(first, 2, usage)?;
+                    let nums = c.comma_numbers(first, 2, &usage)?;
                     if !(1..=20).contains(&nums[0].0) {
-                        return Err(mml_err(nums[0].1, "ビブラートの速さは 1〜20 Hz です"));
+                        return Err(mml_err(nums[0].1, MmlReason::VibratoSpeedRange));
                     }
                     if !(1..=100).contains(&nums[1].0) {
-                        return Err(mml_err(nums[1].1, "ビブラートの深さは 1〜100 です"));
+                        return Err(mml_err(nums[1].1, MmlReason::VibratoDepthRange));
                     }
                     Op::Vibrato(Some(VibratoParams {
                         rate_hz: nums[0].0 as u8,
@@ -473,10 +475,10 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                     _ => false,
                 };
                 let Some((n, p)) = c.number() else {
-                    return Err(mml_err(pos, "`k` の後に数値が必要です"));
+                    return Err(mml_err(pos, MmlReason::DetuneNumberRequired));
                 };
                 if n > 100 {
-                    return Err(mml_err(p, "デチューンは −100〜100 セントです"));
+                    return Err(mml_err(p, MmlReason::DetuneRange));
                 }
                 Op::Detune(if negative { -(n as i16) } else { n as i16 })
             }
@@ -485,28 +487,28 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 if n > MAX_PORTAMENTO_MS {
                     return Err(mml_err(
                         p,
-                        format!(
-                            "ポルタメントの時間は 1〜{MAX_PORTAMENTO_MS} ミリ秒です(`p0` で解除)"
-                        ),
+                        MmlReason::PortamentoRange {
+                            max: MAX_PORTAMENTO_MS,
+                        },
                     ));
                 }
                 Op::Portamento(n as u16)
             }
             'x' => {
-                let usage = "`x` は `x0`(解除)か `x 量,長さ`(2 つの数)です";
+                let usage = MmlReason::ReverbUsage;
                 let first = c.require_number(pos, 'x')?;
                 if c.peek() != Some(',') {
                     if first.0 != 0 {
-                        return Err(mml_err(c.pos(), usage));
+                        return Err(mml_err(c.pos(), usage.clone()));
                     }
                     Op::Reverb(None)
                 } else {
-                    let nums = c.comma_numbers(first, 2, usage)?;
+                    let nums = c.comma_numbers(first, 2, &usage)?;
                     if !(1..=MAX_EFFECT_LEVEL).contains(&nums[0].0) {
-                        return Err(mml_err(nums[0].1, "リバーブの量は 1〜100 です"));
+                        return Err(mml_err(nums[0].1, MmlReason::ReverbAmountRange));
                     }
                     if !(MIN_REVERB_DECAY_MS..=MAX_REVERB_DECAY_MS).contains(&nums[1].0) {
-                        return Err(mml_err(nums[1].1, "残響の長さは 100〜5000 ミリ秒です"));
+                        return Err(mml_err(nums[1].1, MmlReason::ReverbLengthRange));
                     }
                     Op::Reverb(Some(ReverbParams {
                         level: nums[0].0 as u8,
@@ -515,23 +517,23 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 }
             }
             'z' => {
-                let usage = "`z` は `z0`(解除)か `z 量,間隔,繰り返し`(3 つの数)です";
+                let usage = MmlReason::DelayUsage;
                 let first = c.require_number(pos, 'z')?;
                 if c.peek() != Some(',') {
                     if first.0 != 0 {
-                        return Err(mml_err(c.pos(), usage));
+                        return Err(mml_err(c.pos(), usage.clone()));
                     }
                     Op::Delay(None)
                 } else {
-                    let nums = c.comma_numbers(first, 3, usage)?;
+                    let nums = c.comma_numbers(first, 3, &usage)?;
                     if !(1..=MAX_EFFECT_LEVEL).contains(&nums[0].0) {
-                        return Err(mml_err(nums[0].1, "ディレイの量は 1〜100 です"));
+                        return Err(mml_err(nums[0].1, MmlReason::DelayAmountRange));
                     }
                     if !(MIN_DELAY_TIME_MS..=MAX_DELAY_TIME_MS).contains(&nums[1].0) {
-                        return Err(mml_err(nums[1].1, "ディレイの間隔は 50〜1000 ミリ秒です"));
+                        return Err(mml_err(nums[1].1, MmlReason::DelayIntervalRange));
                     }
                     if nums[2].0 > MAX_DELAY_FEEDBACK {
-                        return Err(mml_err(nums[2].1, "ディレイの繰り返しは 0〜90 です"));
+                        return Err(mml_err(nums[2].1, MmlReason::DelayRepeatRange));
                     }
                     Op::Delay(Some(DelayParams {
                         level: nums[0].0 as u8,
@@ -542,20 +544,22 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
             }
             '@' => {
                 if c.peek().is_none() {
-                    return Err(mml_err(pos, "`@` の後に音色の番号か名前が必要です"));
+                    return Err(mml_err(pos, MmlReason::TimbreRequired));
                 }
                 if let Some((n, p)) = c.number() {
                     let Some(t) = Timbre::from_number(n) else {
                         return Err(mml_err(
                             p,
-                            format!("音色は 0〜{} です", Timbre::ALL.len() - 1),
+                            MmlReason::TimbreRange {
+                                max: (Timbre::ALL.len() - 1) as u32,
+                            },
                         ));
                     };
                     Op::Timbre(t)
                 } else if let Some(t) = c.timbre_name() {
                     Op::Timbre(t)
                 } else {
-                    return Err(mml_err(c.pos(), "不明な音色です"));
+                    return Err(mml_err(c.pos(), MmlReason::UnknownTimbre));
                 }
             }
             '\'' => {
@@ -566,7 +570,7 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 let mut count = 0usize;
                 loop {
                     let Some(inner) = c.peek() else {
-                        return Err(mml_err(pos, "閉じていない `'` があります"));
+                        return Err(mml_err(pos, MmlReason::UnclosedQuote));
                     };
                     let inner_pos = c.pos();
                     c.bump();
@@ -589,27 +593,18 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                             pos: inner_pos,
                         }),
                         d if d.is_ascii_digit() => {
-                            return Err(mml_err(
-                                inner_pos,
-                                "和音の長さは、閉じの `'` の後ろに書いてください",
-                            ));
+                            return Err(mml_err(inner_pos, MmlReason::ChordLengthPosition));
                         }
                         'y' | 'm' | 'k' | 'p' | 'x' | 'z' => {
-                            return Err(mml_err(
-                                inner_pos,
-                                "`y` `m` `k` `p` `x` `z` は和音の中には書けません(和音の前に書いてください)",
-                            ));
+                            return Err(mml_err(inner_pos, MmlReason::ChordForbiddenCommand));
                         }
                         _ => {
-                            return Err(mml_err(
-                                inner_pos,
-                                "和音の中には音符と `<` `>` だけ書けます",
-                            ));
+                            return Err(mml_err(inner_pos, MmlReason::ChordOnlyNotes));
                         }
                     }
                 }
                 if count == 0 {
-                    return Err(mml_err(pos, "和音の中に音符が必要です"));
+                    return Err(mml_err(pos, MmlReason::ChordNeedsNote));
                 }
                 let (len, dots) = c.length_and_dots()?;
                 Op::ChordEnd { len, dots }
@@ -628,24 +623,24 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                     continue;
                 }
                 Some(Frame::Loop { .. }) => {
-                    return Err(mml_err(pos, "`:` は繰り返し 1 つにつき 1 個までです"));
+                    return Err(mml_err(pos, MmlReason::ColonOnce));
                 }
                 _ => {
-                    return Err(mml_err(pos, "`:` は繰り返し `[ ]` の直下にだけ置けます"));
+                    return Err(mml_err(pos, MmlReason::ColonPosition));
                 }
             },
             ']' => {
                 let (start, colon) = match stack.pop() {
                     Some(Frame::Loop { start, colon, .. }) => (start, colon),
                     Some(Frame::Tuplet { pos: open, .. }) => {
-                        return Err(mml_err(open, "閉じていない `{` があります"));
+                        return Err(mml_err(open, MmlReason::UnclosedBrace));
                     }
-                    None => return Err(mml_err(pos, "対応する `[` がありません")),
+                    None => return Err(mml_err(pos, MmlReason::UnmatchedRepeatEnd)),
                 };
                 let count = match c.number() {
                     Some((n, p)) => {
                         if !(2..=99).contains(&n) {
-                            return Err(mml_err(p, "繰り返し回数は 2〜99 です"));
+                            return Err(mml_err(p, MmlReason::RepeatCountRange));
                         }
                         n
                     }
@@ -667,7 +662,7 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
             }
             '{' => {
                 if stack.iter().any(|f| matches!(f, Frame::Tuplet { .. })) {
-                    return Err(mml_err(pos, "連符はネストできません"));
+                    return Err(mml_err(pos, MmlReason::NestedTuplet));
                 }
                 stack.push(Frame::Tuplet {
                     start: out.len(),
@@ -679,18 +674,25 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
                 let (start, open) = match stack.pop() {
                     Some(Frame::Tuplet { start, pos: open }) => (start, open),
                     Some(Frame::Loop { pos: open, .. }) => {
-                        return Err(mml_err(open, "閉じていない `[` があります"));
+                        return Err(mml_err(open, MmlReason::UnclosedBracket));
                     }
-                    None => return Err(mml_err(pos, "対応する `{` がありません")),
+                    None => return Err(mml_err(pos, MmlReason::UnmatchedTupletEnd)),
                 };
                 let (len, dots) = c.length_and_dots()?;
                 let has_length = out[start + 1..].iter().any(|it| has_length_op(&it.op));
                 if !has_length {
-                    return Err(mml_err(open, "連符の中に音符か休符が必要です"));
+                    return Err(mml_err(open, MmlReason::EmptyTuplet));
                 }
                 Op::TupletEnd { len, dots }
             }
-            other => return Err(mml_err(pos, format!("不明な文字 `{other}` です"))),
+            other => {
+                return Err(mml_err(
+                    pos,
+                    MmlReason::UnknownCharacter {
+                        character: other.to_string(),
+                    },
+                ))
+            }
         };
         if matches!(op, Op::Note { .. } | Op::Rest { .. } | Op::ChordEnd { .. }) {
             seen_length = true;
@@ -699,8 +701,8 @@ fn parse_track(syms: &[(char, usize)], end: usize) -> Result<Vec<Item>, MmlError
     }
 
     match stack.last() {
-        Some(Frame::Loop { pos, .. }) => Err(mml_err(*pos, "閉じていない `[` があります")),
-        Some(Frame::Tuplet { pos, .. }) => Err(mml_err(*pos, "閉じていない `{` があります")),
+        Some(Frame::Loop { pos, .. }) => Err(mml_err(*pos, MmlReason::UnclosedBracket)),
+        Some(Frame::Tuplet { pos, .. }) => Err(mml_err(*pos, MmlReason::UnclosedBrace)),
         None => Ok(out),
     }
 }
@@ -803,7 +805,9 @@ fn check_limit(t: f64, pos: usize) -> Result<(), MmlError> {
     if t > MAX_TOTAL_SEC + TIME_EPS {
         return Err(mml_err(
             pos,
-            format!("再生時間は {} 秒以下にしてください", MAX_TOTAL_SEC as u32),
+            MmlReason::TotalDuration {
+                max: MAX_TOTAL_SEC as u32,
+            },
         ));
     }
     Ok(())
@@ -845,9 +849,6 @@ fn flush_last(st: &mut TrackState, notes: &mut [NoteEvent]) {
         st.last_dirty = false;
     }
 }
-
-const CHORD_TIE_MESSAGE: &str =
-    "`&` は和音とは組み合わせられません(長くしたいときは `^` を使ってください)";
 
 /// 命令列を実行して音を `notes` に積み、トラックの終了時刻(秒)を返す。
 /// 時間の積算は音符・休符ごとに行い、上限を超えた最初の音符・休符でエラーにして打ち切る。
@@ -891,13 +892,13 @@ fn run_track(
             Op::Octave(n) => st.octave = i32::from(*n),
             Op::OctaveUp => {
                 if st.octave >= 8 {
-                    return Err(mml_err(pos, "オクターブは 1〜8 です"));
+                    return Err(mml_err(pos, MmlReason::OctaveRange));
                 }
                 st.octave += 1;
             }
             Op::OctaveDown => {
                 if st.octave <= 1 {
-                    return Err(mml_err(pos, "オクターブは 1〜8 です"));
+                    return Err(mml_err(pos, MmlReason::OctaveRange));
                 }
                 st.octave -= 1;
             }
@@ -908,7 +909,7 @@ fn run_track(
             Op::VolumeDelta(delta) => {
                 let v = st.volume as i32 + delta;
                 if !(0..=15).contains(&v) {
-                    return Err(mml_err(pos, "音量は 0〜15 です"));
+                    return Err(mml_err(pos, MmlReason::VolumeRange));
                 }
                 st.volume = v as u32;
             }
@@ -922,7 +923,7 @@ fn run_track(
                 if let Some(p) = r {
                     if !st.reverb_kinds.contains(&p.decay_ms) {
                         if st.reverb_kinds.len() >= MAX_EFFECT_KINDS {
-                            return Err(mml_err(pos, REVERB_KINDS_MESSAGE));
+                            return Err(mml_err(pos, MmlReason::ReverbKinds));
                         }
                         st.reverb_kinds.push(p.decay_ms);
                     }
@@ -934,7 +935,7 @@ fn run_track(
                     let kind = (p.time_ms, p.feedback);
                     if !st.delay_kinds.contains(&kind) {
                         if st.delay_kinds.len() >= MAX_EFFECT_KINDS {
-                            return Err(mml_err(pos, DELAY_KINDS_MESSAGE));
+                            return Err(mml_err(pos, MmlReason::DelayKinds));
                         }
                         st.delay_kinds.push(kind);
                     }
@@ -945,19 +946,19 @@ fn run_track(
             Op::TupletEnd { .. } => st.tuplet_scale = 1.0,
             Op::Tie => {
                 if st.last_chord {
-                    return Err(mml_err(pos, CHORD_TIE_MESSAGE));
+                    return Err(mml_err(pos, MmlReason::TieWithChord));
                 }
                 if st.last_notes.is_empty() || st.tie_pos.is_some() {
-                    return Err(mml_err(pos, "`&` の前に音符が必要です"));
+                    return Err(mml_err(pos, MmlReason::TieBeforeRequired));
                 }
                 st.tie_pos = Some(pos);
             }
             Op::TieLen { len, dots } => {
                 if st.tie_pos.is_some() {
-                    return Err(mml_err(pos, "`&` の直後には `^` を置けません"));
+                    return Err(mml_err(pos, MmlReason::TieThenCaret));
                 }
                 if st.last_notes.is_empty() {
-                    return Err(mml_err(pos, "`^` の前に音符が必要です"));
+                    return Err(mml_err(pos, MmlReason::CaretNeedsNote));
                 }
                 let d = duration_sec(len.unwrap_or(st.len), *dots, st.tempo, st.tuplet_scale);
                 st.last_full += d;
@@ -967,7 +968,7 @@ fn run_track(
             }
             Op::Rest { len, dots } => {
                 if let Some(tp) = st.tie_pos {
-                    return Err(mml_err(tp, "`&` の後に音符が必要です"));
+                    return Err(mml_err(tp, MmlReason::TieNeedsNote));
                 }
                 st.t += duration_sec(len.unwrap_or(st.len), *dots, st.tempo, st.tuplet_scale);
                 flush_last(&mut st, notes);
@@ -985,7 +986,7 @@ fn run_track(
                 if st.tie_pos.take().is_some() {
                     let idx = st.last_notes[0];
                     if i32::from(notes[idx].midi) != midi {
-                        return Err(mml_err(pos, "`&` は同じ高さの音符どうしだけをつなげます"));
+                        return Err(mml_err(pos, MmlReason::TiePitchMismatch));
                     }
                     st.last_full += d;
                     notes[idx].duration_sec = gated(st.last_full, st.last_gate);
@@ -994,7 +995,12 @@ fn run_track(
                     let glide = glide_for(&st, notes, midi);
                     flush_last(&mut st, notes);
                     if notes.len() >= MAX_NOTES {
-                        return Err(mml_err(pos, format!("音符は {MAX_NOTES} 個までです")));
+                        return Err(mml_err(
+                            pos,
+                            MmlReason::TooManyNotes {
+                                max: MAX_NOTES as u32,
+                            },
+                        ));
                     }
                     notes.push(NoteEvent {
                         track,
@@ -1019,7 +1025,7 @@ fn run_track(
             }
             Op::ChordStart => {
                 if let Some(tp) = st.tie_pos {
-                    return Err(mml_err(tp, CHORD_TIE_MESSAGE));
+                    return Err(mml_err(tp, MmlReason::TieWithChord));
                 }
                 st.chord_octave = st.octave;
                 st.chord_notes.clear();
@@ -1034,7 +1040,12 @@ fn run_track(
                 st.last_notes.clear();
                 for &(midi, note_pos) in &st.chord_notes {
                     if notes.len() >= MAX_NOTES {
-                        return Err(mml_err(note_pos, format!("音符は {MAX_NOTES} 個までです")));
+                        return Err(mml_err(
+                            note_pos,
+                            MmlReason::TooManyNotes {
+                                max: MAX_NOTES as u32,
+                            },
+                        ));
                     }
                     notes.push(NoteEvent {
                         track,
@@ -1062,7 +1073,7 @@ fn run_track(
 
     flush_last(&mut st, notes);
     if let Some(tp) = st.tie_pos {
-        return Err(mml_err(tp, "`&` の後に音符が必要です"));
+        return Err(mml_err(tp, MmlReason::TieNeedsNote));
     }
     Ok(st.t)
 }
@@ -1074,7 +1085,7 @@ fn shared_tempo(tracks: &[Vec<Item>]) -> Result<u32, MmlError> {
     for it in tracks.iter().flatten() {
         if let Op::SharedTempo(n) = &it.op {
             if found.is_some() {
-                return Err(mml_err(it.pos, "`t=` は 1 回だけ書けます"));
+                return Err(mml_err(it.pos, MmlReason::TempoOnce));
             }
             found = Some(*n);
         }
@@ -1109,7 +1120,7 @@ fn strip_comments(text: &str) -> Result<Vec<Sym>, MmlError> {
             i += 2;
             loop {
                 if i + 1 >= chars.len() {
-                    return Err(mml_err(open, "`/*` が閉じていません"));
+                    return Err(mml_err(open, MmlReason::UnclosedComment));
                 }
                 if chars[i] == '*' && chars[i + 1] == '/' {
                     i += 2;
@@ -1191,7 +1202,7 @@ fn collect_macros(chars: &[Sym]) -> Result<(Vec<Sym>, Macros), MmlError> {
                 if macros.contains_key(&name) {
                     return Err(mml_err(
                         chars[i].1,
-                        format!("マクロ `${name}` は既に定義されています"),
+                        MmlReason::MacroRedefined { name: name.clone() },
                     ));
                 }
                 // 本体は、対になる `}` まで(本体の中の `{ }` は深さで数える)
@@ -1207,20 +1218,17 @@ fn collect_macros(chars: &[Sym]) -> Result<(Vec<Sym>, Macros), MmlError> {
                             }
                         }
                         ';' => {
-                            return Err(mml_err(chars[k].1, "マクロの中には `;` を書けません"));
+                            return Err(mml_err(chars[k].1, MmlReason::MacroSemicolon));
                         }
                         '$' if definition_head(chars, k).is_some() => {
-                            return Err(mml_err(chars[k].1, "マクロの中には定義を書けません"));
+                            return Err(mml_err(chars[k].1, MmlReason::MacroNestedDefinition));
                         }
                         _ => {}
                     }
                     k += 1;
                 }
                 if k >= chars.len() {
-                    return Err(mml_err(
-                        chars[open].1,
-                        "マクロの本体の `{` が閉じていません",
-                    ));
+                    return Err(mml_err(chars[open].1, MmlReason::MacroUnclosedBody));
                 }
                 macros.insert(name, chars[open + 1..k].to_vec());
                 i = k + 1;
@@ -1237,24 +1245,22 @@ fn collect_macros(chars: &[Sym]) -> Result<(Vec<Sym>, Macros), MmlError> {
 /// (`$ab` は `$a` + `b` ではなく、名前 `ab` と読まれる)。
 fn undefined_macro(pos: usize, name: &str, macros: &HashMap<String, Vec<Sym>>) -> MmlError {
     if name.is_empty() {
-        return mml_err(pos, "`$` の後にマクロの名前が必要です");
+        return mml_err(pos, MmlReason::MacroNameRequired);
     }
     let known = macros
         .keys()
         .filter(|k| name.starts_with(k.as_str()))
         .max_by_key(|k| k.len());
+    let name = name.to_string();
     match known {
         Some(k) => mml_err(
             pos,
-            format!(
-                "未定義のマクロ `${name}` です(`${k}` を使うなら、後ろの `{}` を空白で区切ってください)",
-                &name[k.len()..]
-            ),
+            MmlReason::MacroUndefinedPrefix {
+                name,
+                known: k.clone(),
+            },
         ),
-        None => mml_err(
-            pos,
-            format!("未定義のマクロ `${name}` です(定義は `$名前={{…}}` の形で書きます)"),
-        ),
+        None => mml_err(pos, MmlReason::MacroUndefined { name }),
     }
 }
 
@@ -1281,7 +1287,7 @@ fn expand_into(
             if stack.contains(&name) {
                 return Err(mml_err(
                     pos,
-                    format!("マクロ `${name}` が自分自身を呼んでいます"),
+                    MmlReason::MacroRecursion { name: name.clone() },
                 ));
             }
             if stack.is_empty() {
@@ -1291,7 +1297,9 @@ fn expand_into(
             if *uses > MAX_EXPANDED_SYMBOLS {
                 return Err(mml_err(
                     use_pos,
-                    format!("マクロの展開が {MAX_EXPANDED_SYMBOLS} 回を超えました"),
+                    MmlReason::MacroTooManyExpansions {
+                        max: MAX_EXPANDED_SYMBOLS as u32,
+                    },
                 ));
             }
             stack.push(name);
@@ -1303,7 +1311,9 @@ fn expand_into(
         if out.len() >= MAX_EXPANDED_SYMBOLS {
             return Err(mml_err(
                 use_pos,
-                format!("マクロを展開した文字数が {MAX_EXPANDED_SYMBOLS} を超えました"),
+                MmlReason::MacroExpandedTooLong {
+                    max: MAX_EXPANDED_SYMBOLS as u32,
+                },
             ));
         }
         out.push((c, pos));
@@ -1329,7 +1339,9 @@ pub fn parse(text: &str) -> Result<MmlScore, MmlError> {
     if total_chars > MAX_TEXT_CHARS {
         return Err(mml_err(
             MAX_TEXT_CHARS,
-            format!("MML は {MAX_TEXT_CHARS} 文字以下にしてください"),
+            MmlReason::TextTooLong {
+                max: MAX_TEXT_CHARS as u32,
+            },
         ));
     }
 
@@ -1352,7 +1364,7 @@ pub fn parse(text: &str) -> Result<MmlScore, MmlError> {
     let mut tracks: Vec<Vec<Item>> = Vec::new();
     for (seg, sep) in segments.into_iter().filter(|(s, _)| !s.is_empty()) {
         if tracks.len() >= MAX_TRACKS {
-            return Err(mml_err(sep, "トラックは 4 つまでです"));
+            return Err(mml_err(sep, MmlReason::TooManyTracks));
         }
         tracks.push(parse_track(seg, total_chars)?);
     }
@@ -1367,7 +1379,7 @@ pub fn parse(text: &str) -> Result<MmlScore, MmlError> {
     let track_count = tracks.len() as u8;
 
     if notes.is_empty() {
-        return Err(mml_err(0, "音符がありません"));
+        return Err(mml_err(0, MmlReason::NoNotes));
     }
     Ok(MmlScore {
         notes,
@@ -1381,11 +1393,10 @@ pub fn parse(text: &str) -> Result<MmlScore, MmlError> {
 pub fn validate_sound_choice(choice: &str) -> crate::error::Result<()> {
     if let Some(text) = choice.strip_prefix(SOUND_CHOICE_PREFIX) {
         parse(text).map_err(|e| {
-            Error::Invalid(format!(
-                "MML が不正です ({} 文字目): {}",
-                e.position + 1,
-                e.message
-            ))
+            Error::from(UiMessage::MmlInvalid {
+                position: e.position + 1,
+                reason: e.reason,
+            })
         })?;
     }
     Ok(())
@@ -1394,7 +1405,7 @@ pub fn validate_sound_choice(choice: &str) -> crate::error::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{MmlError, MmlScore, Timbre};
+    use crate::domain::{MmlError, MmlReason, MmlScore, Timbre, UiMessage};
 
     fn approx(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-9, "{a} != {b}");
@@ -1627,7 +1638,7 @@ mod tests {
         assert!(parse(&format!("c{}", " ".repeat(4999))).is_ok()); // ちょうど 5000 文字
         let e = must_fail(&format!("c{}", " ".repeat(5000)));
         assert_eq!(e.position, 5000);
-        assert!(e.message.contains("5000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TextTooLong { max: 5000 });
     }
 
     #[test]
@@ -1636,7 +1647,7 @@ mod tests {
         assert!(parse(&"c1".repeat(45)).is_ok());
         let e = must_fail(&"c1".repeat(46));
         assert_eq!(e.position, 90); // 46 個目の `c1`
-        assert!(e.message.contains("90 秒"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TotalDuration { max: 90 });
     }
 
     #[test]
@@ -1659,7 +1670,7 @@ mod tests {
         // 3001 個目の音符(繰り返し本体の `c`、`[` は 157 文字目、`c` は 158 文字目)で止まる。
         let e = must_fail(&format!("{base}[c]31"));
         assert_eq!(e.position, 158);
-        assert!(e.message.contains("3000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyNotes { max: 3000 });
     }
 
     #[test]
@@ -1670,7 +1681,7 @@ mod tests {
         // 2 本目のトラックの 31 個目で 3001 個目になる。`;` の後ろ(158〜)の `t255l64` 7 文字、`[` が 165、`c` が 166。
         let e = must_fail(&format!("{t0};t255l64[c]31"));
         assert_eq!(e.position, 166);
-        assert!(e.message.contains("3000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyNotes { max: 3000 });
     }
 
     #[test]
@@ -1685,7 +1696,12 @@ mod tests {
     fn unknown_characters_report_their_position() {
         let e = must_fail("c4 j");
         assert_eq!(e.position, 3);
-        assert!(e.message.contains('j'));
+        assert_eq!(
+            e.reason,
+            MmlReason::UnknownCharacter {
+                character: "j".into()
+            }
+        );
         assert_eq!(must_fail("c4 あ").position, 3);
     }
 
@@ -1711,10 +1727,19 @@ mod tests {
         assert!(validate_sound_choice("mml:c4d4").is_ok());
         assert!(matches!(
             validate_sound_choice("mml:"),
-            Err(crate::error::Error::Invalid(_))
+            Err(crate::error::Error::Localized(UiMessage::MmlInvalid {
+                reason: MmlReason::NoNotes,
+                ..
+            }))
         ));
         let err = validate_sound_choice("mml:j").unwrap_err();
-        assert!(err.to_string().contains("1 文字目"), "{err}");
+        assert!(
+            matches!(
+                err,
+                crate::error::Error::Localized(UiMessage::MmlInvalid { position: 1, .. })
+            ),
+            "{err}"
+        );
     }
 
     /// v1 の記法は、v2 でも同じ結果になる(新しい記号は v1 では構文エラーだったので、意味は変わらない)。
@@ -1912,7 +1937,7 @@ mod tests {
         // 3 つ目の `]`(位置 11)の展開が 9801 × 99 = 970,299 個になるところで止まる。
         let e = must_fail("[[[[c]99]99]99]99");
         assert_eq!(e.position, 11);
-        assert!(e.message.contains("命令"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyRepeatedOps { max: 500000 });
     }
 
     #[test]
@@ -1948,7 +1973,7 @@ mod tests {
         let text = format!("c[[{body}]99]99");
         let e = must_fail(&text);
         assert_eq!(e.position as usize, text.chars().count() - 3); // 外側の `]`
-        assert!(e.message.contains("命令"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyRepeatedOps { max: 500000 });
     }
 
     #[test]
@@ -2155,9 +2180,12 @@ mod tests {
     #[test]
     fn timbre_errors_report_where_to_look() {
         assert_eq!(must_fail("@15 c").position, 1); // 範囲外は数字の先頭
-        assert!(must_fail("@15 c").message.contains("0〜14"));
+        assert_eq!(
+            must_fail("@15 c").reason,
+            MmlReason::TimbreRange { max: 14 }
+        );
         assert_eq!(must_fail("@xyz c").position, 1); // 不明な名前は `@` の次
-        assert!(must_fail("@xyz c").message.contains("不明な音色"));
+        assert_eq!(must_fail("@xyz c").reason, MmlReason::UnknownTimbre);
         assert_eq!(must_fail("@bel c").position, 1); // 名前の途中までは一致しない
         assert_eq!(must_fail("@c").position, 1); // 音符名は音色名ではない
         assert_eq!(must_fail("c @").position, 2); // 末尾の `@`
@@ -2245,10 +2273,15 @@ mod tests {
         // 全トラックを先に構文解析するので、後ろのトラックの構文エラーが先に出る(エラーが 2 つあるときだけ)
         let e = must_fail("t32 [c1]99 ; j"); // 1 本目は 90 秒を超える
         assert_eq!(e.position, 13);
-        assert!(e.message.contains("不明な文字"), "{}", e.message);
+        assert_eq!(
+            e.reason,
+            MmlReason::UnknownCharacter {
+                character: "j".into()
+            }
+        );
         // エラーが 1 つなら、今までどおり実行時のエラー
         let e = must_fail("t32 [c1]99");
-        assert!(e.message.contains("90"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TotalDuration { max: 90 });
     }
 
     #[test]
@@ -2278,7 +2311,7 @@ mod tests {
         assert!(text.chars().count() <= MAX_TEXT_CHARS);
         let started = std::time::Instant::now();
         let e = must_fail(&text);
-        assert!(e.message.contains("1 回だけ"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TempoOnce);
         assert!(
             started.elapsed() < std::time::Duration::from_millis(500),
             "parse が {:?} かかった",
@@ -2379,7 +2412,7 @@ mod tests {
         let looped = format!("['{}']99", "c".repeat(100));
         let started = std::time::Instant::now();
         let e = must_fail(&looped);
-        assert!(e.message.contains("3000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyNotes { max: 3000 });
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 
@@ -2443,14 +2476,14 @@ mod tests {
         // 全トラックを先に構文解析するので、5 本目のトラック数のエラーも、1 本目の 90 秒超過より先に出る
         let e = must_fail("t32 [c1]99 ; c ; d ; e ; f");
         assert_eq!(e.position, 23); // 5 本目の手前の `;`
-        assert!(e.message.contains("4 つまで"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TooManyTracks);
     }
 
     #[test]
     fn shared_tempo_after_a_chord_is_rejected_and_the_message_names_chords() {
         let e = must_fail("'ce' t=60");
         assert_eq!(e.position, 5);
-        assert!(e.message.contains("和音"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::TempoAfterNote);
     }
 
     #[test]
@@ -2467,7 +2500,7 @@ mod tests {
         // `^` はトラックの最初には置けないので、`t=` の位置の検査には数えない(本当の原因の `^` を指す)
         let e = must_fail("^4 t=60");
         assert_eq!(e.position, 0);
-        assert!(e.message.contains("`^`"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::CaretNeedsNote);
         // 音符の後の `^` を挟んだ `t=` は、今までどおり `t=` の位置のエラー
         assert_eq!(must_fail("c ^4 t=60").position, 5);
         // 連符の中身の検査は、今までどおり `^` を数える(`c {^4}4` は通る)
@@ -2522,15 +2555,23 @@ mod tests {
         assert_eq!(must_parse("$a={o5} $a t=60 c"), must_parse("o5 t=60 c"));
         let e = must_fail("$a={o5} $at=60 c");
         assert_eq!(e.position, 8);
-        assert!(
-            e.message.contains("`$a`") && e.message.contains("`t`"),
-            "{}",
-            e.message
+        assert_eq!(
+            e.reason,
+            MmlReason::MacroUndefinedPrefix {
+                name: "at".into(),
+                known: "a".into()
+            }
         );
         // 区切らないと名前の一部になる
         let e = must_fail("$a={c} $ad");
         assert_eq!(e.position, 7);
-        assert!(e.message.contains("空白で区切って"), "{}", e.message);
+        assert_eq!(
+            e.reason,
+            MmlReason::MacroUndefinedPrefix {
+                name: "ad".into(),
+                known: "a".into()
+            }
+        );
     }
 
     #[test]
@@ -2557,10 +2598,22 @@ mod tests {
         assert_eq!(pos("$a={$b} $b={$a} $a"), 12); // 間接の再帰
         assert_eq!(pos("$a={o9} $a"), 5); // 本体の誤りは、定義の中の文字を指す
         assert_eq!(pos("/* あ */ $zzz"), 8); // コメントの後ろでも、元の位置
-        assert!(must_fail("$a={c} $ab").message.contains("空白で区切って"));
-        assert!(must_fail("c $zzz").message.contains("未定義"));
-        assert!(must_fail("$a={$a} $a").message.contains("自分自身"));
-        assert!(must_fail("c $").message.contains("名前"));
+        assert_eq!(
+            must_fail("$a={c} $ab").reason,
+            MmlReason::MacroUndefinedPrefix {
+                name: "ab".into(),
+                known: "a".into()
+            }
+        );
+        assert_eq!(
+            must_fail("c $zzz").reason,
+            MmlReason::MacroUndefined { name: "zzz".into() }
+        );
+        assert_eq!(
+            must_fail("$a={$a} $a").reason,
+            MmlReason::MacroRecursion { name: "a".into() }
+        );
+        assert_eq!(must_fail("c $").reason, MmlReason::MacroNameRequired);
     }
 
     #[test]
@@ -2574,7 +2627,7 @@ mod tests {
         assert!(big.chars().count() <= MAX_TEXT_CHARS);
         let started = std::time::Instant::now();
         let e = must_fail(&big);
-        assert!(e.message.contains("100000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::MacroExpandedTooLong { max: 100000 });
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
         // 入れ子が深い連鎖(300 段)は、スタックを使い切らずに展開できる
         let mut chain = String::from("$m0={c} ");
@@ -2600,7 +2653,7 @@ mod tests {
         assert!(text.chars().count() <= MAX_TEXT_CHARS);
         let started = std::time::Instant::now();
         let e = must_fail(&text);
-        assert!(e.message.contains("100000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::MacroTooManyExpansions { max: 100000 });
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 
@@ -2658,19 +2711,24 @@ mod tests {
     #[test]
     fn envelope_errors_report_where_to_look() {
         assert_eq!(must_fail("y c").position, 0); // 数字がない
-        assert!(must_fail("y c").message.contains("数値"));
+        assert_eq!(
+            must_fail("y c").reason,
+            MmlReason::NumberRequired {
+                command: "y".into()
+            }
+        );
         assert_eq!(must_fail("y10 c").position, 4); // 0 以外の 1 つ: 次の文字
-        assert!(must_fail("y10 c").message.contains("y0"));
+        assert_eq!(must_fail("y10 c").reason, MmlReason::EnvelopeUsage);
         assert_eq!(must_fail("y10,200,60 c").position, 11); // 4 つに足りない
         assert_eq!(must_fail("y10,200, c").position, 9); // カンマの後に数字がない(次の文字)
         assert_eq!(must_fail("y2001,0,0,0 c").position, 1); // 範囲外は数字の先頭
-        assert!(must_fail("y2001,0,0,0 c").message.contains("アタック"));
+        assert_eq!(must_fail("y2001,0,0,0 c").reason, MmlReason::AttackRange);
         assert_eq!(must_fail("y0,2001,0,0 c").position, 3);
-        assert!(must_fail("y0,2001,0,0 c").message.contains("ディケイ"));
+        assert_eq!(must_fail("y0,2001,0,0 c").reason, MmlReason::DecayRange);
         assert_eq!(must_fail("y0,0,101,0 c").position, 5);
-        assert!(must_fail("y0,0,101,0 c").message.contains("サステイン"));
+        assert_eq!(must_fail("y0,0,101,0 c").reason, MmlReason::SustainRange);
         assert_eq!(must_fail("y0,0,0,601 c").position, 7);
-        assert!(must_fail("y0,0,0,601 c").message.contains("リリース"));
+        assert_eq!(must_fail("y0,0,0,601 c").reason, MmlReason::ReleaseRange);
     }
 
     #[test]
@@ -2688,12 +2746,12 @@ mod tests {
         assert!(params_of("m1,1 c")[0].is_some());
         assert_eq!(must_fail("m c").position, 0);
         assert_eq!(must_fail("m5 c").position, 3); // 0 以外の 1 つ(次の文字)
-        assert!(must_fail("m5 c").message.contains("m0"));
+        assert_eq!(must_fail("m5 c").reason, MmlReason::VibratoUsage);
         assert_eq!(must_fail("m21,1 c").position, 1);
-        assert!(must_fail("m21,1 c").message.contains("速さ"));
+        assert_eq!(must_fail("m21,1 c").reason, MmlReason::VibratoSpeedRange);
         assert_eq!(must_fail("m0,5 c").position, 1); // 速さ 0 は範囲外
         assert_eq!(must_fail("m5,101 c").position, 3);
-        assert!(must_fail("m5,101 c").message.contains("深さ"));
+        assert_eq!(must_fail("m5,101 c").reason, MmlReason::VibratoDepthRange);
         assert_eq!(must_fail("m5,0 c").position, 3); // 深さ 0 は範囲外
     }
 
@@ -2707,7 +2765,7 @@ mod tests {
         assert_eq!(detune("k-100 c"), Some(-100));
         assert_eq!(detune("k12 k0 c"), None);
         assert_eq!(must_fail("k c").position, 0);
-        assert!(must_fail("k c").message.contains("数値"));
+        assert_eq!(must_fail("k c").reason, MmlReason::DetuneNumberRequired);
         assert_eq!(must_fail("k- c").position, 0); // 符号だけ
         assert_eq!(must_fail("k+ c").position, 0);
         assert_eq!(must_fail("k101 c").position, 1);
@@ -2767,25 +2825,24 @@ mod tests {
         ] {
             let e = must_fail(text);
             assert_eq!(e.position, 2, "{text}");
-            assert!(e.message.contains("和音の中"), "{text}: {}", e.message);
+            assert_eq!(e.reason, MmlReason::ChordForbiddenCommand, "{text}");
             // 和音の前に書くよう案内する
-            assert!(e.message.contains("和音の前"), "{text}: {}", e.message);
         }
         // 書けない命令以外は、今までの案内のまま
-        assert!(must_fail("'cw'4").message.contains("音符と"));
+        assert_eq!(must_fail("'cw'4").reason, MmlReason::ChordOnlyNotes);
     }
 
     #[test]
     fn too_many_numbers_are_reported_with_the_usage_message() {
         let e = must_fail("y1,2,3,4,5 c");
         assert_eq!(e.position, 8); // 5 つ目の数の前のカンマ
-        assert!(e.message.contains("4 つの数"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::EnvelopeUsage);
         let e = must_fail("y1,2,3,4, c");
         assert_eq!(e.position, 8); // 末尾のカンマ
-        assert!(e.message.contains("4 つの数"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::EnvelopeUsage);
         let e = must_fail("m5,30,2 c");
         assert_eq!(e.position, 5);
-        assert!(e.message.contains("2 つの数"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::VibratoUsage);
         // 4 つ・2 つちょうどなら通る
         assert!(params_of("y1,2,3,4 c")[0].is_some());
         assert!(params_of("m5,30 c")[0].is_some());
@@ -2842,10 +2899,15 @@ mod tests {
         assert_eq!(glides_of("p80 p200 c e")[1], glide(60, 200));
         let e = must_fail("p1001 c");
         assert_eq!(e.position, 1); // 数字の先頭
-        assert!(e.message.contains("1000"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::PortamentoRange { max: 1000 });
         let e = must_fail("p c");
         assert_eq!(e.position, 0);
-        assert!(e.message.contains("数値"), "{}", e.message);
+        assert_eq!(
+            e.reason,
+            MmlReason::NumberRequired {
+                command: "p".into()
+            }
+        );
     }
 
     #[test]
@@ -2998,15 +3060,15 @@ mod tests {
         assert_eq!(fx_of("x100,5000 c")[0].0, reverb(100, 5000));
         // 後から書いたものが効く
         assert_eq!(fx_of("x30,2000 x60,500 c")[0].0, reverb(60, 500));
-        for (text, position, word) in [
-            ("x0,2000 c", 1, "リバーブの量"),
-            ("x101,2000 c", 1, "リバーブの量"),
-            ("x30,99 c", 4, "残響の長さ"),
-            ("x30,5001 c", 4, "残響の長さ"),
+        for (text, position, reason) in [
+            ("x0,2000 c", 1, MmlReason::ReverbAmountRange),
+            ("x101,2000 c", 1, MmlReason::ReverbAmountRange),
+            ("x30,99 c", 4, MmlReason::ReverbLengthRange),
+            ("x30,5001 c", 4, MmlReason::ReverbLengthRange),
         ] {
             let e = must_fail(text);
             assert_eq!(e.position, position, "{text}");
-            assert!(e.message.contains(word), "{text}: {}", e.message);
+            assert_eq!(e.reason, reason, "{text}");
         }
     }
 
@@ -3015,16 +3077,16 @@ mod tests {
         assert_eq!(fx_of("z25,300,40 c")[0].1, delay(25, 300, 40));
         assert_eq!(fx_of("z1,50,0 c")[0].1, delay(1, 50, 0));
         assert_eq!(fx_of("z100,1000,90 c")[0].1, delay(100, 1000, 90));
-        for (text, position, word) in [
-            ("z0,300,40 c", 1, "ディレイの量"),
-            ("z101,300,40 c", 1, "ディレイの量"),
-            ("z25,49,40 c", 4, "間隔"),
-            ("z25,1001,40 c", 4, "間隔"),
-            ("z25,300,91 c", 8, "繰り返し"),
+        for (text, position, reason) in [
+            ("z0,300,40 c", 1, MmlReason::DelayAmountRange),
+            ("z101,300,40 c", 1, MmlReason::DelayAmountRange),
+            ("z25,49,40 c", 4, MmlReason::DelayIntervalRange),
+            ("z25,1001,40 c", 4, MmlReason::DelayIntervalRange),
+            ("z25,300,91 c", 8, MmlReason::DelayRepeatRange),
         ] {
             let e = must_fail(text);
             assert_eq!(e.position, position, "{text}");
-            assert!(e.message.contains(word), "{text}: {}", e.message);
+            assert_eq!(e.reason, reason, "{text}");
         }
     }
 
@@ -3034,22 +3096,28 @@ mod tests {
         for text in ["x c", "z c", "x", "z"] {
             let e = must_fail(text);
             assert_eq!(e.position, 0, "{text}");
-            assert!(e.message.contains("数値"), "{text}: {}", e.message);
+            assert_eq!(
+                e.reason,
+                MmlReason::NumberRequired {
+                    command: text[..1].into()
+                },
+                "{text}"
+            );
         }
         // 0 以外の単独の数 / 数が足りない: 足りなくなった位置(次の文字)
         let e = must_fail("x30 c");
         assert_eq!(e.position, 4);
-        assert!(e.message.contains("x0"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::ReverbUsage);
         let e = must_fail("z25 c");
         assert_eq!(e.position, 4);
-        assert!(e.message.contains("z0"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::DelayUsage);
         let e = must_fail("z25,300 c");
         assert_eq!(e.position, 8);
-        assert!(e.message.contains("3 つの数"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::DelayUsage);
         // 多すぎる: 余分なカンマの位置
         let e = must_fail("x30,2000,5 c");
         assert_eq!(e.position, 8);
-        assert!(e.message.contains("2 つの数"), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::ReverbUsage);
     }
 
     #[test]
@@ -3108,8 +3176,7 @@ mod tests {
         let text = "x30,500 c x30,1000 c x30,1500 c x30,2000 c x30,2500 c";
         let e = must_fail(text);
         assert_eq!(e.position as usize, text.rfind("x30,2500").unwrap());
-        assert!(e.message.contains("リバーブ"), "{}", e.message);
-        assert!(e.message.contains('4'), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::ReverbKinds);
         // x0 は数えない
         assert!(parse("x30,500 c x0 c x30,1000 c x30,1500 c x30,2000 c x0 c").is_ok());
         // ディレイは (間隔, 繰り返し) の組で数える。量だけが違うものは同じ種類
@@ -3117,8 +3184,7 @@ mod tests {
         let text = "z10,100,10 c z10,100,20 c z10,200,10 c z10,200,20 c z10,300,10 c";
         let e = must_fail(text);
         assert_eq!(e.position as usize, text.rfind("z10,300,10").unwrap());
-        assert!(e.message.contains("ディレイ"), "{}", e.message);
-        assert!(e.message.contains('4'), "{}", e.message);
+        assert_eq!(e.reason, MmlReason::DelayKinds);
         // リバーブとディレイは別に数える(4 + 4)
         assert!(parse(
             "x30,500 z10,100,10 c x30,1000 z10,100,20 c x30,1500 z10,200,10 c x30,2000 z10,200,20 c"

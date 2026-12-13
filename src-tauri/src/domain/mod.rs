@@ -41,7 +41,7 @@ pub use db_tls::{DbTls, DbTlsMode};
 pub use list::{SourceItem, UserList, UserListMembership};
 pub use locale::UiLocale;
 pub use mml::{
-    DelayParams, EnvelopeParams, Glide, MmlError, MmlParseResult, MmlScore, NoteEvent,
+    DelayParams, EnvelopeParams, Glide, MmlError, MmlParseResult, MmlReason, MmlScore, NoteEvent,
     ReverbParams, Timbre, TimbreParams, VibratoParams,
 };
 pub use mute::{MuteConfig, MutePeriod};

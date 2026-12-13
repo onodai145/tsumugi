@@ -1,6 +1,7 @@
 //! 画面に出す文章(Issue #782)。Rust はコードと引数だけを渡し、文言はフロントが持つ。
 //! 保存ファイル(予約投稿)にも入るので、`Deserialize` も持つ。
 
+use crate::domain::MmlReason;
 use crate::error::Error;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -195,6 +196,12 @@ pub enum UiMessage {
     },
     PngFinishFailed {
         detail: String,
+    },
+
+    // MML。`position` は画面に出す値(1 始まり)。
+    MmlInvalid {
+        position: u32,
+        reason: MmlReason,
     },
 
     /// ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す

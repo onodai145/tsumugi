@@ -4,6 +4,7 @@
   import { app, NOTIFY_SOUND_PRESETS } from "../../lib/store.svelte";
   import { commands, playNotifySound } from "../../lib/ipc";
   import { MML_PREFIX } from "../../lib/soundChoice";
+  import { mmlReasonText } from "../../lib/uiMessage";
   import { TIMBRE_LIST } from "../../lib/mmlTimbres";
   import { computeUsage, formatUsage, type ParsedUsage } from "../../lib/mmlUsage";
   import { MML_SAMPLES, type MmlSample } from "../../lib/mmlSamples";
@@ -90,7 +91,7 @@
             status = { kind: "ok", totalSec };
           } else {
             lastOk = null;
-            status = { kind: "error", position: r.error.position, message: r.error.message, text };
+            status = { kind: "error", position: r.error.position, message: mmlReasonText(r.error.reason), text };
           }
         } catch (e) {
           if (text !== mmlText) return;

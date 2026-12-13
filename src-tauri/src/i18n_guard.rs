@@ -88,7 +88,7 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
 ];
 /// まだ文言を移していないファイル。移したら消す。
-const PENDING: &[&str] = &["mml.rs"];
+const PENDING: &[&str] = &[];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {
