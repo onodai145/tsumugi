@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { app } from "../../lib/store.svelte";
-import { commands, events } from "../../lib/ipc";
+import { commands, events, type UiMessage } from "../../lib/ipc";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 const { default: SpeechSection } = await import("./SpeechSection.svelte");
 
 const ok = <T,>(data: T) => ({ status: "ok" as const, data });
-const err = (message: string) => ({ status: "error" as const, error: { kind: "invalid" as const, message } });
+const err = (message: UiMessage) => ({ status: "error" as const, error: { kind: "localized" as const, message } });
 
 beforeEach(() => {
   app.speech = { enabled: false, engine: "external", externalUrl: "", defaultVoiceId: "", speedScale: 1, volume: 1 };
@@ -56,13 +56,23 @@ describe("SpeechSection", () => {
     expect(getByTestId("speech-voice-option-2").textContent).toContain("四国めたん（ノーマル）");
   });
 
+  it("声の件数は、桁区切りせずに出す", async () => {
+    vi.spyOn(commands, "listSpeechVoices").mockResolvedValue(
+      ok(Array.from({ length: 1000 }, (_, i) => ({ id: String(i), label: `声${i}` }))),
+    );
+    const { getByTestId, findByTestId } = render(SpeechSection);
+    await fireEvent.input(getByTestId("speech-url"), { target: { value: "http://h:1" } });
+    await fireEvent.click(getByTestId("speech-connect-test"));
+    expect((await findByTestId("speech-connect-result")).textContent).toContain("声 1000 件");
+  });
+
   it("URL が空のあいだは、接続テストを押せない", () => {
     const { getByTestId } = render(SpeechSection);
     expect((getByTestId("speech-connect-test") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("接続できなかったら、理由を表示する", async () => {
-    vi.spyOn(commands, "listSpeechVoices").mockResolvedValue(err("SPEECH_ENGINE_UNREACHABLE: connect"));
+    vi.spyOn(commands, "listSpeechVoices").mockResolvedValue(err({ code: "speechUnreachable", detail: "connect" }));
     const { getByTestId, findByTestId } = render(SpeechSection);
     await fireEvent.input(getByTestId("speech-url"), { target: { value: "http://h:1" } });
     await fireEvent.click(getByTestId("speech-connect-test"));
@@ -109,10 +119,10 @@ describe("SpeechSection", () => {
   });
 
   it("試し聞きが失敗したら、理由を表示する", async () => {
-    vi.spyOn(commands, "testSpeech").mockResolvedValue(err("SPEECH_NO_VOICE"));
+    vi.spyOn(commands, "testSpeech").mockResolvedValue(err({ code: "speechNoVoice" }));
     const { getByTestId, findByText } = render(SpeechSection);
     await fireEvent.click(getByTestId("speech-try"));
-    expect(await findByText(/SPEECH_NO_VOICE/)).toBeTruthy();
+    expect(await findByText(/声が選ばれていません/)).toBeTruthy();
   });
 
   it("エンジンに繋がらない状態を表示する", () => {

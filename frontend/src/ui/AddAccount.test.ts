@@ -76,7 +76,7 @@ describe("AddAccount: 設定のインポート導線(Issue #544)", () => {
   it("検証に失敗したらエラーを表示し、取り込まない", async () => {
     vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({
       status: "error",
-      error: { kind: "invalid", message: "tsumugiの設定ファイルではありません" },
+      error: { kind: "localized", message: { code: "importNotSettingsFile" } },
     } as never);
     const importSpy = vi.spyOn(commands, "importSettings");
     render(AddAccount, { props: { reloadAfterImport: reload } });

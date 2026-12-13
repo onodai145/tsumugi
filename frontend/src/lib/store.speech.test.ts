@@ -42,7 +42,7 @@ describe("読み上げの設定(store)", () => {
 
   it("setSpeechSettings が拒否されたら、app.speech は変えず、エラーを投げる", async () => {
     const before = { ...app.speech };
-    invokeMock.mockRejectedValueOnce({ kind: "invalid", message: "URL の形式が正しくありません" });
+    invokeMock.mockRejectedValueOnce({ kind: "localized", message: { code: "speechUrlScheme" } });
     await expect(app.setSpeechSettings({ ...before, externalUrl: "ftp://x" })).rejects.toBeTruthy();
     expect(app.speech).toEqual(before);
   });

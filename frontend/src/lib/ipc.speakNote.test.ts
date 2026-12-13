@@ -20,7 +20,7 @@ describe("speakNote", () => {
   });
 
   it("コマンドが error を返しても例外を投げず、onError に渡す", async () => {
-    speak.mockResolvedValue({ status: "error", error: { kind: "invalid", message: "SPEECH_NO_VOICE" } });
+    speak.mockResolvedValue({ status: "error", error: { kind: "localized", message: { code: "speechNoVoice" } } });
     const onError = vi.fn();
     expect(() => speakNote("c1", "n1", "x", onError)).not.toThrow();
     await vi.waitFor(() => expect(onError).toHaveBeenCalled());

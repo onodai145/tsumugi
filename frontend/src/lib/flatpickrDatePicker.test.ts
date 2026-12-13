@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
 import { datePicker } from "./flatpickrDatePicker";
+import { setCurrentLocale } from "./locale.svelte";
 
 function mount(
   over: {
@@ -29,6 +30,7 @@ function stubUserAgent(ua: string) {
 }
 
 afterEach(() => {
+  setCurrentLocale("ja");
   document.body.innerHTML = "";
   vi.restoreAllMocks();
   // navigator 自身に定義したスタブを外し、jsdom 本来の getter(prototype 側)に戻す
@@ -102,5 +104,37 @@ describe("datePicker", () => {
     const got = onValueUpdate.mock.calls[0][0] as Date;
     expect(got.getHours()).toBe(9);
     expect(got.getMinutes()).toBe(45);
+  });
+});
+
+describe("datePicker と表示言語", () => {
+  const weekday = (fp: FlatpickrInstance) => fp.calendarContainer.querySelector(".flatpickr-weekday")?.textContent?.trim();
+  const firstMonth = (fp: FlatpickrInstance) =>
+    fp.calendarContainer.querySelector(".flatpickr-monthDropdown-month")?.textContent?.trim();
+
+  it("作成済みのカレンダーも、言語の切り替えに従う", () => {
+    const { fp, action } = mount();
+    expect(weekday(fp)).toBe("日");
+    expect(firstMonth(fp)).toBe("1月");
+
+    setCurrentLocale("en");
+    expect(weekday(fp)).toBe("Sun");
+    expect(firstMonth(fp)).toBe("January");
+
+    setCurrentLocale("ja");
+    expect(weekday(fp)).toBe("日");
+    expect(firstMonth(fp)).toBe("1月");
+    // 年→月の並び替えは、作り直しのあとも残る
+    const header = fp.calendarContainer.querySelector(".flatpickr-current-month")!;
+    expect(header.firstElementChild?.classList.contains("numInputWrapper")).toBe(true);
+    action.destroy();
+  });
+
+  it("destroy した後は、言語の切り替えで何もしない", () => {
+    const { fp, action } = mount();
+    const set = vi.spyOn(fp, "set");
+    action.destroy();
+    setCurrentLocale("en");
+    expect(set).not.toHaveBeenCalled();
   });
 });

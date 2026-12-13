@@ -115,12 +115,12 @@ describe("LocalModelCard", () => {
     vi.spyOn(commands, "getLocalModelStatus").mockResolvedValue(ok(info()));
     vi.spyOn(commands, "startLocalModelDownload").mockResolvedValue({
       status: "error",
-      error: { kind: "invalid", message: "LOCAL_UNSUPPORTED" },
+      error: { kind: "localized", message: { code: "translateUnsupported" } },
     } as never);
     const { findByTestId, getByTestId, queryByTestId, findByRole } = render(LocalModelCard);
     await fireEvent.click(await findByTestId("local-model-download"));
     await fireEvent.click(getByTestId("license-accept"));
-    expect((await findByRole("alert")).textContent).toContain("LOCAL_UNSUPPORTED");
+    expect((await findByRole("alert")).textContent).toContain("この環境では PLaMo による翻訳は使えません");
     expect(queryByTestId("license-dialog")).toBeNull();
   });
 
@@ -372,12 +372,12 @@ describe("LocalModelCard", () => {
     setNetwork({ transport: "cellular", metered: "metered" });
     vi.spyOn(commands, "startLocalModelDownload").mockResolvedValue({
       status: "error",
-      error: { kind: "invalid", message: "LOCAL_UNSUPPORTED" },
+      error: { kind: "localized", message: { code: "translateUnsupported" } },
     } as never);
     const { findByTestId, findByText, findByRole, queryByRole } = render(LocalModelCard);
     await fireEvent.click(await findByTestId("local-model-download"));
     await fireEvent.click(await findByText("ダウンロード", { selector: "[role=dialog] button" }));
-    expect((await findByRole("alert")).textContent).toContain("LOCAL_UNSUPPORTED");
+    expect((await findByRole("alert")).textContent).toContain("この環境では PLaMo による翻訳は使えません");
     expect(queryByRole("dialog")).toBeNull();
   });
 

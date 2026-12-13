@@ -927,7 +927,7 @@ export type Error =
 { kind: "db"; message: string } | 
 /**  入力・状態の不整合（未知の session_id、未登録アカウント等） */
 { kind: "invalid"; message: string } | 
-/**  画面の言語で表示する文章(Issue #782)。`Display` はログ用。 */
+/**  画面の言語で表示する文章(Issue #782)。`Display` はログ用で、画面と同じコードを出す。 */
 { kind: "localized"; message: UiMessage };
 
 /**  MVP=Keywords のみ。Phase 4 で Tql を有効化（filter/ast.rs の Query を保持）。 */
