@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // MediaGrid(サムネイル)とMediaViewer(フルスクリーン)の両方で使う、Vidstackの
   // デフォルトレイアウト(<media-video-layout>/<media-audio-layout>)を使わない自前の
   // コントロールバー。両者は「表示サイズが違うだけで構成・挙動は同一」のため、
@@ -220,7 +221,7 @@
            音声(variant="audio")では波形自体がシークバーを兼ねる(クリックで再生位置が
            飛ぶのはwavesurfer.js標準機能、上記attachWaveformのコメント参照)ため、
            二重のシークUIになるここは出さない。 -->
-      <media-time-slider class="media-seek" aria-label="シーク">
+      <media-time-slider class="media-seek" aria-label={t("media_seek")}>
         <div class="media-seek-track"></div>
         <div class="media-seek-fill"></div>
         <div class="media-seek-thumb"></div>
@@ -228,14 +229,14 @@
     {/if}
     <media-controls-group class="media-ctrl-row">
       <div class="media-ctrl-group-left">
-        <media-play-button class="media-ctrl-btn" aria-label="再生/一時停止">
+        <media-play-button class="media-ctrl-btn" aria-label={t("media_play_pause")}>
           <Play size={iconSize} class="media-icon-play" />
           <Pause size={iconSize} class="media-icon-pause" />
         </media-play-button>
         <!-- YouTubeデスクトップ版のようにミュートボタンにホバーした時だけ隣に音量スライダーが
              現れる形にする(常時横長スライダーを置くには幅の余裕がないため)。 -->
         <div class="media-vol-wrap">
-          <media-mute-button class="media-ctrl-btn" aria-label="ミュート切替">
+          <media-mute-button class="media-ctrl-btn" aria-label={t("media_mute_toggle")}>
             <Volume2 size={iconSize} class="media-icon-volume" />
             <VolumeX size={iconSize} class="media-icon-mute" />
           </media-mute-button>
@@ -243,7 +244,7 @@
                素のdivで構成する(types/elements/define/sliders/volume-slider-element.d.ts
                のdocコメント例どおり)。位置はホスト要素の--slider-fill CSS変数(0〜100%、
                現在の音量)で決まる。 -->
-          <media-volume-slider class="media-vol-slider" aria-label="音量">
+          <media-volume-slider class="media-vol-slider" aria-label={t("media_volume")}>
             <div class="media-vol-track"></div>
             <div class="media-vol-fill"></div>
             <div class="media-vol-thumb"></div>
@@ -255,14 +256,14 @@
              のJSDoc例どおり子要素なしの単体タグで使う)。size="compact"(MediaGrid)では
              サムネイルが窮屈になるため非表示にし、size="large"(MediaViewer)でのみ
              表示する(下記CSS参照)。 -->
-        <div class="media-time-group" aria-label="再生時間">
+        <div class="media-time-group" aria-label={t("media_time")}>
           <media-time type="current"></media-time>
           <span aria-hidden="true">/</span>
           <media-time type="duration"></media-time>
         </div>
       </div>
       <div class="media-ctrl-group-right">
-        <button class="media-ctrl-btn media-ctrl-btn-rate" onclick={cyclePlaybackRate} aria-label="再生速度">
+        <button class="media-ctrl-btn media-ctrl-btn-rate" onclick={cyclePlaybackRate} aria-label={t("media_speed")}>
           {playbackRate}x
         </button>
         {#if showFullscreenButton}
@@ -271,20 +272,20 @@
                data-active(フルスクリーン中か)・data-supported(環境でFullscreen APIが
                使えるか、未サポートなら下記CSSでボタン自体を非表示にする)は
                types/components/ui/buttons/fullscreen-button.d.ts参照。 -->
-          <media-fullscreen-button class="media-ctrl-btn" aria-label="フルスクリーン" use:reportFullscreenError>
+          <media-fullscreen-button class="media-ctrl-btn" aria-label={t("media_fullscreen")} use:reportFullscreenError>
             <Maximize size={iconSize} class="media-icon-fullscreen-enter" />
             <Minimize size={iconSize} class="media-icon-fullscreen-exit" />
           </media-fullscreen-button>
         {/if}
         {#if onExpand}
-          <button class="media-ctrl-btn" onclick={onExpand} aria-label="拡大表示">
+          <button class="media-ctrl-btn" onclick={onExpand} aria-label={t("media_enlarge")}>
             <Maximize2 size={iconSize} />
           </button>
         {/if}
         <button
           class="media-ctrl-btn"
           onclick={() => saveMediaToDisk(file.url, fileName(file), (e) => app.reportError(e))}
-          aria-label="保存"
+          aria-label={t("common_save")}
         >
           <Download size={iconSize} />
         </button>

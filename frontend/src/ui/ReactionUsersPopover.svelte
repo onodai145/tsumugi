@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { User } from "../bindings/tauri.gen";
   import Mfm from "../render/Mfm.svelte";
   import CustomEmoji from "../render/CustomEmoji.svelte";
@@ -65,11 +66,11 @@
 {#if !hideWhenEmpty}
   <div class="fixed z-[1010] min-w-[160px] max-w-[240px] max-h-[280px] overflow-y-auto rounded-md border border-border bg-muted p-1 shadow-[0_4px_16px_rgba(0,0,0,0.25)]" style={`left:${left}px;top:${top}px`}>
     {#if failed}
-      <div class="px-2 py-1.5 text-sm text-muted-foreground">取得に失敗しました</div>
+      <div class="px-2 py-1.5 text-sm text-muted-foreground">{t("note_reaction_users_failed")}</div>
     {:else if users === null}
-      <div class="px-2 py-1.5 text-sm text-muted-foreground">読み込み中…</div>
+      <div class="px-2 py-1.5 text-sm text-muted-foreground">{t("common_loading")}</div>
     {:else if users.length === 0}
-      <div class="px-2 py-1.5 text-sm text-muted-foreground">なし</div>
+      <div class="px-2 py-1.5 text-sm text-muted-foreground">{t("common_none")}</div>
     {:else}
       <ul class="m-0 list-none p-0">
         {#each users as u (u.id)}
@@ -102,7 +103,7 @@
         {/each}
       </ul>
       {#if moreCount > 0}
-        <div class="px-1.5 py-[3px] text-xs text-muted-foreground">他{moreCount}件</div>
+        <div class="px-1.5 py-[3px] text-xs text-muted-foreground">{t("note_reaction_users_more", { count: moreCount, shown: moreCount })}</div>
       {/if}
     {/if}
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import "cropperjs";
   import "vidstack/player/styles/base.css";
   import "vidstack/player";
@@ -493,7 +494,7 @@
   data-escape-layer
 >
   <div class="relative z-10 flex flex-none items-center justify-end p-[max(0.5rem,var(--safe-top))_max(0.5rem,var(--safe-right))_0.5rem_0.5rem]">
-    <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={(e) => { e.stopPropagation(); onclose(); }} aria-label="閉じる">
+    <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={(e) => { e.stopPropagation(); onclose(); }} aria-label={t("common_close")}>
       <X size={16} />
     </Button>
   </div>
@@ -518,7 +519,7 @@
         class="flex h-full w-full flex-none snap-start items-center justify-center"
         data-testid="media-page"
         onclick={(e) => onPageClick(e, item)}
-        aria-label={isRevealed(revealed, item, lowBandwidth) ? `${fileName(item)}を表示中` : undefined}
+        aria-label={isRevealed(revealed, item, lowBandwidth) ? t("media_viewing", { name: fileName(item) }) : undefined}
       >
         {#if !isRevealed(revealed, item, lowBandwidth)}
           <button
@@ -533,7 +534,7 @@
           </button>
         {:else if isImage(item)}
           {#if mediaLoadError[item.id]}
-            <p class="text-sm text-white">画像を読み込めませんでした</p>
+            <p class="text-sm text-white">{t("media_image_load_failed")}</p>
           {:else}
             <cropper-canvas class="h-full w-full touch-pan-x has-[cropper-image[translatable]]:touch-none" background="false">
               <cropper-image
@@ -564,7 +565,7 @@
           {/if}
         {:else if isVideo(item)}
           {#if mediaLoadError[item.id]}
-            <p class="text-sm text-white">動画を読み込めませんでした</p>
+            <p class="text-sm text-white">{t("media_video_load_failed")}</p>
           {:else}
             <div class="flex h-full w-full items-center justify-center p-4">
               <media-player
@@ -618,7 +619,7 @@
           {/if}
         {:else}
           {#if mediaLoadError[item.id]}
-            <p class="text-sm text-white">音声を読み込めませんでした</p>
+            <p class="text-sm text-white">{t("media_audio_load_failed")}</p>
           {:else}
             <div class="w-full max-w-md px-4">
               <media-player
@@ -646,7 +647,7 @@
       <button
         class="inline-flex size-9 items-center justify-center rounded-full border border-transparent bg-clip-padding bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:border-ring focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50"
         onclick={(e) => { e.stopPropagation(); goPrev(); }}
-        aria-label="前へ"
+        aria-label={t("common_prev")}
       >
         <ChevronLeft size={20} />
       </button>
@@ -660,7 +661,7 @@
       <button
         class="inline-flex size-9 items-center justify-center rounded-full border border-transparent bg-clip-padding bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:border-ring focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50"
         onclick={(e) => { e.stopPropagation(); goNext(); }}
-        aria-label="次へ"
+        aria-label={t("common_next")}
       >
         <ChevronRight size={20} />
       </button>
@@ -680,15 +681,15 @@
       class="relative z-10 flex flex-none items-center justify-center gap-1 p-[0.5rem_0.5rem_max(0.5rem,var(--safe-bottom))]"
       onclick={(e) => e.stopPropagation()}
       role="group"
-      aria-label="画像ツールバー"
+      aria-label={t("media_toolbar")}
     >
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => currentCropperImageEl?.$zoom(0.1)} aria-label="ズームイン"><ZoomIn size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => currentCropperImageEl?.$zoom(-0.1)} aria-label="ズームアウト"><ZoomOut size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = rotateCCW(imageTransform))} aria-label="左回転"><RotateCcw size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = rotateCW(imageTransform))} aria-label="右回転"><RotateCw size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = toggleFlipH(imageTransform))} aria-label="左右反転"><FlipHorizontal size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = toggleFlipV(imageTransform))} aria-label="上下反転"><FlipVertical size={16} /></Button>
-      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => saveMediaToDisk(current.url, fileName(current), (e) => app.reportError(e))} aria-label="ダウンロード"><Download size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => currentCropperImageEl?.$zoom(0.1)} aria-label={t("media_zoom_in")}><ZoomIn size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => currentCropperImageEl?.$zoom(-0.1)} aria-label={t("media_zoom_out")}><ZoomOut size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = rotateCCW(imageTransform))} aria-label={t("media_rotate_left")}><RotateCcw size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = rotateCW(imageTransform))} aria-label={t("media_rotate_right")}><RotateCw size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = toggleFlipH(imageTransform))} aria-label={t("media_flip_horizontal")}><FlipHorizontal size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => (imageTransform = toggleFlipV(imageTransform))} aria-label={t("media_flip_vertical")}><FlipVertical size={16} /></Button>
+      <Button variant="ghost" size="icon" class="text-white viewer-icon-btn hover:text-white" onclick={() => saveMediaToDisk(current.url, fileName(current), (e) => app.reportError(e))} aria-label={t("media_download")}><Download size={16} /></Button>
     </div>
   {/if}
 </div>

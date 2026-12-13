@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { Snippet } from "svelte";
   import { ArrowLeft, X } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
@@ -106,7 +107,7 @@
       <header
         class="flex h-[calc(3rem+var(--safe-top))] flex-none items-center gap-1 border-b border-border px-2 pt-[var(--safe-top)] font-semibold"
       >
-        <Button variant="ghost" size="icon" onclick={onclose} data-testid="modal-close" aria-label="戻る"
+        <Button variant="ghost" size="icon" onclick={onclose} data-testid="modal-close" aria-label={t("common_back")}
           ><ArrowLeft size={20} /></Button
         >
         <span class="min-w-0 truncate">{title}</span>

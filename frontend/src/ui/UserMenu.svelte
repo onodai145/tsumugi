@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // ProfileModal の「…」メニュー(Issue #545 / #546)。見た目と項目は NoteMenu に揃える。
   // 非同期処理とエラー表示は呼び出し側(ProfileModal)が持つ。ここは表示と選択だけ
   // (リストの取得とトグルの状態だけは、サブメニューの UserListsPanel が持つ)。
@@ -55,12 +56,12 @@
   } = $props();
 
   // Misskey Web の「ミュートする期限」と同じ選択肢(既定の無期限が先頭)。
-  const PERIODS: { value: MutePeriod; label: string }[] = [
-    { value: "indefinitely", label: "無期限" },
-    { value: "tenMinutes", label: "10分" },
-    { value: "oneHour", label: "1時間" },
-    { value: "oneDay", label: "1日" },
-    { value: "oneWeek", label: "1週間" },
+  const PERIODS: { value: MutePeriod; label: () => string }[] = [
+    { value: "indefinitely", label: () => t("profile_mute_indefinitely") },
+    { value: "tenMinutes", label: () => t("profile_mute_10min") },
+    { value: "oneHour", label: () => t("profile_mute_1hour") },
+    { value: "oneDay", label: () => t("profile_mute_1day") },
+    { value: "oneWeek", label: () => t("profile_mute_1week") },
   ];
 
   // "root": 項目の一覧 / "period": 期間の選択 / "lists": リストへの追加。同じパネルの中で切り替える。
@@ -80,65 +81,65 @@
     {#if muted === true}
       <button type="button" class={ITEM} onclick={onunmute}>
         <Eye size={16} />
-        ミュート解除
+        {t("profile_unmute")}
       </button>
     {:else if muted === false}
       <button type="button" class={ITEM} onclick={() => (view = "period")}>
         <EyeOff size={16} />
-        ミュート
+        {t("profile_mute")}
         <ChevronRight size={16} class="ml-auto" />
       </button>
     {/if}
     {#if renoteMuted === true}
       <button type="button" class={ITEM} onclick={onunrenotemute}>
         <Repeat2 size={16} />
-        リノートのミュートを解除
+        {t("profile_renote_unmute")}
       </button>
     {:else if renoteMuted === false}
       <button type="button" class={ITEM} onclick={onrenotemute}>
         <Repeat2 size={16} />
-        リノートをミュート
+        {t("profile_renote_mute")}
       </button>
     {/if}
     {#if blocking === true}
       <button type="button" class={ITEM} onclick={onunblock}>
         <Ban size={16} />
-        ブロック解除
+        {t("profile_unblock")}
       </button>
     {:else if blocking === false}
       <button type="button" class={ITEM} onclick={onblock}>
         <Ban size={16} />
-        ブロック
+        {t("profile_block")}
       </button>
     {/if}
     {#if loadLists && togglelist}
       <button type="button" class={ITEM} onclick={() => (view = "lists")}>
         <ListPlus size={16} />
-        リストに追加
+        {t("profile_list_add")}
         <ChevronRight size={16} class="ml-auto" />
       </button>
     {/if}
     {#if profileUrl}
       <button type="button" class={ITEM} onclick={onopen}>
         <ExternalLink size={16} />
-        ブラウザで開く
+        {t("common_open_in_browser")}
       </button>
     {/if}
     {#if onreport}
       <div class="my-1 h-px bg-border" role="separator"></div>
       <button type="button" class={DANGER_ITEM} onclick={onreport}>
         <Flag size={16} />
-        通報
+        {t("profile_report")}
       </button>
     {/if}
   {:else if view === "period"}
     <button type="button" class={ITEM} onclick={() => (view = "root")}>
       <ChevronLeft size={16} />
-      戻る
+      {t("common_back")}
     </button>
-    <span class="block px-2 py-1 text-xs text-muted-foreground">ミュートする期限</span>
+    <span class="block px-2 py-1 text-xs text-muted-foreground">{t("profile_mute_period")}</span>
     {#each PERIODS as period (period.value)}
-      <button type="button" class={ITEM} onclick={() => onmute(period.value)}>{period.label}</button>
+      <button type="button" class={ITEM} onclick={() => onmute(period.value)}>{period.label()}</button>
     {/each}
   {:else if loadLists && togglelist}
     <UserListsPanel load={loadLists} toggle={togglelist} onback={() => (view = "root")} />

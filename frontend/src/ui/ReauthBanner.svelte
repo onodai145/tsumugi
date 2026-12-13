@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { app } from "../lib/store.svelte";
   import { Button } from "$lib/components/ui/button";
   import { TriangleAlert } from "@lucide/svelte";
@@ -15,9 +16,9 @@
     data-testid="reauth-banner"
   >
     <TriangleAlert size={16} class="flex-none text-[var(--warning)]" />
-    <span class="min-w-0 flex-1">{app.needsLogin.size}件のアカウントは再認証が必要です</span>
+    <span class="min-w-0 flex-1">{t("common_reauth_needed", { count: app.needsLogin.size, shown: app.needsLogin.size })}</span>
     <Button variant="outline" size="xs" onclick={onOpenAccounts} data-testid="reauth-banner-open">
-      設定のアカウントを開く
+      {t("common_open_account_settings")}
     </Button>
   </div>
 {/if}

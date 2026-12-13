@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import { app } from "../lib/store.svelte";
   import { pushModalHistory } from "../lib/modalHistory";
@@ -6,10 +7,10 @@
   // 汎用の確認モーダル。深くネストされたコンポーネント(NoteCard等)から呼ばれても
   // content-visibility/containの包含ブロックを脱出できるよう portal で body 直下に置く。
   let {
-    title = "確認",
+    title,
     message,
     confirmLabel = "OK",
-    cancelLabel = "キャンセル",
+    cancelLabel,
     danger = false,
     // z-indexレイヤー規約: 基本はz-1000。CompletionPopover等、より前面に
     // 出す必要がある要素はz-1010を使う(CompletionPopover.svelte参照)。
@@ -70,10 +71,10 @@
     aria-modal="true"
     tabindex="-1"
   >
-    <header class="mb-2.5 font-semibold">{title}</header>
+    <header class="mb-2.5 font-semibold">{title ?? t("common_confirm")}</header>
     <p class="mb-4 mt-0 whitespace-pre-wrap text-sm text-foreground">{message}</p>
     <div class="flex justify-end gap-2">
-      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel}>{cancelLabel}</Button>
+      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel}>{cancelLabel ?? t("common_cancel")}</Button>
       <Button variant={danger ? "destructive" : "default"} size="sm" onclick={onConfirm}>{confirmLabel}</Button>
     </div>
   </div>

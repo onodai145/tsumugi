@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { MfmNode } from "mfm-js";
   import Self from "./MfmNode.svelte";
   import CustomEmoji from "./CustomEmoji.svelte";
@@ -173,7 +174,7 @@
     rel="noreferrer noopener"
   >
     <span class="mfm-search-query">{p.query}</span>
-    <span class="mfm-search-button"><Search size={14} />検索</span>
+    <span class="mfm-search-button"><Search size={14} />{t("common_search")}</span>
   </a>
 {:else if node.type === "plain"}
   <!-- 本家準拠: $[plain ...] 内は nyaize しない（disableNyaize） -->

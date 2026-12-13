@@ -73,7 +73,7 @@
           {#if a.id !== app.defaultAccountId()}
             <Button type="button" variant="outline" size="xs" onclick={() => makeDefault(a.id)}>{t("settings_accounts_set_default")}</Button>
           {/if}
-          <Button type="button" variant={needsLogin.has(a.id) ? "default" : "outline"} size="xs" onclick={() => onReauth(a)}>{t("settings_accounts_reauth")}</Button>
+          <Button type="button" variant={needsLogin.has(a.id) ? "default" : "outline"} size="xs" onclick={() => onReauth(a)}>{t("common_reauth")}</Button>
           <Button type="button" variant="outline" size="xs" onclick={() => (confirmId = a.id)}>{t("common_delete")}</Button>
         {/if}
       </li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { onMount } from "svelte";
   import type { Note, Clip } from "../bindings/tauri.gen";
   import { app } from "../lib/store.svelte";
@@ -62,7 +63,7 @@
 
   function copyText() {
     if (note.text) {
-      navigator.clipboard.writeText(note.text).catch((e) => console.error("本文のコピーに失敗しました", e));
+      navigator.clipboard.writeText(note.text).catch((e) => console.error(t("note_log_copy_failed"), e));
     }
     onclose();
   }
@@ -140,7 +141,7 @@
       onclose();
     } catch (e) {
       // creatingClip stays true so the create-row remains visible for retry
-      console.error("クリップ作成/追加に失敗しました", e);
+      console.error(t("note_log_clip_failed"), e);
     }
   }
 </script>
@@ -149,24 +150,24 @@
   {#if note.text}
     <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={copyText}>
       <Copy size={16} />
-      内容をコピー
+      {t("note_copy_text")}
     </button>
   {/if}
   {#if note.text && ontranslate && translatorAvailable}
     <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={translate}>
       <Languages size={16} />
-      {isLocalTranslateEngine(app.ui.translateEngine) ? "PLaMo で翻訳" : "翻訳"}
+      {isLocalTranslateEngine(app.ui.translateEngine) ? t("note_translate_plamo") : t("note_translate")}
     </button>
   {/if}
   {#if tabId && listNoteId}
     <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={fetchOlder}>
       <ArrowDownToLine size={16} />
-      この投稿より前を取得
+      {t("note_fetch_older")}
     </button>
   {/if}
   <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={toggleFavorite}>
     <Star size={16} />
-    {note.isFavoritedByMe ? "お気に入り解除" : "お気に入り登録"}
+    {note.isFavoritedByMe ? t("note_unfavorite") : t("note_favorite")}
   </button>
 
   <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -174,7 +175,7 @@
   <div class="relative" role="presentation" bind:this={clipRowEl} onmouseenter={openClipSubmenu}>
     <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={openClipSubmenu}>
       <Paperclip size={16} />
-      クリップに追加
+      {t("note_clip_add")}
       <ChevronRight size={16} class="ml-auto" />
     </button>
 
@@ -188,27 +189,27 @@
           <div class="flex gap-1 p-1">
             <input
               class="box-border min-w-0 flex-1 rounded-md border border-border bg-muted px-1.5 py-1 text-sm text-foreground"
-              placeholder="クリップ名"
+              placeholder={t("note_clip_name")}
               bind:value={newClipName}
               onkeydown={(e) => e.key === "Enter" && confirmCreateClip()}
             />
             <button type="button" class="rounded-md bg-primary px-2 py-1 text-sm text-primary-foreground disabled:cursor-default disabled:opacity-50" disabled={!newClipName.trim()} onclick={confirmCreateClip}>
-              作成
+              {t("common_create")}
             </button>
           </div>
         {:else}
           {#if clipsLoading}
-            <span class="block px-2 py-1.5 text-sm text-muted-foreground">読み込み中…</span>
+            <span class="block px-2 py-1.5 text-sm text-muted-foreground">{t("common_loading")}</span>
           {:else if clipsError}
-            <span class="block px-2 py-1.5 text-sm text-muted-foreground">読み込みに失敗しました</span>
+            <span class="block px-2 py-1.5 text-sm text-muted-foreground">{t("common_load_failed")}</span>
           {:else if clips && clips.length === 0}
-            <span class="block px-2 py-1.5 text-sm text-muted-foreground">クリップがありません</span>
+            <span class="block px-2 py-1.5 text-sm text-muted-foreground">{t("note_clip_empty")}</span>
           {:else if clips}
             {#each clips as clip (clip.id)}
               <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted" onclick={() => pickClip(clip)}>{clip.name}</button>
             {/each}
           {/if}
-          <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-primary hover:bg-muted" onclick={startCreateClip}>＋ 新規クリップを作成</button>
+          <button type="button" class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-primary hover:bg-muted" onclick={startCreateClip}>{t("note_clip_new")}</button>
         {/if}
       </div>
     {/if}
@@ -221,7 +222,7 @@
       onclick={requestDelete}
     >
       <Trash2 size={16} />
-      削除
+      {t("common_delete")}
     </button>
   {/if}
   {#if canUndoRenote}
@@ -231,7 +232,7 @@
       onclick={requestUndoRenote}
     >
       <Repeat2 size={16} />
-      Renote取り消し
+      {t("note_unrenote")}
     </button>
   {/if}
 </div>
@@ -241,9 +242,9 @@
        ConfirmDialogの既定z-1000より上に乗ってクリックを奪ってしまうため、
        それより高いz-1020を明示的に渡す(ConfirmDialog.svelte参照)。 -->
   <ConfirmDialog
-    title="投稿の削除"
-    message="この投稿を削除します。取り消せません。よろしいですか？"
-    confirmLabel="削除する"
+    title={t("note_delete_title")}
+    message={t("note_delete_confirm")}
+    confirmLabel={t("note_delete_action")}
     danger
     z={1020}
     onConfirm={confirmDelete}
@@ -252,9 +253,9 @@
 {/if}
 {#if confirmUndoRenoteOpen}
   <ConfirmDialog
-    title="Renoteの取り消し"
-    message="このRenoteを取り消しますか？"
-    confirmLabel="取り消す"
+    title={t("note_unrenote_title")}
+    message={t("note_unrenote_confirm")}
+    confirmLabel={t("note_unrenote_action")}
     danger
     z={1020}
     onConfirm={confirmUndoRenote}
