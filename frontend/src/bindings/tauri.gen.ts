@@ -299,7 +299,7 @@ export const commands = {
 	/**
 	 *  クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
 	 *  クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
-	 *  (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
+	 *  (画面は、このコマンドのコードつきエラーを「実質画像が無い/内部処理異常」として扱う)。
 	 */
 	readClipboardImage: () => typedError<ClipboardImage, Error>(__TAURI_INVOKE("read_clipboard_image")),
 	/**
@@ -309,7 +309,7 @@ export const commands = {
 	 *  このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
 	 *  持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
 	 *  ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
-	 *  (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
+	 *  (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` のコードつきエラーのような
 	 *  エラーシグナルにはしない)。
 	 */
 	readClipboardFiles: () => typedError<GrantedFile[], Error>(__TAURI_INVOKE("read_clipboard_files")),

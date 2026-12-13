@@ -13,6 +13,10 @@ use crate::api::notes::{
 };
 use crate::api::url_preview::fetch_url_preview as fetch_url_preview_api;
 use crate::api::users::search_users as api_search_users;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::commands::app::current_ui_locale;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::domain::UiLocale;
 use crate::domain::UiMessage;
 use crate::domain::{
     DriveFile, EmojiDef, Note, ReactionUser, SourceItem, Translation, UiPrefs, UrlPreview, User,
@@ -419,7 +423,7 @@ pub struct ClipboardImage {
 
 /// クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
 /// クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
-/// (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
+/// (画面は、このコマンドのコードつきエラーを「実質画像が無い/内部処理異常」として扱う)。
 #[tauri::command]
 #[specta::specta]
 pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
@@ -461,7 +465,7 @@ pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
 /// このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
 /// 持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
 /// ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
-/// (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
+/// (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` のコードつきエラーのような
 /// エラーシグナルにはしない)。
 #[tauri::command]
 #[specta::specta]
@@ -511,7 +515,7 @@ pub async fn read_clipboard_files(
                 return Ok(Vec::new());
             }
             Verdict::Confirm => {
-                if !confirm_paste(&app, &paths) {
+                if !confirm_paste(&app, &paths, current_ui_locale(&state)) {
                     return Ok(Vec::new());
                 }
             }
@@ -531,24 +535,22 @@ pub async fn read_clipboard_files(
 
 /// macOS: 持ち主を調べられないので、貼り付けるファイルの場所を見せて確認する。
 #[cfg(target_os = "macos")]
-fn confirm_paste(app: &AppHandle, paths: &[String]) -> bool {
+fn confirm_paste(app: &AppHandle, paths: &[String], locale: UiLocale) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let text = crate::native_text::native_text(locale);
     app.dialog()
-        .message(format!(
-            "次のファイルを添付しますか?\n\n{}",
-            paths.join("\n")
-        ))
-        .title("ファイルの貼り付け")
+        .message(format!("{}\n\n{}", text.paste_question, paths.join("\n")))
+        .title(text.paste_title)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "添付する".into(),
-            "やめる".into(),
+            text.paste_ok.into(),
+            text.paste_cancel.into(),
         ))
         .blocking_show()
 }
 
 /// macOS 以外では `Verdict::Confirm` は返らない。返ったときは、安全側に倒して拒否する。
 #[cfg(all(not(target_os = "macos"), desktop))]
-fn confirm_paste(_app: &AppHandle, _paths: &[String]) -> bool {
+fn confirm_paste(_app: &AppHandle, _paths: &[String], _locale: UiLocale) -> bool {
     false
 }
 

@@ -32,6 +32,19 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
     ("store/db.rs", Allowed::SqlComments, "SQL の中のコメント"),
     (
+        "native_text.rs",
+        Allowed::Literals(&[
+            "ファイルの貼り付け",
+            "次のファイルを添付しますか?",
+            "添付する",
+            "やめる",
+            "画像",
+            "動画",
+            "音声",
+        ]),
+        "`ja` の対応表。Rust が自分で表示する文言",
+    ),
+    (
         "store/scheduled_post_legacy.rs",
         Allowed::Literals(&[
             "投稿結果が不明です。投稿されたか確認してください",
@@ -75,7 +88,7 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
 ];
 /// まだ文言を移していないファイル。移したら消す。
-const PENDING: &[&str] = &["commands/mute.rs", "commands/note.rs", "mml.rs"];
+const PENDING: &[&str] = &["mml.rs"];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {

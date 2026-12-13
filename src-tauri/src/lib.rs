@@ -25,6 +25,7 @@ mod main_window;
 mod mcp;
 mod mml;
 mod mobile_intent;
+mod native_text;
 mod nav_guard;
 mod net_guard;
 mod network_status;
