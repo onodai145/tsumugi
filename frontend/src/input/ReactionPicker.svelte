@@ -1,6 +1,5 @@
 <script lang="ts">
   import { t } from "../lib/i18n";
-  import { formatNumber } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import UnicodeEmoji from "../render/UnicodeEmoji.svelte";
   import type { EmojiDef } from "../bindings/tauri.gen";
@@ -143,7 +142,7 @@
         <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">{t("picker_custom")}</h4>
         {#each customByCategory as group (group.category ?? "")}
           <details open={customByCategory.length <= 1}>
-            <summary class="cursor-pointer px-0.5 py-1 text-xs text-muted-foreground">{t("picker_category", { category: group.category ?? t("picker_category_misc"), count: group.emojis.length, shown: formatNumber(group.emojis.length) })}</summary>
+            <summary class="cursor-pointer px-0.5 py-1 text-xs text-muted-foreground">{t("picker_category", { category: group.category ?? t("picker_category_misc"), count: group.emojis.length, shown: group.emojis.length })}</summary>
             <div class="flex flex-wrap gap-0.5">
               {#each group.emojis as e (e.name)}
                 <button type="button" class="rounded-md p-1 text-lg leading-none hover:bg-accent" title={`:${e.name}:`} onclick={() => onpick(customEmojiKey(e.name))}>

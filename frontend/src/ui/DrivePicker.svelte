@@ -1,6 +1,5 @@
 <script lang="ts">
   import { t } from "../lib/i18n";
-  import { formatNumber } from "../lib/format";
   import { commands, unwrap } from "../lib/ipc";
   import { Check } from "@lucide/svelte";
   import type { DriveFile, SourceItem } from "../bindings/tauri.gen";
@@ -188,7 +187,7 @@
   {#if err}<p class="mt-2 flex-none text-sm break-words text-destructive">{err}</p>{/if}
 
   <div class="mt-3 flex flex-none items-center justify-between">
-    <span class="text-sm text-muted-foreground">{t("drive_selected", { count: selected.size, shown: formatNumber(selected.size) })}</span>
+    <span class="text-sm text-muted-foreground">{t("drive_selected", { count: selected.size, shown: selected.size })}</span>
     <Button type="button" variant="default" size="sm" disabled={selected.size === 0} onclick={confirm}
       >{t("drive_attach")}</Button
     >
