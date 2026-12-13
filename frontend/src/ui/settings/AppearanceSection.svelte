@@ -2,6 +2,7 @@
   import SaveBar from "./SaveBar.svelte";
   import { app } from "../../lib/store.svelte";
   import { t } from "../../lib/i18n";
+  import { normalizeUiLanguage, UI_LANGUAGES, type UiLanguage } from "../../lib/locale.svelte";
   import { PRESETS, THEME_VAR_KEYS, SYNTAX_VAR_KEYS } from "../../lib/theme";
   import { unicodeEmojiUrl, type EmojiStyle } from "../../lib/emoji";
   import type { CustomTheme, ThemeColors, CustomSyntaxTheme } from "../../bindings/tauri.gen";
@@ -46,11 +47,11 @@
     { id: "human", label: "全員を人間化" },
   ];
 
-  let uiLanguage = $state(app.ui.uiLanguage ?? "auto");
-  const uiLanguages = [
-    { id: "auto", label: () => t("settings_appearance_ui_language_auto") },
-    { id: "ja", label: () => t("settings_appearance_ui_language_ja") },
-  ];
+  let uiLanguage = $state(normalizeUiLanguage(app.ui.uiLanguage));
+  const uiLanguageLabels: Record<UiLanguage, () => string> = {
+    auto: () => t("settings_appearance_ui_language_auto"),
+    ja: () => t("settings_appearance_ui_language_ja"),
+  };
 
   const emojiStyles: { id: EmojiStyle; label: string }[] = [
     { id: "twemoji", label: "Twemoji" },
@@ -263,15 +264,15 @@
 <div id="field-appearance-ui-language" class="mb-3 flex flex-col gap-1.5 text-sm">
   <span class="text-muted-foreground">{t("settings_appearance_ui_language")}</span>
   <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
-    {#each uiLanguages as l (l.id)}
+    {#each UI_LANGUAGES as id (id)}
       <button
         type="button"
-        class={uiLanguage === l.id
+        class={uiLanguage === id
           ? "border-r border-border bg-primary px-3.5 py-1.5 text-sm text-primary-foreground last:border-r-0"
           : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground last:border-r-0"}
-        onclick={() => (uiLanguage = l.id)}
+        onclick={() => (uiLanguage = id)}
       >
-        {l.label()}
+        {uiLanguageLabels[id]()}
       </button>
     {/each}
   </div>

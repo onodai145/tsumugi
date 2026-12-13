@@ -4,12 +4,39 @@
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::path::Path;
 
-/// 日本語を直書きしてよいファイル(`src/` からの相対パスと理由)。
-const PERMANENT: &[(&str, &str)] = &[
-    ("main_window.rs", "起動時の設定の誤り(開発者向け)"),
-    ("store/db.rs", "SQL の中のコメント"),
+/// 直書きを許す範囲。ファイル全体は許さず、ここに当たるリテラルだけを許す。
+enum Allowed {
+    /// 挙げた文の一部を含むリテラル。
+    Literals(&'static [&'static str]),
+    /// 日本語が SQL の `--` コメントの中だけにあるリテラル。
+    SqlComments,
+}
+
+impl Allowed {
+    fn permits(&self, literal: &str) -> bool {
+        match self {
+            Allowed::Literals(parts) => parts.iter().any(|p| literal.contains(p)),
+            Allowed::SqlComments => literal
+                .lines()
+                .all(|line| !is_japanese(line.split("--").next().unwrap_or_default())),
+        }
+    }
+}
+
+/// 日本語を直書きしてよい箇所(`src/` からの相対パス、許す範囲、理由)。
+const PERMANENT: &[(&str, Allowed, &str)] = &[
+    (
+        "main_window.rs",
+        Allowed::Literals(&["設定にメインウィンドウがありません"]),
+        "起動時の設定の誤り(開発者向け)",
+    ),
+    ("store/db.rs", Allowed::SqlComments, "SQL の中のコメント"),
     (
         "tls.rs",
+        Allowed::Literals(&[
+            "プラットフォームの証明書検証器が初期化されていない",
+            "OS の CA 証明書を読み込めない",
+        ]),
         "起動前チェックと、ログにだけ出る TLS の初期化失敗",
     ),
 ];
@@ -212,6 +239,37 @@ fn japanese_punctuation_and_fullwidth_forms_count() {
 }
 
 #[test]
+fn permanent_exceptions_do_not_cover_other_literals() {
+    let literals = Allowed::Literals(&["許した文"]);
+    assert!(literals.permits("\"許した文です\""));
+    assert!(!literals.permits("\"別の文\""));
+
+    assert!(Allowed::SqlComments.permits("\"SELECT 1 -- 説明\nFROM t -- 説明\""));
+    assert!(!Allowed::SqlComments.permits("\"SELECT '値' -- 説明\""));
+    assert!(!Allowed::SqlComments.permits("\"SELECT 1 -- 説明\nWHERE a = '値'\""));
+}
+
+#[test]
+fn permanent_files_contain_only_the_permitted_literals() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for (file, allowed, _) in PERMANENT {
+        let literals = japanese_literals(&std::fs::read_to_string(root.join(file)).unwrap());
+        let unexpected: Vec<&String> = literals.iter().filter(|l| !allowed.permits(l)).collect();
+        assert!(
+            unexpected.is_empty(),
+            "{file} の日本語の直書き: {unexpected:?}"
+        );
+        if let Allowed::Literals(parts) = allowed {
+            let stale: Vec<&&str> = parts
+                .iter()
+                .filter(|p| !literals.iter().any(|l| l.contains(**p)))
+                .collect();
+            assert!(stale.is_empty(), "{file} の許可リストから消す: {stale:?}");
+        }
+    }
+}
+
+#[test]
 fn no_japanese_outside_the_allowlist() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();
@@ -219,7 +277,7 @@ fn no_japanese_outside_the_allowlist() {
     found.sort();
     let allowed: Vec<&str> = PERMANENT
         .iter()
-        .map(|(f, _)| *f)
+        .map(|(f, _, _)| *f)
         .chain(PENDING.iter().copied())
         .collect();
     let unexpected: Vec<&String> = found

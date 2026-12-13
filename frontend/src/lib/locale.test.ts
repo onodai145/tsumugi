@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import indexHtml from "../../index.html?raw";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
@@ -36,5 +37,36 @@ describe("refreshLocale", () => {
     await vi.advanceTimersByTimeAsync(LOCALE_TIMEOUT_MS);
     await expect(done).resolves.toBeUndefined();
     expect(localeState.current).toBe("ja");
+  });
+
+  it("打ち切った後に返っても反映する", async () => {
+    vi.useFakeTimers();
+    setCurrentLocale("xx");
+    let resolve!: (value: string) => void;
+    invokeMock.mockReturnValue(new Promise<string>((r) => (resolve = r)));
+    const done = refreshLocale();
+    await vi.advanceTimersByTimeAsync(LOCALE_TIMEOUT_MS);
+    await done;
+    expect(localeState.current).toBe("xx");
+    resolve("ja");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(localeState.current).toBe("ja");
+  });
+
+  it("古い呼び出しが後から返っても、新しい結果を残す", async () => {
+    const resolvers: ((value: string) => void)[] = [];
+    invokeMock.mockImplementation(() => new Promise<string>((r) => resolvers.push(r)));
+    const first = refreshLocale();
+    const second = refreshLocale();
+    resolvers[1]("new");
+    await second;
+    resolvers[0]("old");
+    await first;
+    expect(localeState.current).toBe("new");
+  });
+
+  it("言語が取れなくても、html の lang は既定の言語になる", () => {
+    const doc = new DOMParser().parseFromString(indexHtml, "text/html");
+    expect(doc.documentElement.lang).toBe(localeState.current);
   });
 });

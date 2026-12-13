@@ -14,7 +14,7 @@ const SKIP_DIRS = ["bindings", "i18n", "node_modules"];
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.isDirectory()) return SKIP_DIRS.includes(e.name) ? [] : sourceFiles(join(dir, e.name));
-    return /\.(ts|svelte|json)$/.test(e.name) && !/\.(test|d)\.ts$/.test(e.name) ? [join(dir, e.name)] : [];
+    return /\.(ts|svelte|json|css)$/.test(e.name) && !/\.(test|d)\.ts$/.test(e.name) ? [join(dir, e.name)] : [];
   });
 }
 
@@ -30,7 +30,13 @@ function tsLiterals(source: string): string[] {
   return out;
 }
 
-/// Svelte の地の文と、式の中の文字列(コメントは含まない)。
+/// CSS からコメントを除いた残り。文字列の中の `/*` はコメントとして扱わない。
+function cssLiterals(source: string): string[] {
+  const stringOrComment = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g;
+  return [source.replace(stringOrComment, (_, string: string | undefined) => string ?? "")];
+}
+
+/// Svelte の地の文と、式の中の文字列、`<style>` の中身(コメントは含まない)。
 function svelteLiterals(source: string): string[] {
   const out: string[] = [];
   const visit = (node: unknown): void => {
@@ -45,7 +51,9 @@ function svelteLiterals(source: string): string[] {
       if (!["leadingComments", "trailingComments", "comments", "parent"].includes(key)) visit(value);
     }
   };
-  visit(parse(source, { modern: true }));
+  const root = parse(source, { modern: true });
+  visit(root);
+  if (root.css) out.push(...cssLiterals(root.css.content.styles));
   return out;
 }
 
@@ -67,8 +75,8 @@ function jsonLiterals(source: string): string[] {
 
 function hasJapanese(path: string): boolean {
   const source = readFileSync(path, "utf-8");
-  const read = path.endsWith(".svelte") ? svelteLiterals : path.endsWith(".json") ? jsonLiterals : tsLiterals;
-  const literals = read(source);
+  const readers = { svelte: svelteLiterals, json: jsonLiterals, css: cssLiterals, ts: tsLiterals };
+  const literals = readers[path.slice(path.lastIndexOf(".") + 1) as keyof typeof readers](source);
   return literals.some((s) => JAPANESE.test(s));
 }
 
@@ -94,6 +102,16 @@ describe("日本語の直書き", () => {
 
   it("JSON の文字列も数える", () => {
     expect(jsonLiterals('{"a":[{"label":"ジングル","n":1}]}').some((s) => JAPANESE.test(s))).toBe(true);
+  });
+
+  it("style の中も数える(CSS のコメントは除く)", () => {
+    const has = (source: string) => svelteLiterals(source).some((s) => JAPANESE.test(s));
+    expect(has('<p>x</p><style>p::after { content: "日本語"; }</style>')).toBe(true);
+    expect(has("<p>x</p><style>/* 日本語 */ p { color: red; }</style>")).toBe(false);
+  });
+
+  it(".css のファイルも調べる", () => {
+    expect(sourceFiles(SRC).some((p) => p.endsWith("app.css"))).toBe(true);
   });
 
   it("コメントは数えない", () => {

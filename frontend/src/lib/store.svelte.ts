@@ -2,6 +2,7 @@
 // Rust からの columnNote / columnNotification / columnConnectionState を購読して更新する。
 import { commands, events, playNotifySound, speakNote, unwrap, unwrapAcc, formatError, ForbiddenError, vibrate } from "./ipc";
 import { refreshLocale } from "./refreshLocale";
+import { normalizeUiLanguage } from "./locale.svelte";
 import type { GrantedFile } from "./ipc";
 import {
   DEFAULT_SPEECH_SETTINGS,
@@ -386,7 +387,7 @@ class AppStore {
         avatarRadius: ui.avatarRadius ?? 20,
         uiScale: normalizeUiScale(ui.uiScale),
         customCss: ui.customCss ?? "",
-        uiLanguage: ui.uiLanguage ?? "auto",
+        uiLanguage: normalizeUiLanguage(ui.uiLanguage),
       };
       this.#applyTheme(this.ui.theme);
       this.#applySyntaxTheme(this.ui.codeHighlightTheme ?? "auto", this.ui.customSyntaxThemes ?? []);
@@ -1973,9 +1974,10 @@ class AppStore {
         avatarRadius: prefs.avatarRadius ?? 20,
         uiScale: normalizeUiScale(prefs.uiScale),
         customCss: prefs.customCss ?? "",
-        uiLanguage: prefs.uiLanguage ?? "auto",
+        uiLanguage: normalizeUiLanguage(prefs.uiLanguage),
       };
-      if ("uiLanguage" in delta) await refreshLocale();
+      // 待たない。言語の取得が遅くても、テーマやフォントの反映を止めない。
+      if ("uiLanguage" in delta) void refreshLocale();
       if (!applyEffects) return;
       this.#applyTheme(prefs.theme);
       this.#applySyntaxTheme(prefs.codeHighlightTheme ?? "auto", this.ui.customSyntaxThemes ?? []);
