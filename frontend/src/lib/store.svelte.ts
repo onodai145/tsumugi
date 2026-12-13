@@ -66,6 +66,7 @@ import { applyThemeColors, applySyntaxColors, findPreset, parseThemeRef } from "
 import { applyCustomCss } from "./customCss";
 import { isMobilePlatform } from "./platform";
 import { adjacentColumnId, canMoveAdjacentColumn, type AdjacentDirection } from "./swipeNav";
+import { t } from "./i18n";
 
 /// `updateUiPrefs` の引数。オブジェクトは変更したいキーだけ。関数は、実行時点の最新の値を受け取って
 /// 変更したいキーを返す(最新の値から派生する更新や、条件付きの更新に使う。空のオブジェクトを返すと何もしない)。
@@ -415,7 +416,7 @@ class AppStore {
           this.#logFailure(e);
         }
       }
-      this.#log("success", "起動完了");
+      this.#log("success", t("log_boot_done"));
     } catch (e) {
       this.#logFailure(e);
     } finally {
@@ -454,8 +455,8 @@ class AppStore {
     const expired = all.filter((n) => n.status === "expired").length;
     const failed = all.filter((n) => n.status === "failed").length;
     if (expired + failed === 0) return;
-    const parts = [expired > 0 ? `期限切れ ${expired} 件` : "", failed > 0 ? `失敗 ${failed} 件` : ""].filter(Boolean);
-    this.#log("error", `予約投稿が投稿されないまま残っています(${parts.join("、")})。予約一覧で確認してください`);
+    const parts = [expired > 0 ? t("log_scheduled_expired", { count: expired, shown: expired }) : "", failed > 0 ? t("log_scheduled_failed", { count: failed, shown: failed }) : ""].filter(Boolean);
+    this.#log("error", t("log_scheduled_left", { parts: parts.join(t("common_list_separator")) }));
   }
 
   /// 設定の上限に従ってノートキャッシュから古いノートを削除する（Issue #6）。失敗しても
@@ -464,9 +465,9 @@ class AppStore {
   async #pruneNoteCache() {
     try {
       const deleted = await unwrap(commands.pruneNoteCache());
-      if (deleted > 0) this.#log("info", `ノートキャッシュを削除: ${deleted}件`);
+      if (deleted > 0) this.#log("info", t("log_cache_pruned", { count: deleted, shown: deleted }));
     } catch (e) {
-      this.#log("warn", `ノートキャッシュ削除に失敗: ${String(e)}`);
+      this.#log("warn", t("log_cache_prune_failed", { error: String(e) }));
     }
   }
 
@@ -479,7 +480,7 @@ class AppStore {
       this.updateAvailable = latest;
       if (latest && this.#loggedUpdateVersion !== latest.version) {
         this.#loggedUpdateVersion = latest.version;
-        this.#log("info", `新しいバージョン v${latest.version} が公開されています`);
+        this.#log("info", t("log_update_available", { version: latest.version }));
       }
     } catch {
       // オフライン等での失敗は静かに無視する（バックグラウンドの補助チェックのため）
@@ -1094,7 +1095,7 @@ class AppStore {
     if (prev !== undefined && this.logs.some((l) => l.id === prev)) return;
     const acc = this.accounts.find((a) => a.id === accountId);
     const who = acc ? `@${acc.username}@${acc.host}` : accountId;
-    this.#log("error", `認証に失敗しました: ${who} のトークンが失効している可能性があります`, accountId);
+    this.#log("error", t("log_auth_failed", { account: who }), accountId);
     this.#authErrorLogId.set(accountId, this.#logSeq);
   }
 
@@ -1113,9 +1114,9 @@ class AppStore {
       this.#logAuthError(tab.accountId);
     } else if (p.state === "reconnecting") {
       this.#wasReconnecting.add(p.columnId);
-      this.#log("warn", `再接続中: ${name}`);
+      this.#log("warn", t("log_reconnecting", { name }));
     } else if (p.state === "connected" && this.#wasReconnecting.delete(p.columnId)) {
-      this.#log("success", `再接続しました: ${name}`);
+      this.#log("success", t("log_reconnected", { name }));
     }
   }
 
@@ -1143,7 +1144,7 @@ class AppStore {
         const wantsDesktop = !isOwn && this.notify.desktop && tab.notifyDesktop;
         const wantsSound = !isOwn && this.notify.sound && tab.notifySound;
         if ((wantsDesktop || wantsSound) && this.#markNotified(`note:${e.payload.note.id}`)) {
-          this.#logDebug(`新着ノート通知を発火: desktop=${wantsDesktop} sound=${wantsSound} (${tabName(tab)})`);
+          this.#logDebug(t("log_notify_note", { desktop: String(wantsDesktop), sound: String(wantsSound), tab: tabName(tab) }));
           if (wantsDesktop) void this.#osNotifyNote(tab, e.payload.note);
           if (wantsSound) this.#playTabSound(tab);
         }
@@ -1154,7 +1155,7 @@ class AppStore {
           column: tab.speech,
         });
         if (speechText && this.#markSpoken(e.payload.note.id)) {
-          speakNote(tab.id, e.payload.note.id, speechText, (err) => this.#logDebug(`読み上げの依頼に失敗: ${String(err)}`));
+          speakNote(tab.id, e.payload.note.id, speechText, (err) => this.#logDebug(t("log_speak_failed", { error: String(err) })));
         }
       }),
     );
@@ -1177,7 +1178,7 @@ class AppStore {
       await events.speechStatusChanged.listen((e) => {
         this.speechStatus = e.payload.status;
         if (e.payload.status.type === "error") {
-          this.#log("warn", `読み上げ: エンジンに接続できません(${e.payload.status.message})`);
+          this.#log("warn", t("log_speech_unreachable", { message: e.payload.status.message }));
         }
       }),
     );
@@ -1215,7 +1216,7 @@ class AppStore {
         // 通知の到着タイミングを Backstage に残す。接続断→再接続のログと突き合わせれば
         // 「通知が謎のタイミングで届く」系の問題を後から追いやすくなる。
         const who = n.user ? `@${n.user.username}` : "";
-        this.#log("info", `通知を受信: ${n.type}${who ? ` ${who}` : ""} (${tabName(tab)})`);
+        this.#log("info", t("log_notification_received", { subject: who ? `${n.type} ${who}` : n.type, tab: tabName(tab) }));
         // 発火条件は「設定→通知のグローバルスイッチ」と「このタブの通知設定」の両方がON。
         // デスクトップ通知 / 音は「通知IDでグローバルに1回だけ」。通知カラムが複数あると
         // 同じ通知が各カラムに届くため、ここで重複を弾く（このタブが望まない場合は
@@ -1225,7 +1226,7 @@ class AppStore {
         const wantsDesktop = this.notify.desktop && tab.notifyDesktop;
         const wantsSound = this.notify.sound && tab.notifySound;
         if ((wantsDesktop || wantsSound) && this.#markNotified(n.id)) {
-          this.#logDebug(`通知を発火: desktop=${wantsDesktop} sound=${wantsSound} (${tabName(tab)})`);
+          this.#logDebug(t("log_notify_fired", { desktop: String(wantsDesktop), sound: String(wantsSound), tab: tabName(tab) }));
           if (wantsDesktop) void this.#osNotify(n);
           if (wantsSound) this.#playTabSound(tab);
         }
@@ -1235,13 +1236,13 @@ class AppStore {
     );
     this.#unlisten.push(
       await events.scheduledPostPosted.listen(() => {
-        this.#log("success", "予約投稿を投稿しました");
+        this.#log("success", t("log_scheduled_posted"));
         this.scheduledPostTick++;
       }),
     );
     this.#unlisten.push(
       await events.scheduledPostFailed.listen((e) => {
-        this.#log("error", `予約投稿を投稿できませんでした: ${e.payload.message}`);
+        this.#log("error", t("log_scheduled_post_failed", { message: e.payload.message }));
         this.scheduledPostTick++;
       }),
     );
@@ -1393,10 +1394,10 @@ class AppStore {
     const existingIdx = this.accounts.findIndex((a) => a.id === account.id);
     if (existingIdx === -1) {
       this.accounts = [...this.accounts, account];
-      this.#log("success", `アカウントを追加: @${account.username}@${account.host}`);
+      this.#log("success", t("log_account_added", { username: account.username, host: account.host }));
     } else {
       this.accounts = this.accounts.map((a, i) => (i === existingIdx ? account : a));
-      this.#log("success", `再認証しました: @${account.username}@${account.host}`);
+      this.#log("success", t("log_account_reauthed", { username: account.username, host: account.host }));
     }
     this.#clearNeedsLogin(account.id); // 認証が通ったので、通信の対象に戻す
     this.#authErrorLogId.delete(account.id); // 再認証したのにまた失敗したら、ログをもう一度出す
@@ -1424,17 +1425,17 @@ class AppStore {
       if (!options.quiet && (result.blockedUsers > 0 || result.wordRules > 0)) {
         this.#log(
           "info",
-          `サーバのミュート/ブロックを同期: ユーザ${result.blockedUsers}件・ワード${result.wordRules}件`,
+          t("log_server_mutes_synced", { users: result.blockedUsers, words: result.wordRules }),
         );
       }
       this.#applyMuteSync(accountId, seq, result.nextExpiryAt);
       return "ok";
     } catch (e) {
       if (e instanceof ForbiddenError) {
-        this.#log("warn", "サーバミュート同期: 権限不足。再認証してください", e.accountId);
+        this.#log("warn", t("log_server_mutes_forbidden"), e.accountId);
         return "forbidden";
       }
-      this.#log("warn", `サーバミュート同期に失敗: ${String(e)}`);
+      this.#log("warn", t("log_server_mutes_failed", { error: String(e) }));
       return "failed";
     }
   }
@@ -1506,7 +1507,7 @@ class AppStore {
         const updated = r.value;
         this.accounts = this.accounts.map((a) => (a.id === updated.id ? updated : a));
       } else {
-        this.#log("warn", `インスタンス情報の取得に失敗: ${String(r.reason)}`);
+        this.#log("warn", t("log_instance_info_failed", { error: String(r.reason) }));
       }
     }
   }
@@ -1519,7 +1520,7 @@ class AppStore {
     for (const t of this.#allTabs().filter((t) => t.accountId === accountId)) {
       await this.closeTab(t.id);
     }
-    this.#log("info", `アカウントを削除: ${acc ? `@${acc.username}@${acc.host}` : accountId}`);
+    this.#log("info", t("log_account_removed", { account: acc ? `@${acc.username}@${acc.host}` : accountId }));
   }
 
   /// タブを追加する。`groupId` を指定するとそのカラムに、None なら新しいカラムを作る。
@@ -1555,7 +1556,7 @@ class AppStore {
       this.#captureInitial(opened.column.id, opened.notes);
       const name = title?.trim();
       if (name) await this.renameTab(tab.id, name);
-      this.#log("success", `カラムを追加: ${name || kindLabel(kind)}`);
+      this.#log("success", t("log_column_added", { name: name || kindLabel(kind) }));
       return tab;
     } catch (e) {
       this.#logFailure(e);
@@ -1594,7 +1595,7 @@ class AppStore {
         tab.state = "connecting";
       }
       this.#captureInitial(tabId, opened.notes);
-      this.#log("success", `タブを更新: ${opened.column.title || kindLabel(kind)}`);
+      this.#log("success", t("log_tab_updated", { name: opened.column.title || kindLabel(kind) }));
     } finally {
       this.#holding.delete(tabId);
       this.#flushPending(tabId);
@@ -1928,7 +1929,7 @@ class AppStore {
     await unwrap(commands.setNotify(config));
     this.notify = config;
     prewarmSoundChoice(config.soundChoice ?? "");
-    this.#log("info", "通知設定を保存しました");
+    this.#log("info", t("log_notify_saved"));
   }
 
   #uiPrefsQueue: Promise<void> = Promise.resolve();
@@ -1986,7 +1987,7 @@ class AppStore {
       this.#applyUiScale(this.ui.uiScale);
       this.#applyMediaThumbnailHeight(this.ui.mediaThumbnailHeight ?? 200);
       this.#applyCustomCss();
-      this.#log("info", "表示設定を保存しました");
+      this.#log("info", t("log_ui_saved"));
     };
     const result = this.#uiPrefsQueue.then(run);
     // 失敗は呼び出し元にだけ返し、後続の保存は止めない。
@@ -2026,7 +2027,7 @@ class AppStore {
   /// キーバインドの上書きを保存（他の表示設定は据え置き）。
   async setKeymap(overrides: Record<string, string>) {
     await this.#enqueueUiPrefs({ keymap: overrides }, false);
-    this.#log("info", "キー割り当てを更新しました");
+    this.#log("info", t("log_keys_saved"));
   }
 
   /// リアクションピッカーのピン留め絵文字リストを丸ごと差し替える（Issue #19、設定→リアクションで編集）。
@@ -2206,7 +2207,7 @@ class AppStore {
       this.#bgVideoSourcePath = path;
       this.#bgVideoEl.src = blobUrl;
     } catch (e) {
-      this.#log("warn", `背景動画の読み込みに失敗しました: ${String(e)}`);
+      this.#log("warn", t("log_bg_video_failed", { error: String(e) }));
     }
   }
 
@@ -2238,7 +2239,7 @@ class AppStore {
     } catch (e) {
       // 失敗を記録に残すと再試行されなくなるため、まだ自分のパスなら記録を戻す。
       if (this.#bgImageSourcePath === path) this.#bgImageSourcePath = null;
-      this.#log("warn", `背景画像の読み込みに失敗しました: ${String(e)}`);
+      this.#log("warn", t("log_bg_image_failed", { error: String(e) }));
     }
   }
 
@@ -2266,7 +2267,7 @@ class AppStore {
     this.#appliedUiScale = normalized;
     applyUiScale(normalized).catch((e) => {
       if (this.#appliedUiScale === normalized) this.#appliedUiScale = null;
-      this.#log("warn", `UIスケールを適用できませんでした: ${formatError(e)}`);
+      this.#log("warn", t("log_ui_scale_failed", { error: formatError(e) }));
     });
   }
 
@@ -2296,22 +2297,22 @@ class AppStore {
   /// 通知音を鳴らす。MML の生成に失敗して beep で代替した場合は、理由をデバッグログに残す。
   #playTabSound(tab: TabView) {
     playNotifySound(this.#resolveSoundChoice(tab), (e) =>
-      this.#logDebug(`通知音の生成に失敗したため beep で代替します: ${String(e)}`),
+      this.#logDebug(t("log_sound_fallback", { error: String(e) })),
     );
   }
 
   async #osNotify(n: Notification) {
     const actor = n.user ? (n.user.name ?? n.user.username) : "";
-    const title = `${actor} ${notifActionLabel(n.type)}`.trim();
+    const title = notifTitle(n.type, actor);
     const body = n.note?.text ?? (n.reaction ?? "");
-    await this.#osNotifyRaw(title || "通知", body);
+    await this.#osNotifyRaw(title || t("lib_notify_title_fallback"), body);
   }
 
   /// タブ(通知種別以外)に新着ノートが届いたときのOS通知。
   async #osNotifyNote(tab: TabView, note: Note) {
     const actor = note.user.name ?? note.user.username;
-    const title = `${actor}（${tabName(tab)}）`;
-    const body = note.text ?? (note.cw ? `CW: ${note.cw}` : note.files.length > 0 ? "(添付ファイル)" : "");
+    const title = t("lib_notify_note_title", { actor, tab: tabName(tab) });
+    const body = note.text ?? (note.cw ? `CW: ${note.cw}` : note.files.length > 0 ? t("lib_notify_note_attachment") : "");
     await this.#osNotifyRaw(title, body);
   }
 
@@ -2338,7 +2339,7 @@ class AppStore {
         return stripped === x.note ? x : { ...x, note: stripped };
       });
     }
-    this.#log("info", "NG（ミュート）設定を保存しました");
+    this.#log("info", t("log_mute_saved"));
   }
 
   async loadMore(tabId: string) {
@@ -2487,7 +2488,7 @@ class AppStore {
     if (this.groups.length > 0 && !this.groups.some((g) => g.id === this.focusedGroupId)) {
       this.focusedGroupId = this.groups[0].id;
     }
-    this.#log("info", "タブを閉じました");
+    this.#log("info", t("log_tab_closed"));
   }
 
   // ---- Phase 3: 投稿・リアクション ----
@@ -2506,7 +2507,7 @@ class AppStore {
   async postNote(accountId: string, draft: NoteDraft) {
     try {
       await unwrapAcc(accountId, commands.postNote(accountId, draft));
-      this.#log("success", "投稿しました");
+      this.#log("success", t("log_posted"));
     } catch (e) {
       this.#logFailure(e);
       throw e;
@@ -2517,7 +2518,7 @@ class AppStore {
   async scheduleNote(accountId: string, draft: NoteDraft, scheduledAt: number) {
     try {
       await unwrapAcc(accountId, commands.scheduleNote(accountId, draft, scheduledAt));
-      this.#log("success", "予約しました");
+      this.#log("success", t("log_scheduled"));
     } catch (e) {
       this.#logFailure(e);
       throw e;
@@ -2529,7 +2530,7 @@ class AppStore {
   async scheduleNoteLocal(accountId: string, input: DraftInput, scheduledAt: number) {
     try {
       await unwrapAcc(accountId, commands.scheduleNoteLocal(accountId, input, scheduledAt));
-      this.#log("success", "予約しました(アプリを起動している間だけ投稿されます)");
+      this.#log("success", t("log_scheduled_local"));
     } catch (e) {
       this.#logFailure(e);
       throw e;
@@ -2539,7 +2540,7 @@ class AppStore {
   async renote(accountId: string, noteId: string, visibility: VisibilityInput = "public") {
     try {
       await unwrapAcc(accountId, commands.renote(accountId, noteId, visibility));
-      this.#log("success", "Renote しました");
+      this.#log("success", t("log_renoted"));
     } catch (e) {
       this.#failModal(e);
     }
@@ -2549,7 +2550,7 @@ class AppStore {
     try {
       await unwrapAcc(accountId, commands.deleteNoteCmd(accountId, noteId));
       for (const t of this.#allTabs()) t.notes = t.notes.filter((n) => n.id !== noteId);
-      this.#log("info", "ノートを削除しました");
+      this.#log("info", t("log_note_deleted"));
     } catch (e) {
       this.#logFailure(e);
       throw e;
@@ -2603,11 +2604,11 @@ class AppStore {
     try {
       if (already === reaction) {
         await unwrapAcc(accountId, commands.unreact(accountId, noteId));
-        this.#log("info", "リアクションを取り消しました");
+        this.#log("info", t("log_unreacted"));
       } else {
         if (already) await unwrapAcc(accountId, commands.unreact(accountId, noteId));
         await unwrapAcc(accountId, commands.react(accountId, noteId, reaction));
-        this.#log("success", `リアクション ${reaction}`);
+        this.#log("success", t("log_reacted", { reaction }));
         if (isMobilePlatform && (this.ui.hapticsEnabled ?? true)) vibrate("light");
       }
     } catch (e) {
@@ -2627,17 +2628,17 @@ class AppStore {
     try {
       if (already) {
         await unwrapAcc(accountId, commands.unfavoriteNote(accountId, noteId));
-        this.#log("info", "お気に入りを解除しました");
+        this.#log("info", t("log_unfavorited"));
       } else {
         await unwrapAcc(accountId, commands.favoriteNote(accountId, noteId));
-        this.#log("success", "お気に入りに登録しました");
+        this.#log("success", t("log_favorited"));
       }
     } catch (e) {
       const staleState = e instanceof Error && (e.message.includes("ALREADY_FAVORITED") || e.message.includes("NOT_FAVORITED"));
       if (staleState) {
         // サーバ側は既に希望の状態。is_favorited_by_me はバックフィルされないため
         // ローカルの表示状態がズレていただけ — 楽観的更新をそのまま確定させる。
-        this.#log("info", "お気に入り状態を更新しました");
+        this.#log("info", t("log_favorite_updated"));
         return;
       }
       backups.forEach(({ n, was }) => (n.isFavoritedByMe = was));
@@ -2657,7 +2658,7 @@ class AppStore {
   async createClip(accountId: string, name: string): Promise<Clip> {
     try {
       const clip = await unwrapAcc(accountId, commands.createClip(accountId, name));
-      this.#log("success", `クリップを作成しました: ${clip.name}`);
+      this.#log("success", t("log_clip_created", { name: clip.name }));
       return clip;
     } catch (e) {
       this.#logFailure(e);
@@ -2668,7 +2669,7 @@ class AppStore {
   async addNoteToClip(accountId: string, clipId: string, noteId: string) {
     try {
       await unwrapAcc(accountId, commands.addNoteToClip(accountId, clipId, noteId));
-      this.#log("success", "クリップに追加しました");
+      this.#log("success", t("log_clip_added"));
     } catch (e) {
       this.#failModal(e);
     }
@@ -2682,7 +2683,7 @@ class AppStore {
 
     try {
       await unwrapAcc(accountId, commands.votePoll(accountId, noteId, choice));
-      this.#log("success", "投票しました");
+      this.#log("success", t("log_voted"));
     } catch (e) {
       backups.forEach(restorePoll);
       this.#failModal(e);
@@ -2807,27 +2808,27 @@ export function stripMutedReply(n: Note, cfg: MuteConfig): Note {
 
 // ---- 通知の見出し / 音 ----
 
-function notifActionLabel(type: string): string {
-  const labels: Record<string, string> = {
-    follow: "にフォローされました",
-    mention: "からメンション",
-    reply: "から返信",
-    renote: "がRenote",
-    quote: "が引用",
-    reaction: "がリアクション",
-    pollEnded: "投票が終了",
-    receiveFollowRequest: "からフォローリクエスト",
-    followRequestAccepted: "がフォローを承認",
+function notifTitle(type: string, actor: string): string {
+  const titles: Record<string, () => string> = {
+    follow: () => t("lib_notify_title_follow", { actor }),
+    mention: () => t("lib_notify_title_mention", { actor }),
+    reply: () => t("lib_notify_title_reply", { actor }),
+    renote: () => t("lib_notify_title_renote", { actor }),
+    quote: () => t("lib_notify_title_quote", { actor }),
+    reaction: () => t("lib_notify_title_reaction", { actor }),
+    pollEnded: () => t("lib_notify_title_poll_ended", { actor }),
+    receiveFollowRequest: () => t("lib_notify_title_follow_request", { actor }),
+    followRequestAccepted: () => t("lib_notify_title_follow_accepted", { actor }),
   };
-  return labels[type] ?? type;
+  return (titles[type]?.() ?? `${actor} ${type}`).trim();
 }
 
 /// 通知音のプリセット一覧（設定UIの選択肢用）。"" は未選択＝継承を表す特別値なのでここには含めない。
-export const NOTIFY_SOUND_PRESETS: { id: string; label: string }[] = [
-  { id: "beep", label: "ビープ" },
-  { id: "chime", label: "チャイム" },
-  { id: "ping", label: "ピン" },
-  { id: "pop", label: "ポップ" },
+export const NOTIFY_SOUND_PRESETS: { id: string; label: () => string }[] = [
+  { id: "beep", label: () => t("lib_sound_beep") },
+  { id: "chime", label: () => t("lib_sound_chime") },
+  { id: "ping", label: () => t("lib_sound_ping") },
+  { id: "pop", label: () => t("lib_sound_pop") },
 ];
 
 export const app = new AppStore();
@@ -2849,15 +2850,15 @@ export function kindLabel(kind: ColumnKind): string {
     case "hybrid":
       return "Hybrid";
     case "notifications":
-      return "通知";
+      return t("common_notifications");
     case "list":
       return "List";
     case "search":
-      return "検索";
+      return t("common_search");
     case "antenna":
-      return "アンテナ";
+      return t("common_antenna");
     case "channel":
-      return "チャンネル";
+      return t("common_channel");
     case "user":
       return "User";
     case "tag":

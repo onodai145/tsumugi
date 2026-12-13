@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { app } from "../lib/store.svelte";
   import UnicodeEmoji from "../render/UnicodeEmoji.svelte";
   import type { EmojiDef } from "../bindings/tauri.gen";
@@ -81,7 +82,7 @@
 </script>
 
 <div class="flex max-h-[var(--picker-max-h,none)] w-[300px] max-w-[calc(100vw-16px)] flex-col rounded-lg border border-border bg-background p-2 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
-  <input class="mb-1.5 box-border w-full shrink-0 rounded-md border border-border bg-muted px-2 py-1.5 text-foreground" placeholder="絵文字を検索…" bind:value={query} />
+  <input class="mb-1.5 box-border w-full shrink-0 rounded-md border border-border bg-muted px-2 py-1.5 text-foreground" placeholder={t("picker_search_placeholder")} bind:value={query} />
   <div class="max-h-[320px] min-h-0 overflow-y-auto overflow-x-hidden">
     {#if queryLower}
       <div class="flex flex-wrap gap-0.5">
@@ -96,13 +97,13 @@
           </button>
         {/each}
         {#if unicodeMatches.length === 0 && customMatches.length === 0}
-          <span class="p-2 text-sm text-muted-foreground">絵文字がありません</span>
+          <span class="p-2 text-sm text-muted-foreground">{t("picker_no_results")}</span>
         {/if}
       </div>
     {:else}
       {#if showPinned && recentEntries.length > 0}
         <section class="mb-1">
-          <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">最近使った</h4>
+          <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">{t("picker_recent")}</h4>
           <div class="flex flex-wrap gap-0.5">
             {#each recentEntries as e (e.key)}
               <button type="button" class="rounded-md p-1 text-lg leading-none hover:bg-accent" title={e.key} onclick={() => onpick(reactionKeyOf(e))}>
@@ -119,7 +120,7 @@
 
       {#if showPinned}
         <section class="mb-1">
-          <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">ピン留め</h4>
+          <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">{t("picker_pinned")}</h4>
           <div class="flex flex-wrap gap-0.5">
             {#each pinnedEntries as e (e.key)}
               <button type="button" class="rounded-md p-1 text-lg leading-none hover:bg-accent" title={e.key} data-testid={`emoji-pick-${e.key}`} onclick={() => onpick(reactionKeyOf(e))}>
@@ -131,17 +132,17 @@
               </button>
             {/each}
             {#if pinnedEntries.length === 0}
-              <span class="p-2 text-sm text-muted-foreground">ピン留めした絵文字がありません（設定→リアクションで追加できます）</span>
+              <span class="p-2 text-sm text-muted-foreground">{t("picker_pinned_empty")}</span>
             {/if}
           </div>
         </section>
       {/if}
 
       <section class="mb-1">
-        <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">カスタム絵文字</h4>
+        <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">{t("picker_custom")}</h4>
         {#each customByCategory as group (group.category ?? "")}
           <details open={customByCategory.length <= 1}>
-            <summary class="cursor-pointer px-0.5 py-1 text-xs text-muted-foreground">{group.category ?? "その他"}（{group.emojis.length}）</summary>
+            <summary class="cursor-pointer px-0.5 py-1 text-xs text-muted-foreground">{t("picker_category", { category: group.category ?? t("picker_category_misc"), count: group.emojis.length, shown: group.emojis.length })}</summary>
             <div class="flex flex-wrap gap-0.5">
               {#each group.emojis as e (e.name)}
                 <button type="button" class="rounded-md p-1 text-lg leading-none hover:bg-accent" title={`:${e.name}:`} onclick={() => onpick(customEmojiKey(e.name))}>
@@ -152,12 +153,12 @@
           </details>
         {/each}
         {#if customByCategory.length === 0}
-          <span class="p-2 text-sm text-muted-foreground">カスタム絵文字がありません</span>
+          <span class="p-2 text-sm text-muted-foreground">{t("picker_custom_empty")}</span>
         {/if}
       </section>
 
       <section class="mb-1">
-        <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">絵文字</h4>
+        <h4 class="mb-1 mt-1.5 text-xs font-semibold text-muted-foreground">{t("picker_emoji")}</h4>
         {#each UNICODE_EMOJI_CATEGORIES as c (c.index)}
           <details>
             <summary class="cursor-pointer px-0.5 py-1 text-xs text-muted-foreground">{c.label}</summary>

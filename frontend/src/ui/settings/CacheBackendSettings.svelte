@@ -148,8 +148,8 @@
               data-testid={`db-tls-mode-${m.value}`}
             />
             <span class="flex flex-col">
-              <span>{m.label}</span>
-              <span class="text-xs text-muted-foreground">{m.description}</span>
+              <span>{m.label()}</span>
+              <span class="text-xs text-muted-foreground">{m.description()}</span>
             </span>
           </label>
         {/each}

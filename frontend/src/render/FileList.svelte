@@ -29,7 +29,7 @@
             class="file-row w-full rounded-md border-0 px-2 py-2 text-left text-sm text-muted-foreground {focusRing}"
             onclick={() => onreveal(f)}
           >
-            {t("media_sensitive_reveal")}
+            {t("common_sensitive_reveal")}
           </button>
         {:else}
           <button

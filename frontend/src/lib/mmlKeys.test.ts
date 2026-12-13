@@ -39,7 +39,7 @@ describe("MML_KEY_GROUPS(入力補助キー)", () => {
       expect(k.insert).not.toBe("");
       expect(k.insert).not.toMatch(/\s/);
       expect(k.label).not.toBe("");
-      expect(k.aria).not.toBe("");
+      expect(k.aria()).not.toBe("");
     }
   });
 

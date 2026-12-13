@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { untrack } from "svelte";
   import { app } from "../lib/store.svelte";
   import type { TabView } from "../lib/store.svelte";
@@ -34,19 +35,19 @@
     | "tag"
     | "search"
     | "notifications";
-  const srcOptions: { v: SrcType; label: string }[] = [
-    { v: "home", label: "Home（ホーム）" },
-    { v: "local", label: "Local（ローカル）" },
-    { v: "hybrid", label: "Hybrid（ソーシャル）" },
-    { v: "global", label: "Global（グローバル）" },
-    { v: "list", label: "List（リスト）" },
-    { v: "antenna", label: "Antenna（アンテナ）" },
-    { v: "channel", label: "Channel（チャンネル）" },
-    { v: "user", label: "User（ユーザのノート・ライブ更新なし）" },
-    { v: "tag", label: "Tag（ハッシュタグ・ライブ更新なし）" },
-    { v: "search", label: "Search（検索・ライブ更新なし）" },
-    { v: "notifications", label: "Notifications（通知）" },
-  ];
+  const srcOptions = $derived<{ v: SrcType; label: string }[]>([
+    { v: "home", label: t("column_add_source_home") },
+    { v: "local", label: t("column_add_source_local") },
+    { v: "hybrid", label: t("column_add_source_hybrid") },
+    { v: "global", label: t("column_add_source_global") },
+    { v: "list", label: t("column_add_source_list") },
+    { v: "antenna", label: t("column_add_source_antenna") },
+    { v: "channel", label: t("column_add_source_channel") },
+    { v: "user", label: t("column_add_source_user") },
+    { v: "tag", label: t("column_add_source_tag") },
+    { v: "search", label: t("column_add_source_search") },
+    { v: "notifications", label: t("column_add_source_notifications") },
+  ]);
 
   const k = edit?.kind;
   // エキスパートモード: from/where全文を自分で書く(複数ソース対応)。ソース選択等のガイド付き
@@ -92,9 +93,9 @@
   let speechVoices = $state<Voice[]>([]);
   /// 声の選択肢。先頭は「既定の声を使う」。選択中の声が一覧に無いときは、その ID を「現在の声」として足す。
   const speechVoiceOptions = $derived([
-    { value: "", label: "既定の声を使う" },
+    { value: "", label: t("column_add_voice_default") },
     ...speechVoices.map((v) => ({ value: v.id, label: v.label })),
-    ...(speechVoiceId && !speechVoices.some((v) => v.id === speechVoiceId) ? [{ value: speechVoiceId, label: `現在の声: ${speechVoiceId}` }] : []),
+    ...(speechVoiceId && !speechVoices.some((v) => v.id === speechVoiceId) ? [{ value: speechVoiceId, label: t("column_add_voice_current", { id: speechVoiceId }) }] : []),
   ]);
   const speechShown = $derived(sourceType !== "notifications");
   const speechSettings = $derived<ColumnSpeechValue>({
@@ -296,25 +297,25 @@
     filterErr = await app.validateFilter(buildFilter());
   }
 
-  const missingMsg: Partial<Record<SrcType, string>> = {
-    list: "リストを選択してください",
-    antenna: "アンテナを選択してください",
-    channel: "チャンネルを選択してください",
-    tag: "ハッシュタグを入力してください",
-    search: "検索語を入力してください",
-    user: "ユーザ（@user@host）を入力してください",
+  const missingMsg: Partial<Record<SrcType, () => string>> = {
+    list: () => t("column_add_select_list"),
+    antenna: () => t("column_add_select_antenna"),
+    channel: () => t("common_select_channel"),
+    tag: () => t("column_add_enter_tag"),
+    search: () => t("column_add_enter_query"),
+    user: () => t("column_add_enter_user"),
   };
 
   async function submit() {
     submitErr = null;
     if (!accountId) {
-      submitErr = "アカウントを選択してください";
+      submitErr = t("common_account_required");
       return;
     }
     if (uiMode === "expert") {
       if (tqlErr) return;
       if (!tqlText.trim()) {
-        submitErr = "from ... where ... の形でクエリを入力してください";
+        submitErr = t("column_add_enter_tql");
         return;
       }
       busy = true;
@@ -356,12 +357,12 @@
         } else if (editUserId) {
           kind = { type: "user", userId: editUserId };
         } else {
-          submitErr = missingMsg.user!;
+          submitErr = missingMsg.user!();
           return;
         }
       }
       if (!kind) {
-        submitErr = missingMsg[sourceType] ?? "入力が不足しています";
+        submitErr = missingMsg[sourceType]?.() ?? t("column_add_input_incomplete");
         return;
       }
       if (isEdit && edit) {
@@ -392,19 +393,19 @@
 {#snippet speechFields(showDetails: boolean)}
   {#if speechShown}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">このタブの読み上げ</span>
+      <span class="text-muted-foreground">{t("column_add_speech_heading")}</span>
       <label class="flex items-center gap-1.5 text-sm">
-        <input type="checkbox" data-testid="speech-column-enabled" bind:checked={speechEnabled} disabled={!app.speech.enabled} /> 新着ノートを読み上げる
+        <input type="checkbox" data-testid="speech-column-enabled" bind:checked={speechEnabled} disabled={!app.speech.enabled} /> {t("column_add_speech_enable")}
       </label>
       {#if !app.speech.enabled}
-        <p class="m-0 text-xs text-muted-foreground">設定で読み上げをオンにしてください(設定 → 読み上げ)。</p>
+        <p class="m-0 text-xs text-muted-foreground">{t("column_add_speech_disabled_hint")}</p>
       {/if}
       {#if speechEnabled && showDetails}
         <label class="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" data-testid="speech-column-author" bind:checked={speakAuthor} /> 投稿者名を読む
+          <input type="checkbox" data-testid="speech-column-author" bind:checked={speakAuthor} /> {t("column_add_speech_author")}
         </label>
         <label class="flex items-center gap-1.5 text-sm">
-          待ち件数の上限
+          {t("column_add_speech_queue_limit")}
           <input
             type="number"
             min="1"
@@ -415,7 +416,7 @@
           />
         </label>
         <div class="flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">声</span>
+          <span class="text-muted-foreground">{t("column_add_speech_voice")}</span>
           <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う(スタイルガイド)。 -->
           <Dropdown bind:value={speechVoiceId} options={speechVoiceOptions} testid="speech-column-voice" />
         </div>
@@ -424,9 +425,9 @@
   {/if}
 {/snippet}
 
-<Modal title={isEdit ? "タブを編集" : groupId ? "タブを追加" : "カラムを追加"} {onclose}>
+<Modal title={isEdit ? t("column_add_title_edit") : groupId ? t("column_tab_add") : t("column_add_title")} {onclose}>
   <div class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">入力方法</span>
+    <span class="text-muted-foreground">{t("column_add_input_mode")}</span>
     <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
       <button
         type="button"
@@ -434,27 +435,27 @@
           ? "border-r border-border bg-primary px-3.5 py-1.5 text-sm text-primary-foreground"
           : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground"}
         onclick={() => (uiMode = "guided")}
-      >簡単</button>
+      >{t("common_mode_simple")}</button>
       <button
         type="button"
         class={uiMode === "expert"
           ? "bg-primary px-3.5 py-1.5 text-sm text-primary-foreground"
           : "bg-muted px-3.5 py-1.5 text-sm text-foreground"}
         onclick={switchToExpert}
-      >エキスパート(TQL)</button>
+      >{t("common_mode_expert")}</button>
     </div>
   </div>
 
   <div class="mb-2.5 flex flex-col gap-1 text-sm" data-testid="add-column-account-select">
-    <span class="text-muted-foreground">アカウント{isEdit ? "（変更不可）" : ""}</span>
+    <span class="text-muted-foreground">{isEdit ? t("column_add_account_fixed") : t("common_account")}</span>
     <AccountSelect bind:value={accountId} accounts={app.accounts} showLabel disabled={isEdit} />
   </div>
 
   <label class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">名前（空欄で自動）</span>
+    <span class="text-muted-foreground">{t("column_add_name_label")}</span>
     <input
       class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-      placeholder={edit?.title ?? "自動でつけます"}
+      placeholder={edit?.title ?? t("column_add_name_auto")}
       bind:value={name}
       data-testid="add-column-name-input"
     />
@@ -462,7 +463,7 @@
 
   {#if uiMode === "expert"}
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">from ... where ...（複数ソースはカンマ区切り。例: from home, list("id") where has_files）</span>
+      <span class="text-muted-foreground">{t("column_add_tql_label")}</span>
       <TqlCompletionField
         mode="query"
         bind:value={tqlText}
@@ -476,60 +477,60 @@
         {channels}
       />
     </label>
-    {#if tqlErr}<p class="mb-0 mt-2 text-sm text-destructive break-words">TQLエラー: {tqlErr}</p>{/if}
+    {#if tqlErr}<p class="mb-0 mt-2 text-sm text-destructive break-words">{t("common_tql_error", { message: tqlErr })}</p>{/if}
     <p class="mb-2 mt-0 text-xs text-muted-foreground">
-      ソース: <code class="rounded bg-accent px-1">home</code> / <code class="rounded bg-accent px-1">local</code> / <code class="rounded bg-accent px-1">hybrid</code> / <code class="rounded bg-accent px-1">global</code> /
+      {t("column_add_sources_before")} <code class="rounded bg-accent px-1">home</code> / <code class="rounded bg-accent px-1">local</code> / <code class="rounded bg-accent px-1">hybrid</code> / <code class="rounded bg-accent px-1">global</code> /
       <code class="rounded bg-accent px-1">list("id")</code> / <code class="rounded bg-accent px-1">antenna("id")</code> / <code class="rounded bg-accent px-1">channel("id")</code> /
       <code class="rounded bg-accent px-1">user("@acct")</code> / <code class="rounded bg-accent px-1">tag("name")</code> / <code class="rounded bg-accent px-1">search("q")</code> /
-      <code class="rounded bg-accent px-1">cache</code>（ローカルキャッシュ検索）。list/antenna/channel は生IDが必要です。
+      <code class="rounded bg-accent px-1">cache</code>{t("column_add_sources_after")}
     </p>
   {/if}
 
   {#if uiMode === "guided"}
   <div class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">ソース</span>
+    <span class="text-muted-foreground">{t("column_add_source_label")}</span>
     <Dropdown bind:value={sourceType} options={srcOptions.map((s) => ({ value: s.v, label: s.label }))} testid="add-column-source-select" />
   </div>
 
   {#if sourceType === "list"}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">リスト</span>
+      <span class="text-muted-foreground">{t("column_add_list_label")}</span>
       {#if lists.length > 0}
         <Dropdown bind:value={listId} options={lists.map((l) => ({ value: l.id, label: l.name || l.id }))} />
       {:else}
-        <span class="text-xs text-muted-foreground">リストがありません（Misskey 側で作成してください）</span>
+        <span class="text-xs text-muted-foreground">{t("column_add_list_empty")}</span>
       {/if}
     </div>
   {/if}
 
   {#if sourceType === "antenna"}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">アンテナ</span>
+      <span class="text-muted-foreground">{t("common_antenna")}</span>
       {#if antennas.length > 0}
         <Dropdown bind:value={antennaId} options={antennas.map((a) => ({ value: a.id, label: a.name || a.id }))} />
       {:else}
-        <span class="text-xs text-muted-foreground">アンテナがありません（Misskey 側で作成してください）</span>
+        <span class="text-xs text-muted-foreground">{t("column_add_antenna_empty")}</span>
       {/if}
     </div>
   {/if}
 
   {#if sourceType === "channel"}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">チャンネル（フォロー中）</span>
+      <span class="text-muted-foreground">{t("column_add_channel_label")}</span>
       {#if channels.length > 0}
         <Dropdown bind:value={channelId} options={channels.map((c) => ({ value: c.id, label: c.name || c.id }))} />
       {:else}
-        <span class="text-xs text-muted-foreground">フォロー中のチャンネルがありません</span>
+        <span class="text-xs text-muted-foreground">{t("common_channels_empty")}</span>
       {/if}
     </div>
   {/if}
 
   {#if sourceType === "user"}
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">ユーザ（@user@host。ローカルは @host 省略可）</span>
+      <span class="text-muted-foreground">{t("column_add_user_label")}</span>
       <input
         class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-        placeholder={editUserId ? "空欄で現在のユーザを維持" : "@alice@misskey.example"}
+        placeholder={editUserId ? t("column_add_user_keep") : "@alice@misskey.example"}
         bind:value={userAcct}
       />
     </label>
@@ -537,7 +538,7 @@
 
   {#if sourceType === "tag"}
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">ハッシュタグ（# は省略可）</span>
+      <span class="text-muted-foreground">{t("column_add_tag_label")}</span>
       <input
         class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
         placeholder="misskey"
@@ -548,10 +549,10 @@
 
   {#if sourceType === "search"}
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">検索語</span>
+      <span class="text-muted-foreground">{t("column_add_query_label")}</span>
       <input
         class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-        placeholder="キーワード"
+        placeholder={t("column_add_query_placeholder")}
         bind:value={searchQuery}
       />
     </label>
@@ -559,63 +560,62 @@
 
   {#if guidedNotifyShown}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">このタブの通知</span>
-      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifyDesktop} /> デスクトップ通知</label>
-      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifySound} /> 通知音</label>
+      <span class="text-muted-foreground">{t("column_add_notify_heading")}</span>
+      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifyDesktop} /> {t("column_add_notify_desktop")}</label>
+      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifySound} /> {t("column_add_notify_sound")}</label>
     </div>
     {#if notifySound}
       <div class="mb-2.5 flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">通知音の種類</span>
+        <span class="text-muted-foreground">{t("column_add_notify_sound_kind")}</span>
         <SoundChoicePicker bind:value={notifySoundChoice} allowInherit onvalidity={(v) => (soundInvalid = v)} />
       </div>
     {/if}
     <p class="mb-2 mt-0 text-xs text-muted-foreground">
-      {sourceType === "notifications" ? "通知カラムへの新着" : "このタブに新着ノート"}が届いたら発火します。
-      設定→通知のグローバルスイッチも ON の場合のみ実際に鳴ります。
+      {sourceType === "notifications" ? t("column_add_notify_fires_column") : t("column_add_notify_fires_tab")}
     </p>
     {@render speechFields(false)}
   {:else}
-    <p class="mb-2 mt-0 text-xs text-muted-foreground">このソースはライブ更新（ストリーミング）に対応していないため通知は鳴りません。</p>
+    <p class="mb-2 mt-0 text-xs text-muted-foreground">{t("column_add_notify_unsupported")}</p>
   {/if}
 
   {#if sourceType !== "notifications"}
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">フィルタ（TQL・空欄で全件）</span>
+      <span class="text-muted-foreground">{t("column_add_filter_label")}</span>
       <TqlCompletionField
         mode="predicate"
         bind:value={filterText}
-        placeholder="例: has_files && !cw && reactions >= 5"
+        placeholder={t("column_add_filter_placeholder")}
         invalid={!!filterErr}
         oninput={onFilterInput}
       />
     </label>
     <p class="mb-2 mt-0 text-xs text-muted-foreground">
-      例: <code class="rounded bg-accent px-1">has_files</code> / <code class="rounded bg-accent px-1">!bot && local</code> /
+      {t("column_add_examples")} <code class="rounded bg-accent px-1">has_files</code> / <code class="rounded bg-accent px-1">!bot && local</code> /
       <code class="rounded bg-accent px-1">reactions &gt;= 10</code> / <code class="rounded bg-accent px-1">text -&gt; "rust"</code>
     </p>
-    {#if filterErr}<p class="mb-0 mt-2 text-sm text-destructive break-words">TQLエラー: {filterErr}</p>{/if}
+    {#if filterErr}<p class="mb-0 mt-2 text-sm text-destructive break-words">{t("common_tql_error", { message: filterErr })}</p>{/if}
   {/if}
   {/if}
 
   {#if uiMode === "expert"}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">このタブの通知</span>
-      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifyDesktop} /> デスクトップ通知</label>
-      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifySound} /> 通知音</label>
+      <span class="text-muted-foreground">{t("column_add_notify_heading")}</span>
+      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifyDesktop} /> {t("column_add_notify_desktop")}</label>
+      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={notifySound} /> {t("column_add_notify_sound")}</label>
     </div>
     {#if notifySound}
       <div class="mb-2.5 flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">通知音の種類</span>
+        <span class="text-muted-foreground">{t("column_add_notify_sound_kind")}</span>
         <SoundChoicePicker bind:value={notifySoundChoice} allowInherit onvalidity={(v) => (soundInvalid = v)} />
       </div>
     {/if}
-    <p class="mb-2 mt-0 text-xs text-muted-foreground">ストリーミング対応のソースに新着があれば発火します。設定→通知のグローバルスイッチも ON の場合のみ実際に鳴ります。</p>
+    <p class="mb-2 mt-0 text-xs text-muted-foreground">{t("column_add_notify_fires_expert")}</p>
     {@render speechFields(true)}
   {/if}
 
   <div class="mt-1.5 flex justify-end">
     <Button disabled={busy || !!filterErr || !!tqlErr || soundInvalid} onclick={submit} data-testid="add-column-submit">
-      {busy ? (isEdit ? "保存中…" : "作成中…") : isEdit ? "保存" : "追加"}
+      {busy ? (isEdit ? t("common_saving") : t("column_add_creating")) : isEdit ? t("common_save") : t("common_add")}
     </Button>
   </div>
   {#if submitErr}<p class="mb-0 mt-2 text-sm text-destructive break-words">{submitErr}</p>{/if}

@@ -1,17 +1,18 @@
 // 内蔵 VOICEVOX CORE(Issue #625 段階2)の、表示用の純粋な関数。状態は Rust が持ち、ここは文面とクレジットの引き当てだけ。
 import type { NetworkStatus, SpeechCoreInfo, Voice, VoicePackInfo } from "../bindings/tauri.gen";
 import { downloadWarning } from "./localModel";
+import { t } from "./i18n";
 
 /// 読み上げの状態のエラー文(識別コードを含む)を、利用者向けの日本語にする。知らない文面はそのまま返す。
-const ERROR_TEXT: [string, string][] = [
-  ["SPEECH_CORE_NOT_READY", "内蔵エンジンまたは選んだ声が未取得です。設定 → 読み上げ で取得してください"],
-  ["SPEECH_CORE_LOAD_FAILED", "内蔵エンジンを起動できません。エンジン一式を取得し直してください"],
-  ["SPEECH_CORE_UNSUPPORTED", "この環境では内蔵エンジンを使えません"],
-  ["SPEECH_NO_VOICE", "声が選ばれていません"],
+const ERROR_TEXT: [string, () => string][] = [
+  ["SPEECH_CORE_NOT_READY", () => t("lib_speech_not_ready")],
+  ["SPEECH_CORE_LOAD_FAILED", () => t("lib_speech_load_failed")],
+  ["SPEECH_CORE_UNSUPPORTED", () => t("lib_speech_unsupported")],
+  ["SPEECH_NO_VOICE", () => t("lib_speech_no_voice")],
 ];
 
 export function speechErrorText(message: string): string {
-  for (const [code, text] of ERROR_TEXT) if (message.includes(code)) return text;
+  for (const [code, text] of ERROR_TEXT) if (message.includes(code)) return text();
   return message;
 }
 
@@ -28,14 +29,14 @@ export function installedVoices(info: SpeechCoreInfo | null | undefined): Voice[
   const out: Voice[] = [];
   for (const v of info.voices) {
     if (v.pack.status.type !== "ready") continue;
-    for (const c of v.characters) for (const s of c.styles) out.push({ id: s.id, label: `${c.name}（${s.name}）` });
+    for (const c of v.characters) for (const s of c.styles) out.push({ id: s.id, label: t("lib_speech_voice_label", { name: c.name, style: s.name }) });
   }
   return out;
 }
 
 /// 1 つの VVM に入っているキャラ名(重複なし)。
 export function voiceCharactersLabel(v: VoicePackInfo): string {
-  return [...new Set(v.characters.map((c) => c.name))].join("、");
+  return [...new Set(v.characters.map((c) => c.name))].join(t("common_list_separator"));
 }
 
 /// 内蔵エンジンの取得の前の、回線の確認の文面。スマホ(Android)だけで出し、デスクトップは従来どおり確認しない。

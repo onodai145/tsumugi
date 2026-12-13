@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOCAL_SCHEDULE_NOTICE, localStatusLabel } from "./scheduledList";
+import { localScheduleNotice, localStatusLabel } from "./scheduledList";
 
 describe("localStatusLabel", () => {
   it("待機中以外の状態を日本語にする(待機中は表示しない)", () => {
@@ -10,8 +10,8 @@ describe("localStatusLabel", () => {
   });
 });
 
-describe("LOCAL_SCHEDULE_NOTICE", () => {
+describe("localScheduleNotice", () => {
   it("ローカル予約の制約を伝える文言", () => {
-    expect(LOCAL_SCHEDULE_NOTICE).toBe("アプリを起動している間だけ投稿されます");
+    expect(localScheduleNotice()).toBe("アプリを起動している間だけ投稿されます");
   });
 });

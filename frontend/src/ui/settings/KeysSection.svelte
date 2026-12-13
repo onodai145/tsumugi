@@ -59,7 +59,7 @@
     // 重複チェック（他アクションの実効キーと衝突しないか）
     const conflict = ACTIONS.find((a) => a.action !== action && effectiveChord(a.action, overrides) === chord);
     if (conflict) {
-      err = t("settings_keys_conflict", { label: conflict.label });
+      err = t("settings_keys_conflict", { label: conflict.label() });
       return;
     }
     const next = { ...overrides };
@@ -115,7 +115,7 @@
             {#if isCustom(a.action)}<span class="ml-1.5 text-[0.68rem] text-primary">{t("settings_keys_changed")}</span>{/if}
           {/if}
         </td>
-        <td class="border-b border-border px-1.5 py-[5px] align-middle text-foreground">{a.label}</td>
+        <td class="border-b border-border px-1.5 py-[5px] align-middle text-foreground">{a.label()}</td>
         <td class="w-[22%] whitespace-nowrap border-b border-border px-1.5 py-[5px] text-right align-middle">
           {#if capturing === a.action}
             <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground" onclick={cancel}>{t("common_cancel")}</button>

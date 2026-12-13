@@ -82,7 +82,7 @@ describe("SoundChoicePicker の入力補助キー", () => {
     await viewOf(findByTestId);
     const keys = getByTestId("mml-keys");
     const groups = within(keys).getAllByRole("group");
-    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(MML_KEY_GROUPS.map((g) => g.label));
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(MML_KEY_GROUPS.map((g) => g.label()));
   });
 
   it("どのキーも、押すとカーソル位置にその文字が入る", async () => {
@@ -101,7 +101,7 @@ describe("SoundChoicePicker の入力補助キー", () => {
     for (const key of allKeys) {
       const button = getByTestId(`mml-key-${key.id}`);
       expect(button.textContent?.trim(), key.id).toBe(key.label);
-      expect(button.getAttribute("aria-label"), key.id).toBe(key.aria);
+      expect(button.getAttribute("aria-label"), key.id).toBe(key.aria());
     }
   });
 

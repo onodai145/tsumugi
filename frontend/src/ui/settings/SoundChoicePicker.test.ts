@@ -226,7 +226,7 @@ describe("SoundChoicePicker の音色・サンプルの挿入(Issue #500)", () =
 
   it("サンプルのボタンが、サンプルの数だけある", () => {
     const { getByTestId } = render(SoundChoicePicker, { value: "mml:c4" });
-    for (const s of MML_SAMPLES) expect(getByTestId(`mml-sample-${s.id}`).textContent).toContain(s.label);
+    for (const s of MML_SAMPLES) expect(getByTestId(`mml-sample-${s.id}`).textContent).toContain(s.label());
   });
 
   it("入力が空なら、確認なしでサンプルが入る", async () => {

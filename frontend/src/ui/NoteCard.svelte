@@ -364,10 +364,10 @@
   }
   const VIS_ICON = { public: Globe, home: House, followers: Lock, specified: Mail } as const;
   const VIS_LABEL = {
-    public: () => t("note_visibility_public"),
-    home: () => t("note_visibility_home"),
-    followers: () => t("note_visibility_followers"),
-    specified: () => t("note_visibility_specified"),
+    public: () => t("common_visibility_public"),
+    home: () => t("common_visibility_home"),
+    followers: () => t("common_visibility_followers"),
+    specified: () => t("common_visibility_specified"),
   } as const;
   // reactions: { key: count } を件数降順に
   const reactionList = $derived(

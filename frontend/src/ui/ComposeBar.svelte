@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { app } from "../lib/store.svelte";
   import { Button } from "$lib/components/ui/button";
   import AccountSelect from "./AccountSelect.svelte";
@@ -23,7 +24,7 @@
   import { pickComposePlaceholder } from "../lib/composePlaceholder";
   import { shouldInterceptPaste } from "../lib/pasteIntent";
   import { epochSecToLocalInput, localInputToEpochSec, scheduleErrorMessage, validateSchedule } from "../lib/schedule";
-  import { LOCAL_SCHEDULE_NOTICE, type ScheduledListItem } from "../lib/scheduledList";
+  import { localScheduleNotice, type ScheduledListItem } from "../lib/scheduledList";
   import ScheduledModal from "./ScheduledModal.svelte";
   import DateTimeInput from "./DateTimeInput.svelte";
   import type {
@@ -86,16 +87,16 @@
     hour: 3_600_000,
     day: 86_400_000,
   };
-  const pollExpiryModes: { value: PollExpiryMode; label: string }[] = [
-    { value: "none", label: "無期限" },
-    { value: "at", label: "日時を指定" },
-    { value: "after", label: "期間を指定" },
-  ];
-  const pollAfterUnits: { value: PollAfterUnit; label: string }[] = [
-    { value: "minute", label: "分後" },
-    { value: "hour", label: "時間後" },
-    { value: "day", label: "日後" },
-  ];
+  const pollExpiryModes = $derived<{ value: PollExpiryMode; label: string }[]>([
+    { value: "none", label: t("compose_poll_expiry_none") },
+    { value: "at", label: t("compose_poll_expiry_at") },
+    { value: "after", label: t("compose_poll_expiry_after") },
+  ]);
+  const pollAfterUnits = $derived<{ value: PollAfterUnit; label: string }[]>([
+    { value: "minute", label: t("compose_poll_after_minute") },
+    { value: "hour", label: t("compose_poll_after_hour") },
+    { value: "day", label: t("compose_poll_after_day") },
+  ]);
   type AttachmentItem =
     | { kind: "local"; id: string; fileId: string; name: string; previewUrl: string | null }
     | { kind: "drive"; id: string; file: DriveFile }
@@ -766,18 +767,18 @@
       if (item.origin === "server") await unwrapAcc(acc, commands.cancelScheduledNote(acc, s.id));
       else await unwrapAcc(acc, commands.cancelLocalScheduledNote(acc, s.id));
     } catch (e) {
-      err = `作成欄には戻しましたが、予約を取り消せませんでした。このまま投稿すると重複します。予約一覧から取り消してください。\n${String(e)}`;
+      err = t("compose_schedule_restore_cancel_failed", { error: String(e) });
     }
   }
 
   async function submit() {
     err = null;
     if (!accountId) {
-      err = "アカウントを選択してください";
+      err = t("common_account_required");
       return;
     }
     if (useChannel && !channelId) {
-      err = "チャンネルを選択してください";
+      err = t("common_select_channel");
       return;
     }
     const choices = pollChoices.map((s) => s.trim()).filter(Boolean);
@@ -785,12 +786,12 @@
     // 切り替え直後で予約方式(サーバー/ローカル)の確認が終わっていないのに予約日時が残っている場合、
     // 即時投稿にも予約にも倒さず止める。
     if (scheduleAt && scheduleServerSide === null) {
-      err = "このアカウントの予約投稿の方式を確認中です。少し待ってからやり直してください";
+      err = t("compose_schedule_checking");
       return;
     }
     const scheduledAtSec = scheduleAt ? localInputToEpochSec(scheduleAt) : null;
     if (scheduleAt && scheduledAtSec === null) {
-      err = "予約日時が不正です";
+      err = t("compose_schedule_invalid_date");
       return;
     }
     // 期間指定(「N 時間後」)の投票は、予約なら予約日時を基準にする(投稿直後に期限切れにしない)
@@ -959,14 +960,14 @@
   {#if replyTo || quoteOf}
     <div class="flex items-center gap-1.5 rounded-md border border-border bg-muted px-1.5 py-[3px] text-sm text-muted-foreground">
       <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-        {replyTo ? "返信: " : "引用: "}@{(replyTo ?? quoteOf)!.user.username} — {(replyTo ?? quoteOf)!.text ?? ""}
+        {t(replyTo ? "compose_context_reply" : "compose_context_quote", { username: (replyTo ?? quoteOf)!.user.username, text: (replyTo ?? quoteOf)!.text ?? "" })}
       </span>
-      <Button type="button" variant="ghost" size="icon-xs" class="flex-none text-muted-foreground" title="キャンセル" onclick={cancelContext}><X size={12} /></Button>
+      <Button type="button" variant="ghost" size="icon-xs" class="flex-none text-muted-foreground" title={t("common_cancel")} onclick={cancelContext}><X size={12} /></Button>
     </div>
   {/if}
 
   {#if useCw}
-    <input class="w-full box-border rounded border border-border bg-muted px-[9px] py-1.5 font-[inherit] text-sm text-foreground" placeholder="内容警告 (CW)" bind:value={cw} />
+    <input class="w-full box-border rounded border border-border bg-muted px-[9px] py-1.5 font-[inherit] text-sm text-foreground" placeholder={t("compose_cw_placeholder")} bind:value={cw} />
   {/if}
 
   <div class={expanded ? "relative flex flex-1 min-h-24" : "relative"}>
@@ -977,7 +978,7 @@
           ? "w-full box-border resize-none rounded-md border border-border bg-muted py-1.5 pr-[34px] pl-2 font-[inherit] text-sm leading-[1.4] text-foreground min-h-[34px] [transition:min-height_0.12s_ease]"
           : "w-full box-border resize-y rounded-md border border-border bg-muted py-1.5 pr-[34px] pl-2 font-[inherit] text-sm leading-[1.4] text-foreground min-h-20 [transition:min-height_0.12s_ease]"}
       rows={expanded ? 4 : 1}
-      placeholder={placeholder}
+      placeholder={placeholder()}
       data-testid="compose-textarea"
       bind:value={text}
       bind:this={textarea}
@@ -1004,7 +1005,7 @@
       class={showEmojiPicker
         ? "absolute top-1.5 right-1.5 bg-background text-primary opacity-100 hover:bg-accent hover:text-foreground dark:hover:bg-accent disabled:cursor-default disabled:opacity-40"
         : "absolute top-1.5 right-1.5 bg-background text-muted-foreground opacity-85 hover:bg-accent hover:text-foreground dark:hover:bg-accent hover:opacity-100 disabled:cursor-default disabled:opacity-40"}
-      title="絵文字を挿入"
+      title={t("compose_insert_emoji")}
       bind:ref={emojiPickerTrigger}
       onmousedown={(e) => e.preventDefault()}
       onclick={toggleEmojiPicker}
@@ -1043,11 +1044,11 @@
             <span class="grid h-7 w-7 place-items-center rounded bg-accent text-[0.6rem] text-muted-foreground">{extLower(a.name).toUpperCase() || "FILE"}</span>
           {/if}
           {#if uploadingAttachmentId === a.id}
-            <span class="absolute -bottom-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-black/60 text-[0.6rem] text-white" title="アップロード中">…</span>
+            <span class="absolute -bottom-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-black/60 text-[0.6rem] text-white" title={t("compose_uploading")}>…</span>
           {:else if failedAttachmentId === a.id}
             <span class="absolute -bottom-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-[0.6rem] text-white">!</span>
           {/if}
-          <Button type="button" variant="ghost" size="icon-xs" class="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-black/60 text-white hover:bg-black/60" title="削除" onclick={() => removeAttached(a.id)}><X size={12} /></Button>
+          <Button type="button" variant="ghost" size="icon-xs" class="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-black/60 text-white hover:bg-black/60" title={t("common_delete")} onclick={() => removeAttached(a.id)}><X size={12} /></Button>
         </div>
       {/each}
     </div>
@@ -1057,13 +1058,13 @@
     <div class="flex flex-col gap-[5px]">
       {#each pollChoices as _, i}
         <div class="flex items-center gap-1">
-          <input class="flex-1 box-border rounded border border-border bg-muted px-[9px] py-1.5 font-[inherit] text-sm text-foreground" placeholder={`選択肢 ${i + 1}`} bind:value={pollChoices[i]} />
+          <input class="flex-1 box-border rounded border border-border bg-muted px-[9px] py-1.5 font-[inherit] text-sm text-foreground" placeholder={t("compose_poll_choice", { number: i + 1 })} bind:value={pollChoices[i]} />
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             class="flex-none text-muted-foreground disabled:opacity-35"
-            title="この選択肢を削除"
+            title={t("compose_poll_remove_choice")}
             disabled={pollChoices.length <= 2}
             onclick={() => (pollChoices = pollChoices.filter((_, j) => j !== i))}
           >
@@ -1079,12 +1080,12 @@
           disabled={pollChoices.length >= MAX_POLL_CHOICES}
           onclick={() => (pollChoices = [...pollChoices, ""])}
         >
-          ＋選択肢
+          {t("compose_poll_add_choice")}
         </Button>
-        <label><input type="checkbox" bind:checked={pollMultiple} /> 複数選択</label>
+        <label><input type="checkbox" bind:checked={pollMultiple} /> {t("compose_poll_multiple")}</label>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-        <span class="flex-none">期限:</span>
+        <span class="flex-none">{t("compose_poll_expiry_label")}</span>
         {#each pollExpiryModes as m (m.value)}
           <Button
             type="button"
@@ -1099,7 +1100,7 @@
         {#if pollExpiryMode === "at"}
           <DateTimeInput
             bind:value={pollExpiresAt}
-            placeholder="締切日時"
+            placeholder={t("compose_poll_deadline")}
             data-testid="compose-poll-expires-at"
             class="w-40 rounded border border-border bg-muted px-1.5 py-[3px] font-[inherit] text-sm text-foreground"
           />
@@ -1129,26 +1130,26 @@
         type="button"
         variant="outline"
         size="icon-sm"
-        title="画像を添付"
+        title={t("compose_attach_image")}
         bind:ref={attachTrigger}
         onclick={toggleAttachMenu}
         disabled={busy}
       ><ImagePlus size={16} class="size-4" /></Button>
       <Button type="button" variant="outline" size="sm" class={useCw ? "border-primary text-primary" : ""} onclick={() => (useCw = !useCw)}>CW</Button>
-      <Button type="button" variant="outline" size="sm" class={usePoll ? "border-primary text-primary" : ""} onclick={() => (usePoll = !usePoll)}>投票</Button>
-      <Button type="button" variant="outline" size="sm" class={useChannel ? "border-primary text-primary" : ""} onclick={() => (useChannel = !useChannel)}>チャンネル</Button>
+      <Button type="button" variant="outline" size="sm" class={usePoll ? "border-primary text-primary" : ""} onclick={() => (usePoll = !usePoll)}>{t("compose_poll")}</Button>
+      <Button type="button" variant="outline" size="sm" class={useChannel ? "border-primary text-primary" : ""} onclick={() => (useChannel = !useChannel)}>{t("common_channel")}</Button>
       <ReactionAcceptanceSelect bind:value={reactionAcceptance} />
       {#if useChannel}
         {#if channelsLoading}
-          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">読み込み中…</span>
+          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">{t("common_loading")}</span>
         {:else if channelsError}
-          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">読み込みに失敗しました</span>
+          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">{t("common_load_failed")}</span>
         {:else if channelOptions.length > 0}
           <div class="w-[140px]">
             <Dropdown bind:value={channelId} options={channelOptions} />
           </div>
         {:else}
-          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">フォロー中のチャンネルがありません</span>
+          <span class="flex-none whitespace-nowrap text-sm text-muted-foreground">{t("common_channels_empty")}</span>
         {/if}
       {/if}
       <label class="flex-none whitespace-nowrap text-sm text-muted-foreground">
@@ -1157,7 +1158,7 @@
           checked={useChannel || localOnly}
           disabled={useChannel}
           onchange={(e) => (localOnly = e.currentTarget.checked)}
-        /> 連合なし
+        /> {t("compose_local_only")}
       </label>
     </div>
     <div class="flex flex-none flex-wrap items-center gap-1.5">
@@ -1166,7 +1167,7 @@
           type="button"
           variant={scheduleAt ? "default" : "outline"}
           size="icon-sm"
-          title="予約投稿"
+          title={t("compose_schedule_post")}
           data-testid="compose-schedule-toggle"
           onclick={() => (showSchedulePicker = !showSchedulePicker)}
           disabled={busy || !accountId}
@@ -1174,12 +1175,12 @@
         {#if showSchedulePicker}
           <DateTimeInput
             bind:value={scheduleAt}
-            placeholder="予約日時"
+            placeholder={t("compose_schedule_at")}
             data-testid="compose-schedule-input"
             class="w-40 rounded border border-border bg-muted px-1.5 py-[3px] font-[inherit] text-sm text-foreground"
           />
           {#if scheduleServerSide === false}
-            <span class="text-xs text-muted-foreground" data-testid="compose-schedule-local-hint">{LOCAL_SCHEDULE_NOTICE}</span>
+            <span class="text-xs text-muted-foreground" data-testid="compose-schedule-local-hint">{localScheduleNotice()}</span>
           {/if}
           {#if scheduleAt}
             <Button
@@ -1187,7 +1188,7 @@
               variant="ghost"
               size="icon-xs"
               class="flex-none text-muted-foreground"
-              title="予約を解除"
+              title={t("compose_schedule_clear")}
               data-testid="compose-schedule-clear"
               onclick={() => {
                 scheduleAt = "";
@@ -1202,29 +1203,29 @@
             data-testid="compose-scheduled-list"
             disabled={scheduleServerSide === null}
             onclick={() => (showScheduledModal = true)}
-          ><ListChecks size={16} class="size-4" />予約一覧</Button>
+          ><ListChecks size={16} class="size-4" />{t("compose_scheduled_list")}</Button>
         {/if}
       {/if}
       <Button
         type="button"
         variant="outline"
         size="icon-sm"
-        title="下書き"
+        title={t("compose_drafts")}
         bind:ref={draftMenuTrigger}
         onclick={toggleDraftMenu}
         disabled={busy || !accountId}
       ><FileText size={16} class="size-4" /></Button>
-      <Button type="button" size="sm" disabled={busy} onclick={submit} data-testid="compose-submit">{busy ? "…" : scheduleAt ? "予約" : "投稿"}</Button>
+      <Button type="button" size="sm" disabled={busy} onclick={submit} data-testid="compose-submit">{busy ? "…" : scheduleAt ? t("compose_schedule_submit") : t("common_post")}</Button>
     </div>
   </div>
   </div>
 </div>
 
 {#if err}
-  <Modal title="エラー" compact onclose={() => (err = null)}>
+  <Modal title={t("common_error")} compact onclose={() => (err = null)}>
     <p class="mb-3.5 mt-0 whitespace-pre-wrap break-words text-sm text-foreground">{err}</p>
     <div class="flex justify-end">
-      <Button onclick={() => (err = null)}>わかった</Button>
+      <Button onclick={() => (err = null)}>{t("common_got_it")}</Button>
     </div>
   </Modal>
 {/if}
@@ -1246,16 +1247,16 @@
         class="block w-full rounded-md px-2.5 py-[7px] text-left font-[inherit] text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
         type="button"
         disabled={!accountId}
-        title={accountId ? undefined : "アカウントを選択してください"}
+        title={accountId ? undefined : t("common_account_required")}
         onclick={chooseLocalUpload}
-      >ローカルから選択</button>
+      >{t("compose_attach_local")}</button>
       <button
         class="block w-full rounded-md px-2.5 py-[7px] text-left font-[inherit] text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
         type="button"
         disabled={!accountId}
-        title={accountId ? undefined : "アカウントを選択してください"}
+        title={accountId ? undefined : t("common_account_required")}
         onclick={chooseDrivePicker}
-      >ドライブから選択</button>
+      >{t("common_drive_select")}</button>
     </div>
   </div>
 {/if}
@@ -1277,12 +1278,12 @@
         class="block w-full rounded-md px-2.5 py-[7px] text-left font-[inherit] text-sm text-foreground hover:bg-muted"
         type="button"
         onclick={saveCurrentAsDraft}
-      >現在の内容を下書き保存</button>
+      >{t("compose_draft_save_current")}</button>
       <div class="my-1 border-t border-border"></div>
       {#if draftsLoading}
-        <div class="px-2.5 py-[7px] text-sm text-muted-foreground">読み込み中…</div>
+        <div class="px-2.5 py-[7px] text-sm text-muted-foreground">{t("common_loading")}</div>
       {:else if manualDrafts.length === 0}
-        <div class="px-2.5 py-[7px] text-sm text-muted-foreground">保存済みの下書きはありません</div>
+        <div class="px-2.5 py-[7px] text-sm text-muted-foreground">{t("compose_drafts_empty")}</div>
       {:else}
         <div class="max-h-[280px] overflow-y-auto">
           {#each manualDrafts as d (d.id)}
@@ -1292,8 +1293,8 @@
                 type="button"
                 title={d.text}
                 onclick={() => loadDraft(d)}
-              >{d.text.trim() || "(本文なし)"}</button>
-              <Button type="button" variant="ghost" size="icon-xs" class="flex-none text-muted-foreground" title="削除" onclick={() => deleteManualDraft(d.id)}><X size={12} /></Button>
+              >{d.text.trim() || t("common_no_text")}</button>
+              <Button type="button" variant="ghost" size="icon-xs" class="flex-none text-muted-foreground" title={t("common_delete")} onclick={() => deleteManualDraft(d.id)}><X size={12} /></Button>
             </div>
           {/each}
         </div>

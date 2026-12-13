@@ -1,5 +1,6 @@
 import type { DriveFile } from "../bindings/tauri.gen";
 import { formatFileSize } from "./fileSize";
+import { t } from "./i18n";
 
 // HLS / DASH のプレイリストは、動画・音声として扱わない(Issue #612)。Vidstack は、これらを渡されると
 // hls.js / dash.js を CDN から読み込む(CSP で遮断される)ので、通常のファイルにする。Vidstack は MIME に
@@ -49,14 +50,14 @@ export function isRevealed(
 
 /// 未読み込みカバーの文言。閲覧注意なら従来の文言を優先する。
 export function coverLabel(file: DriveFile): string {
-  return file.isSensitive ? "閲覧注意（クリックで表示）" : "タップで読み込む";
+  return file.isSensitive ? t("common_sensitive_reveal") : t("lib_media_tap_to_load");
 }
 
 /// カバーに添える種類。ファイル名に拡張子が無くても、何を読み込むか分かるようにする。
 export function coverKind(file: DriveFile): string {
-  if (isImage(file)) return "画像";
-  if (isVideo(file)) return "動画";
-  if (isAudio(file)) return "音声";
+  if (isImage(file)) return t("lib_media_image");
+  if (isVideo(file)) return t("lib_media_video");
+  if (isAudio(file)) return t("lib_media_audio");
   return "";
 }
 

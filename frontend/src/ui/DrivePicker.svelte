@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { commands, unwrap } from "../lib/ipc";
   import { Check } from "@lucide/svelte";
   import type { DriveFile, SourceItem } from "../bindings/tauri.gen";
@@ -106,14 +107,14 @@
   void refresh();
 </script>
 
-<Modal title="ドライブから選択" {onclose} width="520px" maxHeight="78vh">
+<Modal title={t("common_drive_select")} {onclose} width="520px" maxHeight="78vh">
   <nav class="mb-2.5 flex flex-none flex-wrap items-center gap-1 text-sm">
     <button
       type="button"
       class={path.length === 0
         ? "px-1 py-0.5 font-[inherit] font-semibold text-foreground"
         : "px-1 py-0.5 font-[inherit] text-muted-foreground"}
-      onclick={() => goToBreadcrumb(-1)}>ドライブ</button
+      onclick={() => goToBreadcrumb(-1)}>{t("drive_root")}</button
     >
     {#each path as p, i (p.id)}
       <span class="text-muted-foreground">/</span>
@@ -124,16 +125,16 @@
           : "px-1 py-0.5 font-[inherit] text-muted-foreground"}
         onclick={() => goToBreadcrumb(i)}
       >
-        {p.name || "(無題)"}
+        {p.name || t("drive_untitled")}
       </button>
     {/each}
   </nav>
 
   {#if loading}
-    <p class="text-sm text-muted-foreground">読み込み中…</p>
+    <p class="text-sm text-muted-foreground">{t("common_loading")}</p>
   {:else}
     {#if folders.length === 0 && files.length === 0}
-      <p class="text-sm text-muted-foreground">ファイルがありません</p>
+      <p class="text-sm text-muted-foreground">{t("drive_empty")}</p>
     {/if}
     <div class="grid min-h-0 flex-1 auto-rows-[84px] grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2 overflow-y-auto">
       {#each folders as f (f.id)}
@@ -142,7 +143,7 @@
           class="relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-muted p-1.5 text-xs break-all text-foreground"
           onclick={() => enterFolder(f)}
         >
-          📁 {f.name || "(無題)"}
+          📁 {f.name || t("drive_untitled")}
         </button>
       {/each}
       {#each files as f (f.id)}
@@ -154,7 +155,7 @@
           onclick={() => onFileClick(f)}
         >
           {#if f.isSensitive && !revealed[f.id]}
-            <span class="p-1 text-muted-foreground">閲覧注意（クリックで表示）</span>
+            <span class="p-1 text-muted-foreground">{t("common_sensitive_reveal")}</span>
           {:else if f.mimeType.startsWith("image/")}
             <img src={f.thumbnailUrl ?? f.url} alt={f.name} loading="lazy" class="h-full w-full object-cover" />
           {:else}
@@ -178,7 +179,7 @@
         disabled={loadingMore}
         onclick={loadMore}
       >
-        {loadingMore ? "読み込み中…" : "もっと見る"}
+        {loadingMore ? t("common_loading") : t("drive_load_more")}
       </Button>
     {/if}
   {/if}
@@ -186,9 +187,9 @@
   {#if err}<p class="mt-2 flex-none text-sm break-words text-destructive">{err}</p>{/if}
 
   <div class="mt-3 flex flex-none items-center justify-between">
-    <span class="text-sm text-muted-foreground">選択中 {selected.size}件</span>
+    <span class="text-sm text-muted-foreground">{t("drive_selected", { count: selected.size, shown: selected.size })}</span>
     <Button type="button" variant="default" size="sm" disabled={selected.size === 0} onclick={confirm}
-      >添付</Button
+      >{t("drive_attach")}</Button
     >
   </div>
 </Modal>

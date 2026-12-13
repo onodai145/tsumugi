@@ -180,7 +180,7 @@
             : "border-r border-border bg-muted px-3.5 py-1.5 text-sm text-foreground last:border-r-0"}
           onclick={() => (backgroundFitMode = m.value)}
         >
-          {m.label}
+          {m.label()}
         </button>
       {/each}
     </div>

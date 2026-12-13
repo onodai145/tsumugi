@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { onMount } from "svelte";
   import { app } from "../lib/store.svelte";
   import { reauthMessage } from "../lib/reauthMessage";
@@ -67,16 +68,16 @@
   <div class="mb-2 flex items-center justify-between">
     <h2 class="m-0 text-lg">
       {reauthAccount
-        ? `再認証: @${reauthAccount.username}@${reauthAccount.host}`
-        : "アカウントを追加"}
+        ? t("account_reauth_title", { username: reauthAccount.username, host: reauthAccount.host })
+        : t("common_account_add")}
     </h2>
     {#if onclose}
-      <Button type="button" variant="ghost" size="icon-xs" onclick={onclose} title="戻る"><X size={16} /></Button>
+      <Button type="button" variant="ghost" size="icon-xs" onclick={onclose} title={t("common_back")}><X size={16} /></Button>
     {/if}
   </div>
   {#if reauthAccount && !sessionId}
     <p class="mb-3.5 text-sm text-muted-foreground">
-      {busy ? "認可ページを開いています…" : "認可ページを開けませんでした。"}
+      {busy ? t("account_opening_auth") : t("account_open_auth_failed")}
     </p>
     {#if !busy}
       <Button
@@ -84,12 +85,12 @@
         variant="ghost"
         size="sm"
         class="text-muted-foreground hover:text-muted-foreground"
-        onclick={start}>もう一度試す</Button
+        onclick={start}>{t("account_retry")}</Button
       >
     {/if}
   {:else if !sessionId}
     <p class="mb-3.5 text-sm text-muted-foreground">
-      Misskeyインスタンスのホスト名を入力してください（例: misskey.example）
+      {t("account_host_prompt")}
     </p>
     <div class="flex gap-2">
       <input
@@ -100,17 +101,17 @@
         onkeydown={(e) => e.key === "Enter" && host.trim() && start()}
       />
       <Button type="button" variant="default" size="default" disabled={busy || !host.trim()} onclick={start} data-testid="add-account-start">
-        {busy ? "…" : "認可ページを開く"}
+        {busy ? "…" : t("account_open_auth")}
       </Button>
     </div>
   {:else}
     <p class="mb-3.5 text-sm text-muted-foreground">
       {reauthAccount
         ? reauthMessage(app.needsLogin.has(reauthAccount.id))
-        : "ブラウザで認可を完了したら、下のボタンを押してください。"}
+        : t("account_auth_instruction")}
     </p>
     <Button type="button" variant="default" size="default" class="mt-1.5" disabled={busy} onclick={complete} data-testid="add-account-complete">
-      {busy ? "確認中…" : "認可を完了した"}
+      {busy ? t("account_checking") : t("account_auth_done")}
     </Button>
     <Button
       type="button"
@@ -119,14 +120,14 @@
       class="ml-2 text-muted-foreground hover:text-muted-foreground"
       onclick={() => (reauthAccount ? start() : (sessionId = null))}
     >
-      やり直す
+      {t("account_restart")}
     </Button>
   {/if}
   {#if err}<p class="mt-3 text-sm break-words text-destructive">{err}</p>{/if}
   <!-- 新規インストール(アカウント0件)では設定タブに辿り着けないため、ここから設定を取り込めるようにする。 -->
   {#if !reauthAccount && app.accounts.length === 0}
     <div class="mt-5 border-t border-border pt-4">
-      <p class="mb-2 mt-0 text-sm text-muted-foreground">別のPCから移行する場合</p>
+      <p class="mb-2 mt-0 text-sm text-muted-foreground">{t("account_migrate_heading")}</p>
       <div class="flex flex-wrap gap-2">
         <SettingsImport reload={reloadAfterImport} onerror={(m) => (importErr = m)} />
       </div>
@@ -137,7 +138,7 @@
   {/if}
   <!-- 設定(About)はアカウントがないと開けないため、ログイン前はここからライセンスの通知を開く(Issue #747)。 -->
   {#if app.accounts.length === 0}
-    <button type="button" class="mt-4 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => (showLicenses = true)}>オープンソースライセンス</button>
+    <button type="button" class="mt-4 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => (showLicenses = true)}>{t("common_oss_licenses")}</button>
     {#if showLicenses}<LicensesDialog onclose={() => (showLicenses = false)} />{/if}
   {/if}
 </div>

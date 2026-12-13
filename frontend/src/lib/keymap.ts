@@ -1,4 +1,6 @@
 // キーバインド定義。将来のカスタマイズに備え action ↔ キー(chord) を分離して持つ。
+import { t } from "./i18n";
+
 export type KeyAction =
   | "note.next"
   | "note.prev"
@@ -12,17 +14,17 @@ export type KeyAction =
   | "compose.new";
 
 /// アクションの表示ラベルと既定キー。設定画面のキー操作一覧もこれを使う。
-export const ACTIONS: { action: KeyAction; label: string; default: string }[] = [
-  { action: "note.next", label: "次のノートを選択", default: "j" },
-  { action: "note.prev", label: "前のノートを選択", default: "k" },
-  { action: "note.reply", label: "選択ノートに返信", default: "r" },
-  { action: "note.renote", label: "選択ノートを Renote", default: "t" },
-  { action: "note.quote", label: "選択ノートを引用", default: "q" },
-  { action: "note.react", label: "選択ノートにリアクション", default: "e" },
-  { action: "note.open", label: "選択ノートをブラウザで開く", default: "o" },
-  { action: "column.prev", label: "左のカラムへフォーカス", default: "h" },
-  { action: "column.next", label: "右のカラムへフォーカス", default: "l" },
-  { action: "compose.new", label: "新規投稿", default: "n" },
+export const ACTIONS: { action: KeyAction; label: () => string; default: string }[] = [
+  { action: "note.next", label: () => t("keymap_note_next"), default: "j" },
+  { action: "note.prev", label: () => t("keymap_note_prev"), default: "k" },
+  { action: "note.reply", label: () => t("keymap_note_reply"), default: "r" },
+  { action: "note.renote", label: () => t("keymap_note_renote"), default: "t" },
+  { action: "note.quote", label: () => t("keymap_note_quote"), default: "q" },
+  { action: "note.react", label: () => t("keymap_note_react"), default: "e" },
+  { action: "note.open", label: () => t("keymap_note_open"), default: "o" },
+  { action: "column.prev", label: () => t("keymap_column_prev"), default: "h" },
+  { action: "column.next", label: () => t("keymap_column_next"), default: "l" },
+  { action: "compose.new", label: () => t("keymap_compose_new"), default: "n" },
 ];
 
 /// KeyboardEvent を正規化した chord 文字列へ（例 "j" / "shift+r" / "ctrl+enter"）。

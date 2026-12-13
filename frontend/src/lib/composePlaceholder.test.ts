@@ -53,7 +53,7 @@ describe("pickComposePlaceholder", () => {
   });
 
   it("only ever returns phrases defined in one of the bands", () => {
-    const allPhrases = new Set<string>(Object.values(COMPOSE_PLACEHOLDER_BANDS).flat());
+    const allPhrases = new Set<() => string>(Object.values(COMPOSE_PLACEHOLDER_BANDS).flat());
     for (let hour = 0; hour < 24; hour++) {
       setHour(hour);
       expect(allPhrases.has(pickComposePlaceholder())).toBe(true);

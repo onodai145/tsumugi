@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
   import { datePicker } from "../lib/flatpickrDatePicker";
   import { app } from "../lib/store.svelte";
@@ -203,7 +204,7 @@
   });
 </script>
 
-<Modal title="検索" {onclose} width="620px" maxHeight={mobileUi ? "100%" : "83vh"}>
+<Modal title={t("common_search")} {onclose} width="620px" maxHeight={mobileUi ? "100%" : "83vh"}>
   <!-- Modal.svelte のp-4を打ち消してフォーム+結果を1つの高さ制限付きフレックス列にする
        (Settings.svelte と同じ「-mx-4 -mb-4 + min-h-0 flex-1 + overflow-hidden」パターン)。
        PC: 高さ上限はModalのmaxHeight(83vh、枠のborder/p-4/ヘッダー込み)に任せ、このdivは残りを埋める。
@@ -220,8 +221,8 @@
       <div class="flex flex-col gap-1 text-sm">
         <span class="text-muted-foreground"
           >{scope === "server"
-            ? "アカウント（このアカウントのサーバーに検索を問い合わせます）"
-            : "アカウント（検索結果の操作に使用。検索条件には影響しません）"}</span
+            ? t("search_account_server_hint")
+            : t("search_account_action_hint")}</span
         >
         <AccountSelect bind:value={accountId} accounts={app.accounts} showLabel />
       </div>
@@ -231,7 +232,7 @@
         <div
           class="flex items-center gap-0 overflow-hidden rounded-lg border border-border text-sm"
           role="group"
-          aria-label="検索対象"
+          aria-label={t("search_target")}
         >
           <button
             type="button"
@@ -239,14 +240,14 @@
               ? "border-r border-border bg-primary px-3.5 py-1.5 text-primary-foreground"
               : "border-r border-border bg-muted px-3.5 py-1.5 text-foreground"}
             onclick={() => setScope("cache")}
-          >キャッシュ</button>
+          >{t("search_scope_cache")}</button>
           <button
             type="button"
             class={scope === "server"
               ? "bg-primary px-3.5 py-1.5 text-primary-foreground"
               : "bg-muted px-3.5 py-1.5 text-foreground"}
             onclick={() => setScope("server")}
-          >サーバー</button>
+          >{t("search_scope_server")}</button>
         </div>
 
         {#if scope === "cache"}
@@ -257,24 +258,24 @@
                 ? "border-r border-border bg-primary px-3.5 py-1.5 text-primary-foreground"
                 : "border-r border-border bg-muted px-3.5 py-1.5 text-foreground"}
               onclick={() => (uiMode = "guided")}
-            >簡単</button>
+            >{t("common_mode_simple")}</button>
             <button
               type="button"
               class={uiMode === "expert"
                 ? "bg-primary px-3.5 py-1.5 text-primary-foreground"
                 : "bg-muted px-3.5 py-1.5 text-foreground"}
               onclick={switchToExpert}
-            >エキスパート(TQL)</button>
+            >{t("common_mode_expert")}</button>
           </div>
         {/if}
       </div>
 
       {#if showGuided}
         <label class="flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">{scope === "server" ? "キーワード（必須）" : "キーワード"}</span>
+          <span class="text-muted-foreground">{scope === "server" ? t("search_keyword_required") : t("search_keyword")}</span>
           <input
             class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-            placeholder="本文に含まれる語"
+            placeholder={t("search_keyword_placeholder")}
             bind:value={keyword}
           />
         </label>
@@ -284,38 +285,38 @@
           class="self-start text-xs text-muted-foreground underline"
           onclick={() => (showAdvanced = !showAdvanced)}
         >{showAdvanced
-          ? "詳細条件を隠す"
-          : `詳細条件を指定（ユーザー・インスタンス${dateVisible ? "・日時" : ""}）`}</button>
+          ? t("search_advanced_hide")
+          : t(dateVisible ? "search_advanced_show_date" : "search_advanced_show")}</button>
 
         {#if showAdvanced}
           <label class="flex flex-col gap-1 text-sm">
-            <span class="text-muted-foreground">ユーザー</span>
+            <span class="text-muted-foreground">{t("search_user")}</span>
             <input
               class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-              placeholder="@user@host（自インスタンスのユーザーは @user）"
+              placeholder={t("search_user_placeholder")}
               bind:value={userAcct}
             />
           </label>
           <label class="flex flex-col gap-1 text-sm">
-            <span class="text-muted-foreground">インスタンス</span>
+            <span class="text-muted-foreground">{t("search_instance")}</span>
             <input
               class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
               placeholder={scope === "server"
-                ? "misskey.example（空欄で全インスタンス。自インスタンスは . かホスト名）"
-                : "misskey.example（空欄で全インスタンス対象）"}
+                ? t("search_instance_placeholder_server")
+                : t("search_instance_placeholder_cache")}
               bind:value={host}
             />
           </label>
           {#if dateVisible}
           <div class="flex gap-2.5">
             <label class="flex flex-1 flex-col gap-1 text-sm">
-              <span class="text-muted-foreground">日時（開始）</span>
+              <span class="text-muted-foreground">{t("search_date_since")}</span>
               <div class="flex gap-1.5">
                 <input
                   type="text"
                   readonly
                   class="w-0 flex-1 rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-                  placeholder="未指定"
+                  placeholder={t("search_date_unset")}
                   use:datePicker={{
                     defaultHour: 0,
                     onChange: (d) => (dateFrom = d),
@@ -328,18 +329,18 @@
                   size="icon-xs"
                   onclick={() => dateFromFp?.clear()}
                   disabled={!dateFrom}
-                  title="クリア"
+                  title={t("common_clear")}
                 ><X size={14} /></Button>
               </div>
             </label>
             <label class="flex flex-1 flex-col gap-1 text-sm">
-              <span class="text-muted-foreground">日時（終了）</span>
+              <span class="text-muted-foreground">{t("search_date_until")}</span>
               <div class="flex gap-1.5">
                 <input
                   type="text"
                   readonly
                   class="w-0 flex-1 rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
-                  placeholder="未指定"
+                  placeholder={t("search_date_unset")}
                   use:datePicker={{
                     defaultHour: 23,
                     onChange: (d) => (dateTo = d),
@@ -352,7 +353,7 @@
                   size="icon-xs"
                   onclick={() => dateToFp?.clear()}
                   disabled={!dateTo}
-                  title="クリア"
+                  title={t("common_clear")}
                 ><X size={14} /></Button>
               </div>
             </label>
@@ -360,26 +361,26 @@
           {/if}
           {#if scope === "server" && caps && !caps.dateRange}
             <p class="mb-0 mt-0 text-xs text-muted-foreground">
-              日時範囲の指定は Misskey 2025.7.0 以降のサーバーで利用できます
+              {t("search_date_unsupported")}
             </p>
           {/if}
         {/if}
       {:else}
         <label class="flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">TQL（cacheソースのwhere句。空欄で全件）</span>
+          <span class="text-muted-foreground">{t("search_tql_label")}</span>
           <TqlCompletionField
             mode="predicate"
             bind:value={tqlText}
-            placeholder='例: has_files && user.acct == "@alice@misskey.example"'
+            placeholder={t("search_tql_placeholder")}
             invalid={!!tqlErr}
             oninput={onTqlInput}
           />
         </label>
-        {#if tqlErr}<p class="mb-0 mt-0 text-sm text-destructive break-words">TQLエラー: {tqlErr}</p>{/if}
+        {#if tqlErr}<p class="mb-0 mt-0 text-sm text-destructive break-words">{t("common_tql_error", { message: tqlErr })}</p>{/if}
       {/if}
 
       <Button type="submit" disabled={busy || !canSearch()} data-testid="search-submit"
-        >検索</Button
+        >{t("common_search")}</Button
       >
     </form>
 
@@ -391,15 +392,15 @@
       {#each notes as note (note.id)}
         <NoteCard {note} {accountId} />
       {/each}
-      {#if busy}<p class="px-1 py-2.5 text-center text-sm text-muted-foreground">読み込み中…</p>{/if}
+      {#if busy}<p class="px-1 py-2.5 text-center text-sm text-muted-foreground">{t("common_loading")}</p>{/if}
       {#if searched && !busy && notes.length === 0 && !err}
-        <p class="px-1 py-2.5 text-center text-sm text-muted-foreground">該当するノートが見つかりませんでした</p>
+        <p class="px-1 py-2.5 text-center text-sm text-muted-foreground">{t("search_no_results")}</p>
       {/if}
     </div>
     {#if err}
       <div class="flex-none px-4 pt-2 pb-4">
         <p class="mt-0 mb-2 text-sm text-destructive">{err}</p>
-        <Button variant="outline" size="sm" onclick={loadMore} disabled={busy}>再試行</Button>
+        <Button variant="outline" size="sm" onclick={loadMore} disabled={busy}>{t("common_retry")}</Button>
       </div>
     {/if}
   </div>

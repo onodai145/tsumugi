@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { commands, type Error as ApiError, type HapticPattern } from "../bindings/tauri.gen";
 import { resolveSoundChoice } from "./soundChoice";
+import { t } from "./i18n";
 
 export { commands };
 export * from "../bindings/tauri.gen";
@@ -52,7 +53,7 @@ export function formatError(e: ApiError): string {
   if ("message" in e) return e.message;
   switch (e.kind) {
     case "rateLimited":
-      return "リクエストが多すぎます。しばらく待ってからやり直してください";
+      return t("lib_rate_limited");
   }
 }
 
@@ -117,5 +118,5 @@ export async function fetchUrlBytes(url: string): Promise<ArrayBuffer> {
 /// それ以外のエラーは、そのまま文字列にする(Issue #612)。
 export function fileErrorMessage(e: unknown): string {
   const text = String(e);
-  return text.includes("FILE_NOT_GRANTED") ? "ファイルを選び直してください" : text;
+  return text.includes("FILE_NOT_GRANTED") ? t("lib_file_reselect") : text;
 }

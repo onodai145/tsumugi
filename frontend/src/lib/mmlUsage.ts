@@ -2,6 +2,7 @@
 import { MML_LIMITS, NEAR_RATIO, SEC_EPS } from "./mmlLimits";
 import { blankComments } from "./mmlComments";
 import { blankMacroDefinitions } from "./mmlMacros";
+import { t } from "./i18n";
 
 export type UsageLevel = "normal" | "near" | "over";
 export type UsageKey = "chars" | "notes" | "tracks" | "sec";
@@ -49,15 +50,15 @@ export function computeUsage(text: string, parsed: ParsedUsage | null): UsageIte
     level: usageLevel(value, MML_LIMITS[key]),
   });
   return [
-    item("chars", "文字", countChars(text)),
-    item("notes", "音", parsed ? parsed.noteCount : null),
-    item("tracks", "トラック", countTracks(text)),
-    item("sec", "再生", parsed ? parsed.totalSec : null),
+    item("chars", t("mml_usage_chars"), countChars(text)),
+    item("notes", t("mml_usage_notes"), parsed ? parsed.noteCount : null),
+    item("tracks", t("mml_usage_tracks"), countTracks(text)),
+    item("sec", t("mml_usage_sec"), parsed ? parsed.totalSec : null),
   ];
 }
 
 export function formatUsage(item: UsageItem): string {
   const value = item.value === null ? "—" : item.key === "sec" ? item.value.toFixed(1) : String(item.value);
-  const unit = item.key === "sec" ? " 秒" : "";
-  return `${item.label} ${value}/${item.limit}${unit}`;
+  if (item.key === "sec") return t("mml_usage_seconds", { label: item.label, value, limit: item.limit });
+  return `${item.label} ${value}/${item.limit}`;
 }

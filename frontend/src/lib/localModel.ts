@@ -1,4 +1,5 @@
 import type { LocalModelStatus, NetworkStatus } from "./ipc";
+import { t } from "./i18n";
 
 /// MB（1MB = 1,000,000 バイト）で小数1桁。モデルのサイズ表示用。
 export function formatBytes(n: number): string {
@@ -14,15 +15,15 @@ export function progressPercent(downloaded: number, total: number): number {
 export function statusText(s: LocalModelStatus): string {
   switch (s.type) {
     case "notInstalled":
-      return "未取得";
+      return t("lib_model_not_installed");
     case "ready":
-      return "取得済み";
+      return t("lib_model_ready");
     case "verifying":
-      return "検証中…";
+      return t("lib_model_verifying");
     case "downloading":
-      return `ダウンロード中 ${(s.downloaded / 1_000_000).toFixed(1)} / ${formatBytes(s.total)}（${progressPercent(s.downloaded, s.total)}%）`;
+      return t("lib_model_downloading", { done: (s.downloaded / 1_000_000).toFixed(1), total: formatBytes(s.total), percent: progressPercent(s.downloaded, s.total) });
     case "failed":
-      return `失敗: ${s.reason}`;
+      return t("lib_model_failed", { reason: s.reason });
   }
 }
 
@@ -33,9 +34,9 @@ export const UNKNOWN_NETWORK: NetworkStatus = { transport: "unknown", metered: "
 /// モバイル通信・従量制は警告、判定できないとき（回線なし・VPN・デスクトップ）は、安全側に倒して注記つきの確認にする。
 export function downloadWarning(net: NetworkStatus, sizeBytes: number): string | null {
   const size = formatBytes(sizeBytes);
-  if (net.transport === "cellular") return `モバイル通信を使用中です。約 ${size} を取得します。続けますか?`;
-  if (net.metered === "metered") return `従量制の接続です。約 ${size} を取得します。続けますか?`;
+  if (net.transport === "cellular") return t("lib_model_warn_cellular", { size });
+  if (net.metered === "metered") return t("lib_model_warn_metered", { size });
   if (net.metered === "unmetered") return null;
   if (net.transport === "wifi" || net.transport === "ethernet") return null;
-  return `回線の種類を判定できませんでした。約 ${size} を取得します。モバイル通信の場合はご注意ください。続けますか?`;
+  return t("lib_model_warn_unknown", { size });
 }
