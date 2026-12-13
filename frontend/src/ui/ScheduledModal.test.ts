@@ -284,7 +284,7 @@ describe("ScheduledModal(ローカル予約)", () => {
     mockCommands({
       list_local_scheduled_notes: () => [local("e1", "expired")],
       post_local_scheduled_now: () => {
-        throw { kind: "invalid", message: "投稿処理中です" };
+        throw { kind: "localized", message: { code: "scheduledPosting" } };
       },
     });
     const { findByTestId, findByText, getByTestId } = render(ScheduledModal, props({ serverSide: false }));
