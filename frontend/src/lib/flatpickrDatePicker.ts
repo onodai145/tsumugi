@@ -5,6 +5,7 @@ import flatpickr from "flatpickr";
 import "flatpickr/dist/flatpickr.min.css";
 import "./flatpickrTheme.css"; // flatpickr.min.css より後に読み込む(同じ詳細度のルールを上書きするため)
 import { Japanese } from "flatpickr/dist/l10n/ja.js";
+import { localeState } from "./locale.svelte";
 import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
 
 export type DatePickerOptions = {
@@ -25,7 +26,8 @@ export function datePicker(node: HTMLInputElement, opts: DatePickerOptions) {
     enableTime: true,
     time_24hr: true,
     dateFormat: "Y-m-d H:i",
-    locale: Japanese,
+    // カレンダーは開くときに作られるので、作った時点の言語でよい。
+    ...(localeState.current === "ja" ? { locale: Japanese } : {}),
     defaultHour: opts.defaultHour,
     defaultMinute: opts.defaultMinute ?? (opts.defaultHour === 0 ? 0 : 59),
     onChange: (dates) => opts.onChange(dates[0] ?? null),

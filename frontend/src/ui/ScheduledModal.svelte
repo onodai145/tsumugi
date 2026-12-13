@@ -5,6 +5,7 @@
   import { commands, unwrapAcc } from "../lib/ipc";
   import type { LocalScheduledNote, ScheduledNote } from "../bindings/tauri.gen";
   import { LOCAL_SCHEDULE_NOTICE, localStatusLabel, type ScheduledListItem } from "../lib/scheduledList";
+  import { formatDateTime } from "../lib/format";
 
   let {
     accountId,
@@ -129,7 +130,7 @@
 
   /// サーバー予約で、予約時刻を過ぎても残っている=サーバーが投稿に失敗したもの。
   const isServerFailed = (n: ScheduledNote) => n.scheduledAt * 1000 <= Date.now();
-  const formatAt = (n: ScheduledNote) => new Date(n.scheduledAt * 1000).toLocaleString();
+  const formatAt = (n: ScheduledNote) => formatDateTime(new Date(n.scheduledAt * 1000));
   const VISIBILITY_LABEL: Record<string, string> = {
     public: "公開",
     home: "ホーム",

@@ -634,7 +634,7 @@ describe("投稿時刻の自動更新", () => {
       const note = makeNote({ createdAt: nowSec - 30 }); // 30秒前
       const { getByTitle } = render(NoteCard, { props: { note } });
 
-      const timeEl = getByTitle(new Date(note.createdAt * 1000).toLocaleString());
+      const timeEl = getByTitle(new Date(note.createdAt * 1000).toLocaleString("ja"));
       expect(timeEl.textContent?.trim()).toBe("30s");
 
       // 90秒進める（分単位表示に切り替わるはず）

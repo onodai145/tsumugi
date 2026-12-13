@@ -225,7 +225,7 @@ describe("Mfm", () => {
   it("renders $[unixtime ...] as a localized date/time with a matching title", () => {
     const { container } = render(Mfm, { props: { text: "$[unixtime 1700000000]" } });
     const el = container.querySelector(".mfm-unixtime");
-    const expected = new Date(1700000000 * 1000).toLocaleString();
+    const expected = new Date(1700000000 * 1000).toLocaleString("ja");
     expect(el?.getAttribute("title")).toBe(expected);
     expect(el?.textContent).toBe(`🕛 ${expected}`);
   });

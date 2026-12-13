@@ -7,6 +7,7 @@
   import { Button } from "$lib/components/ui/button";
   import { commands, unwrap } from "../lib/ipc";
   import { formatHitRate } from "../lib/debugMetrics";
+  import { formatNumber } from "../lib/format";
   import type { DebugMetrics } from "../bindings/tauri.gen";
 
   let { onReauth }: { onReauth: (accountId: string) => void } = $props();
@@ -162,7 +163,7 @@
       class="flex flex-none items-center gap-2.5 whitespace-nowrap text-muted-foreground [font-variant-numeric:tabular-nums]"
       title="DB件数 / 流速(件・分) / 起動からの経過時間"
     >
-      <span class="inline-flex items-center gap-0.5"><Database size={12} />{app.noteCount.toLocaleString()}件</span>
+      <span class="inline-flex items-center gap-0.5"><Database size={12} />{formatNumber(app.noteCount)}件</span>
       <span class="inline-flex items-center gap-0.5"><Activity size={12} />{app.noteRatePerMin}件/分</span>
       <span class="inline-flex items-center gap-0.5"><Clock size={12} />{elapsed}</span>
     </div>
