@@ -201,7 +201,7 @@
       {pickingSound ? t("common_loading") : value.startsWith("data:") ? t("settings_sound_change_audio") : t("settings_sound_pick_file")}
     </Button>
     {#if value.startsWith("data:")}
-      <Button type="button" variant="outline" size="sm" onclick={() => preview(value)}>{t("common_preview")}</Button>
+      <Button type="button" variant="outline" size="sm" onclick={() => preview(value)}>{t("settings_sound_preview")}</Button>
     {/if}
   </div>
 {:else if mode === "mml"}
@@ -298,7 +298,7 @@
     </div>
   {/if}
   <div class="flex items-center gap-2.5">
-    <Button type="button" variant="outline" size="sm" disabled={status.kind !== "ok" || generating} onclick={previewMml} data-testid="mml-preview">{generating ? t("settings_mml_generating_seconds", { seconds: generatingSec }) : t("common_preview")}</Button>
+    <Button type="button" variant="outline" size="sm" disabled={status.kind !== "ok" || generating} onclick={previewMml} data-testid="mml-preview">{generating ? t("settings_mml_generating_seconds", { seconds: generatingSec }) : t("settings_sound_preview")}</Button>
     {#if generating}
       <Button type="button" variant="outline" size="sm" onclick={stopWaiting} data-testid="mml-preview-cancel">{t("settings_mml_stop_waiting")}</Button>
     {/if}
@@ -309,7 +309,7 @@
     <pre class="m-0 mt-1 whitespace-pre-wrap font-mono" data-testid="mml-syntax-help">{t("settings_mml_syntax_help")}</pre>
   </details>
 {:else if mode !== "inherit"}
-  <Button type="button" variant="outline" size="sm" onclick={() => preview(mode)}>{t("common_preview")}</Button>
+  <Button type="button" variant="outline" size="sm" onclick={() => preview(mode)}>{t("settings_sound_preview")}</Button>
 {/if}
 {#if pickErr}<p class="m-0 text-xs text-destructive">{pickErr}</p>{/if}
 {#if previewErr}<p class="m-0 text-xs text-destructive">{t("settings_sound_preview_failed", { message: previewErr })}</p>{/if}

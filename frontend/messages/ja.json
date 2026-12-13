@@ -102,7 +102,7 @@
   "settings_search_results_label": "設定の検索結果",
   "settings_search_no_results": "見つかりませんでした",
   "settings_search_placeholder": "設定を検索",
-  "common_preview": "試聴",
+  "settings_sound_preview": "試聴",
   "settings_mml_syntax": "記法",
   "settings_mml_generating": "音を生成しています",
   "settings_mml_stop_waiting": "待たない",
