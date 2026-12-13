@@ -27,7 +27,7 @@ pub(crate) fn set_settings_core(
     s: &AppState,
     mut settings: SpeechSettings,
 ) -> Result<SpeechSettings> {
-    settings.validate().map_err(Error::Invalid)?;
+    settings.validate().map_err(Error::Localized)?;
     settings.external_url = settings
         .external_url
         .trim()

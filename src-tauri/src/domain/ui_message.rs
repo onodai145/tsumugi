@@ -84,6 +84,80 @@ pub enum UiMessage {
     ModelDeleteFailed,
     PackDeleteFailed,
 
+    // 設定の検証
+    /// 外部サービスの URL。`field` があれば、項目名を前に付ける
+    ExternalUrl {
+        field: Option<UrlField>,
+        problem: UrlProblem,
+    },
+    /// 信頼しようとした URL プレビューの取得先が、保存されている値と違う
+    ProxyUrlChanged,
+    SpeechUrlEmpty,
+    SpeechUrlInvalid,
+    SpeechUrlScheme,
+    SpeechUrlNoHost,
+    SpeechUrlCredentials,
+    SpeechUrlQueryFragment,
+    SpeechSpeedRange {
+        #[specta(type = specta_typescript::Number)]
+        min: f64,
+        #[specta(type = specta_typescript::Number)]
+        max: f64,
+    },
+    SpeechVolumeRange {
+        #[specta(type = specta_typescript::Number)]
+        min: f64,
+        #[specta(type = specta_typescript::Number)]
+        max: f64,
+    },
+    SpeechVoiceIdTooLong,
+
+    // 設定の取り込み。`detail` / `host` はファイル由来の値を含むので、画面では文章としてだけ出す。
+    ImportFileTooLarge,
+    ImportNotJson {
+        detail: String,
+    },
+    ImportNotSettingsFile,
+    ImportNewerVersion {
+        version: u32,
+    },
+    ImportUnsupportedVersion {
+        version: u32,
+    },
+    ImportInvalidContent {
+        detail: String,
+    },
+    ImportDuplicateId {
+        target: ImportTarget,
+    },
+    ImportInvalidTql {
+        detail: String,
+    },
+    ImportInvalidHost {
+        host: String,
+    },
+    ImportDuplicateAccount,
+    ImportAccountIdConflict,
+    ImportAccountIdTokenConflict,
+    ImportColumnUnknownAccount,
+    ImportColumnUnknownGroup,
+    ImportPaneUnknownGroup,
+    KeyringUnreadableForImport,
+
+    // MCP
+    McpUnsupported,
+    McpAccountNotFound,
+    McpListenFailed {
+        port: u16,
+        detail: String,
+    },
+    McpTokenFailed {
+        detail: String,
+    },
+    McpPortTooLow {
+        min: u16,
+    },
+
     /// ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す
     Detail {
         detail: String,
@@ -97,6 +171,34 @@ pub enum SpeechBadResponse {
     NotJsonObject,
     NotWav,
     TooLarge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UrlField {
+    SearchEngine,
+    SummalyProxy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UrlProblem {
+    TooLong,
+    Whitespace,
+    Invalid,
+    Scheme,
+    NoHost,
+    Credentials,
+    NeedsQuery,
+    QueryInHost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportTarget {
+    Account,
+    Group,
+    Column,
 }
 
 /// 状態の型(読み上げなど)は、エラーから作る。

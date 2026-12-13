@@ -1,6 +1,7 @@
 //! 読み上げ(Issue #625)の設定の型と検証。
 //! カラム単位の `ColumnSpeech` は `Column.speech` に、全体の `SpeechSettings` は `SettingsData.speech` に置く。
 
+use crate::domain::UiMessage;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -123,47 +124,54 @@ impl Default for SpeechSettings {
 
 /// 外部エンジンの URL を検証して返す。`http` / `https` のみ・ホストあり・認証情報なし。
 /// 末尾のスラッシュは(パスの連結を単純にするため)呼び出し側で揃える。
-pub fn parse_base_url(raw: &str) -> Result<url::Url, String> {
+pub fn parse_base_url(raw: &str) -> Result<url::Url, UiMessage> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err("URL が空です".into());
+        return Err(UiMessage::SpeechUrlEmpty);
     }
-    let u = url::Url::parse(raw).map_err(|_| "URL の形式が正しくありません".to_string())?;
+    let u = url::Url::parse(raw).map_err(|_| UiMessage::SpeechUrlInvalid)?;
     if !matches!(u.scheme(), "http" | "https") {
-        return Err("URL は http:// か https:// で始めてください".into());
+        return Err(UiMessage::SpeechUrlScheme);
     }
     if u.host_str().is_none() {
-        return Err("URL にホストがありません".into());
+        return Err(UiMessage::SpeechUrlNoHost);
     }
     if !u.username().is_empty() || u.password().is_some() {
-        return Err("URL にユーザー名・パスワードは含められません".into());
+        return Err(UiMessage::SpeechUrlCredentials);
     }
     // 基準 URL にパスを連結するので、クエリやフラグメントがあると壊れた URL(`…?x=1/audio_query`)になる。
     if u.query().is_some() || u.fragment().is_some() {
-        return Err("URL に ? や # は含められません".into());
+        return Err(UiMessage::SpeechUrlQueryFragment);
     }
     Ok(u)
 }
 
+/// 画面に出す上限・下限。f32 をそのまま f64 にすると 0.1 に端数が出るので、小数 2 桁に丸める。
+fn shown(x: f32) -> f64 {
+    (f64::from(x) * 100.0).round() / 100.0
+}
+
 impl SpeechSettings {
     /// 保存してよい値か。URL が空(未設定)は有効。範囲外・不正な URL は理由つきで拒否する。
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), UiMessage> {
         if !self.external_url.trim().is_empty() {
             parse_base_url(&self.external_url)?;
         }
         // NaN は範囲に入らないので、ここで弾かれる。
         if !(SPEED_MIN..=SPEED_MAX).contains(&self.speed_scale) {
-            return Err(format!(
-                "話速は {SPEED_MIN}〜{SPEED_MAX} の範囲で指定してください"
-            ));
+            return Err(UiMessage::SpeechSpeedRange {
+                min: shown(SPEED_MIN),
+                max: shown(SPEED_MAX),
+            });
         }
         if !(VOLUME_MIN..=VOLUME_MAX).contains(&self.volume) {
-            return Err(format!(
-                "音量は {VOLUME_MIN}〜{VOLUME_MAX} の範囲で指定してください"
-            ));
+            return Err(UiMessage::SpeechVolumeRange {
+                min: shown(VOLUME_MIN),
+                max: shown(VOLUME_MAX),
+            });
         }
         if self.default_voice_id.chars().count() > VOICE_ID_MAX_LEN {
-            return Err("声の ID が長すぎます".into());
+            return Err(UiMessage::SpeechVoiceIdTooLong);
         }
         Ok(())
     }
@@ -278,6 +286,29 @@ mod tests {
         assert!(with(&|s| s.volume = 0.0).is_err());
         assert!(with(&|s| s.volume = 2.5).is_err());
         assert!(with(&|s| s.default_voice_id = "x".repeat(VOICE_ID_MAX_LEN + 1)).is_err());
+    }
+
+    #[test]
+    fn validation_errors_carry_a_code_and_the_limits_as_shown() {
+        let err = |f: &dyn Fn(&mut SpeechSettings)| {
+            let mut s = SpeechSettings::default();
+            f(&mut s);
+            s.validate().unwrap_err()
+        };
+        // f32 をそのまま f64 にすると 0.1 が 0.10000000149011612 になり、画面の文が変わる。
+        assert_eq!(
+            err(&|s| s.volume = 0.0),
+            UiMessage::SpeechVolumeRange { min: 0.1, max: 2.0 }
+        );
+        assert_eq!(
+            err(&|s| s.speed_scale = 9.0),
+            UiMessage::SpeechSpeedRange { min: 0.5, max: 2.0 }
+        );
+        assert_eq!(parse_base_url("").unwrap_err(), UiMessage::SpeechUrlEmpty);
+        assert_eq!(
+            parse_base_url("ftp://h").unwrap_err(),
+            UiMessage::SpeechUrlScheme
+        );
     }
 
     #[test]

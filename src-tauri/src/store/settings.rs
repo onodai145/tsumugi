@@ -446,7 +446,7 @@ impl SettingsStore {
         Ok(self.data.lock().unwrap().ui.clone())
     }
 
-    /// 表示設定を保存する。外部サービスのURLが不正なら `Error::Invalid` で何も変えない(Issue #549)。
+    /// 表示設定を保存する。外部サービスのURLが不正なら `UiMessage::ExternalUrl` で何も変えない(Issue #549)。
     /// URLプレビューの取得先が保存済みの値と違うときは、利用者が入力した値として扱う
     /// (`summaly_proxy_imported` を偽にする)。
     pub fn save_ui(&self, prefs: &UiPrefs) -> Result<()> {
@@ -470,9 +470,7 @@ impl SettingsStore {
     pub fn trust_summaly_proxy(&self, expected_url: &str) -> Result<()> {
         let mut guard = self.data.lock().unwrap();
         if guard.ui.summaly_proxy_url != expected_url {
-            return Err(crate::error::Error::Invalid(
-                "取得先が変更されています。設定画面を開き直してください".to_string(),
-            ));
+            return Err(crate::domain::UiMessage::ProxyUrlChanged.into());
         }
         if !guard.summaly_proxy_imported {
             return Ok(());
@@ -2418,7 +2416,9 @@ mod tests {
         s.trust_summaly_proxy("https://a.example/url").unwrap();
         assert!(matches!(
             s.trust_summaly_proxy("https://other.example/url"),
-            Err(crate::error::Error::Invalid(_))
+            Err(crate::error::Error::Localized(
+                crate::domain::UiMessage::ProxyUrlChanged
+            ))
         ));
     }
 }

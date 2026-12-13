@@ -1,3 +1,4 @@
+use crate::domain::{UiMessage, UrlField, UrlProblem};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -319,31 +320,33 @@ pub const MAX_EXTERNAL_URL_LEN: usize = 2048;
 /// 検索エンジンURLの、クエリを差し込む位置を表すプレースホルダ。
 const QUERY_PLACEHOLDER: &str = "{query}";
 
-fn invalid_url(msg: &str) -> Error {
-    Error::Invalid(msg.to_string())
+fn invalid_url(problem: UrlProblem) -> Error {
+    UiMessage::ExternalUrl {
+        field: None,
+        problem,
+    }
+    .into()
 }
 
 /// `http` / `https` で、ホストがあり、認証情報を含まないURLだけ通す(Issue #549)。
 fn parse_http_url(raw: &str) -> Result<url::Url> {
     if raw.chars().count() > MAX_EXTERNAL_URL_LEN {
-        return Err(invalid_url("URLが長すぎます(2048文字まで)"));
+        return Err(invalid_url(UrlProblem::TooLong));
     }
     // `url::Url::parse` は前後の空白や途中のタブ・改行を黙って取り除くので、検証した形と実際に
     // 使う(保存・OSに渡す)文字列が食い違う。前後の空白と制御文字を含む値は拒否する。
     if raw != raw.trim() || raw.chars().any(char::is_control) {
-        return Err(invalid_url(
-            "URLの前後の空白や制御文字(改行・タブなど)は含められません",
-        ));
+        return Err(invalid_url(UrlProblem::Whitespace));
     }
-    let parsed = url::Url::parse(raw).map_err(|_| invalid_url("URLの形式が正しくありません"))?;
+    let parsed = url::Url::parse(raw).map_err(|_| invalid_url(UrlProblem::Invalid))?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(invalid_url("URLのスキームはhttpまたはhttpsにしてください"));
+        return Err(invalid_url(UrlProblem::Scheme));
     }
     if parsed.host().is_none() {
-        return Err(invalid_url("URLにホストがありません"));
+        return Err(invalid_url(UrlProblem::NoHost));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(invalid_url("URLにユーザー名やパスワードは含められません"));
+        return Err(invalid_url(UrlProblem::Credentials));
     }
     Ok(parsed)
 }
@@ -354,7 +357,7 @@ fn parse_http_url(raw: &str) -> Result<url::Url> {
 /// 2つのURLのスキーム・ホスト・ポートが一致することで確かめる。
 pub fn validate_search_engine_url(template: &str) -> Result<()> {
     if !template.contains(QUERY_PLACEHOLDER) {
-        return Err(invalid_url("検索URLには{query}を含めてください"));
+        return Err(invalid_url(UrlProblem::NeedsQuery));
     }
     let with_x = parse_http_url(&template.replacen(QUERY_PLACEHOLDER, "x", 1))?;
     let with_y = parse_http_url(&template.replacen(QUERY_PLACEHOLDER, "y", 1))?;
@@ -362,7 +365,7 @@ pub fn validate_search_engine_url(template: &str) -> Result<()> {
         || with_x.host_str() != with_y.host_str()
         || with_x.port() != with_y.port()
     {
-        return Err(invalid_url("{query}はホストやポートの位置には置けません"));
+        return Err(invalid_url(UrlProblem::QueryInHost));
     }
     Ok(())
 }
@@ -375,9 +378,14 @@ pub fn validate_summaly_proxy_url(raw: &str) -> Result<()> {
     parse_http_url(raw).map(|_| ())
 }
 
-fn with_label(label: &str, e: Error) -> Error {
+/// URL の検証エラーに、どの項目かを付ける。
+fn with_label(field: UrlField, e: Error) -> Error {
     match e {
-        Error::Invalid(m) => Error::Invalid(format!("{label}: {m}")),
+        Error::Localized(UiMessage::ExternalUrl { problem, .. }) => UiMessage::ExternalUrl {
+            field: Some(field),
+            problem,
+        }
+        .into(),
         other => other,
     }
 }
@@ -386,9 +394,9 @@ impl UiPrefs {
     /// 外部サービスの2つのURLを検証する(保存・インポートの入口で使う)。
     pub fn validate_external_urls(&self) -> Result<()> {
         validate_search_engine_url(&self.search_engine_url)
-            .map_err(|e| with_label("検索エンジンのURL", e))?;
+            .map_err(|e| with_label(UrlField::SearchEngine, e))?;
         validate_summaly_proxy_url(&self.summaly_proxy_url)
-            .map_err(|e| with_label("URLプレビューの取得先", e))?;
+            .map_err(|e| with_label(UrlField::SummalyProxy, e))?;
         Ok(())
     }
 
@@ -951,19 +959,23 @@ mod tests {
     fn validate_external_urls_names_the_offending_field() {
         let mut p = UiPrefs::default();
         p.search_engine_url = "javascript:alert({query})".into();
-        assert!(p
-            .validate_external_urls()
-            .unwrap_err()
-            .to_string()
-            .contains("検索エンジンのURL"));
+        assert!(matches!(
+            p.validate_external_urls(),
+            Err(Error::Localized(UiMessage::ExternalUrl {
+                field: Some(UrlField::SearchEngine),
+                problem: UrlProblem::Scheme,
+            }))
+        ));
 
         let mut p = UiPrefs::default();
         p.summaly_proxy_url = "ftp://example.com".into();
-        assert!(p
-            .validate_external_urls()
-            .unwrap_err()
-            .to_string()
-            .contains("URLプレビューの取得先"));
+        assert!(matches!(
+            p.validate_external_urls(),
+            Err(Error::Localized(UiMessage::ExternalUrl {
+                field: Some(UrlField::SummalyProxy),
+                problem: UrlProblem::Scheme,
+            }))
+        ));
     }
 
     #[test]

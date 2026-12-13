@@ -61,17 +61,17 @@ describe("McpSection", () => {
   });
 
   it("有効化がエラー(keyringなど)なら、オフのまま理由を出す", async () => {
-    vi.spyOn(commands, "setMcpEnabled").mockResolvedValue({ status: "error", error: "no keyring" });
+    vi.spyOn(commands, "setMcpEnabled").mockResolvedValue({ status: "error", error: { code: "mcpTokenFailed", detail: "no keyring" } });
     const { findByTestId, getByTestId } = render(McpSection);
     const toggle = (await findByTestId("mcp-enabled")) as HTMLInputElement;
     await fireEvent.click(toggle);
-    await vi.waitFor(() => expect(getByTestId("mcp-error").textContent).toContain("no keyring"));
+    await vi.waitFor(() => expect(getByTestId("mcp-error").textContent).toContain("トークンを用意できません: no keyring"));
     expect(toggle.checked).toBe(false);
   });
 
   it("バインド失敗(状態がError)なら理由を出し、トグルはオンのまま", async () => {
     vi.mocked(commands.getMcpStatus).mockResolvedValue(
-      ok(status({ enabled: true, state: { type: "error", message: "port in use" } })),
+      ok(status({ enabled: true, state: { type: "error", message: { code: "mcpListenFailed", port: 49731, detail: "port in use" } } })),
     );
     const { findByTestId, getByTestId } = render(McpSection);
     expect(((await findByTestId("mcp-enabled")) as HTMLInputElement).checked).toBe(true);
@@ -137,7 +137,7 @@ describe("McpSection", () => {
   });
 
   it("初期ロードに失敗したら、理由を表示する", async () => {
-    vi.mocked(commands.getMcpStatus).mockResolvedValue({ status: "error", error: "boom" });
+    vi.mocked(commands.getMcpStatus).mockResolvedValue({ status: "error", error: { code: "detail", detail: "boom" } });
     const { findByTestId } = render(McpSection);
     expect((await findByTestId("mcp-error")).textContent).toContain("boom");
   });
@@ -147,7 +147,7 @@ describe("McpSection", () => {
       .spyOn(commands, "setMcpEnabled")
       .mockResolvedValue(ok(status({ enabled: true, state: { type: "running" } })));
     vi.mocked(commands.getMcpStatus).mockResolvedValue(
-      ok(status({ enabled: true, state: { type: "error", message: "port in use" } })),
+      ok(status({ enabled: true, state: { type: "error", message: { code: "mcpListenFailed", port: 49731, detail: "port in use" } } })),
     );
     const { findByTestId, getByTestId, queryByTestId } = render(McpSection);
     await fireEvent.click(await findByTestId("mcp-retry"));

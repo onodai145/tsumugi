@@ -537,12 +537,12 @@ export const commands = {
 	removeUserFromList: (accountId: string, listId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("remove_user_from_list", { accountId, listId, userId })),
 	getCacheBackend: () => typedError<CacheBackendConfig, string>(__TAURI_INVOKE("get_cache_backend")),
 	setCacheBackend: (config: CacheBackendConfig, password: string | null) => typedError<null, string>(__TAURI_INVOKE("set_cache_backend", { config, password })),
-	getMcpStatus: () => typedError<McpStatus, string>(__TAURI_INVOKE("get_mcp_status")),
-	setMcpEnabled: (enabled: boolean) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_enabled", { enabled })),
-	setMcpPort: (port: number) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_port", { port })),
-	setMcpAccountExposed: (accountId: string, exposed: boolean) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_account_exposed", { accountId, exposed })),
-	getMcpToken: () => typedError<string, string>(__TAURI_INVOKE("get_mcp_token")),
-	regenerateMcpToken: () => typedError<string, string>(__TAURI_INVOKE("regenerate_mcp_token")),
+	getMcpStatus: () => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("get_mcp_status")),
+	setMcpEnabled: (enabled: boolean) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_enabled", { enabled })),
+	setMcpPort: (port: number) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_port", { port })),
+	setMcpAccountExposed: (accountId: string, exposed: boolean) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_account_exposed", { accountId, exposed })),
+	getMcpToken: () => typedError<string, UiMessage>(__TAURI_INVOKE("get_mcp_token")),
+	regenerateMcpToken: () => typedError<string, UiMessage>(__TAURI_INVOKE("regenerate_mcp_token")),
 	getSpeechSettings: () => typedError<SpeechSettings, Error>(__TAURI_INVOKE("get_speech_settings")),
 	setSpeechSettings: (settings: SpeechSettings) => typedError<SpeechSettings, Error>(__TAURI_INVOKE("set_speech_settings", { settings })),
 	setColumnSpeech: (columnId: string, speech: ColumnSpeech) => typedError<ColumnSpeech, Error>(__TAURI_INVOKE("set_column_speech", { columnId, speech })),
@@ -991,6 +991,8 @@ export type ImportResult = {
 	accountsNeedingLogin: string[],
 };
 
+export type ImportTarget = "account" | "group" | "column";
+
 /**
  *  投稿元インスタンスの表示情報（Instance Ticker用、Issue #103）。
  *  リモートユーザーは Misskey の `UserLite.instance` から、ローカルユーザーは
@@ -1051,7 +1053,7 @@ export type LocalScheduledNote = {
 	error: string | null,
 };
 
-export type McpRunState = { type: "stopped" } | { type: "running" } | { type: "error"; message: string };
+export type McpRunState = { type: "stopped" } | { type: "running" } | { type: "error"; message: UiMessage };
 
 export type McpStatus = {
 	enabled: boolean,
@@ -1549,6 +1551,10 @@ export type UiMessage =
 { code: "speechCoreNotReady" } | 
 /**  ロードの失敗の詳細はパスを含むことがあるので、画面には渡さない */
 { code: "speechCoreLoadFailed" } | { code: "speechCoreUnsupported" } | { code: "speechHttpClientFailed"; detail: string } | { code: "licenseConsentRequired" } | { code: "termsConsentRequired" } | { code: "downloadCancelled" } | { code: "downloadHttp"; status: number } | { code: "downloadNetwork" } | { code: "downloadHashMismatch" } | { code: "downloadSizeMismatch" } | { code: "downloadNoSpace" } | { code: "downloadBadResponse" } | { code: "downloadIo" } | { code: "archiveUnsafe" } | { code: "archiveTooLarge" } | { code: "archiveMissingFile" } | { code: "archiveBadFormat" } | { code: "archiveIo" } | { code: "alreadyDownloading" } | { code: "deleteInProgress" } | { code: "modelAlreadyInstalled" } | { code: "alreadyInstalled" } | { code: "unknownPackTarget" } | { code: "cannotDeleteWhileDownloading" } | { code: "modelDeleteFailed" } | { code: "packDeleteFailed" } | 
+/**  外部サービスの URL。`field` があれば、項目名を前に付ける */
+{ code: "externalUrl"; field: UrlField | null; problem: UrlProblem } | 
+/**  信頼しようとした URL プレビューの取得先が、保存されている値と違う */
+{ code: "proxyUrlChanged" } | { code: "speechUrlEmpty" } | { code: "speechUrlInvalid" } | { code: "speechUrlScheme" } | { code: "speechUrlNoHost" } | { code: "speechUrlCredentials" } | { code: "speechUrlQueryFragment" } | { code: "speechSpeedRange"; min: number; max: number } | { code: "speechVolumeRange"; min: number; max: number } | { code: "speechVoiceIdTooLong" } | { code: "importFileTooLarge" } | { code: "importNotJson"; detail: string } | { code: "importNotSettingsFile" } | { code: "importNewerVersion"; version: number } | { code: "importUnsupportedVersion"; version: number } | { code: "importInvalidContent"; detail: string } | { code: "importDuplicateId"; target: ImportTarget } | { code: "importInvalidTql"; detail: string } | { code: "importInvalidHost"; host: string } | { code: "importDuplicateAccount" } | { code: "importAccountIdConflict" } | { code: "importAccountIdTokenConflict" } | { code: "importColumnUnknownAccount" } | { code: "importColumnUnknownGroup" } | { code: "importPaneUnknownGroup" } | { code: "keyringUnreadableForImport" } | { code: "mcpUnsupported" } | { code: "mcpAccountNotFound" } | { code: "mcpListenFailed"; port: number; detail: string } | { code: "mcpTokenFailed"; detail: string } | { code: "mcpPortTooLow"; min: number } | 
 /**  ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す */
 { code: "detail"; detail: string };
 
@@ -1734,6 +1740,8 @@ export type UiPrefs = {
 	lowBandwidth?: boolean,
 };
 
+export type UrlField = "searchEngine" | "summalyProxy";
+
 /**  動画/音声プレイヤー埋め込み情報（YouTube等のoEmbed player）。 */
 export type UrlPlayer = {
 	url: string,
@@ -1754,6 +1762,8 @@ export type UrlPreview = {
 	sensitive?: boolean,
 	player: UrlPlayer | null,
 };
+
+export type UrlProblem = "tooLong" | "whitespace" | "invalid" | "scheme" | "noHost" | "credentials" | "needsQuery" | "queryInHost";
 
 /**  docs/design/filter-dsl-design.md §7。`host` が None ならローカルユーザ。 */
 export type User = {

@@ -536,7 +536,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = mcp::server::reconcile(&handle).await {
-                        log::warn!("MCP server did not start: {e}");
+                        log::warn!("MCP server did not start: {e:?}");
                     }
                 });
             }

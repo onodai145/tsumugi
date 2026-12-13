@@ -1,5 +1,5 @@
 // Rust が渡すコードと引数を、画面の言語の文にする(Issue #782)。
-import type { SpeechBadResponse, UiMessage } from "../bindings/tauri.gen";
+import type { ImportTarget, SpeechBadResponse, UiMessage, UrlField, UrlProblem } from "../bindings/tauri.gen";
 import { t } from "./i18n";
 
 function speechBadResponseText(reason: SpeechBadResponse, detail: string): string {
@@ -12,6 +12,45 @@ function speechBadResponseText(reason: SpeechBadResponse, detail: string): strin
       return t("error_speech_bad_response_not_wav");
     case "tooLarge":
       return t("error_speech_bad_response_too_large");
+  }
+}
+
+function externalUrlProblemText(problem: UrlProblem): string {
+  switch (problem) {
+    case "tooLong":
+      return t("error_url_too_long");
+    case "whitespace":
+      return t("error_url_whitespace");
+    case "invalid":
+      return t("error_url_invalid");
+    case "scheme":
+      return t("error_url_scheme");
+    case "noHost":
+      return t("error_url_no_host");
+    case "credentials":
+      return t("error_url_credentials");
+    case "needsQuery":
+      return t("error_url_needs_query");
+    case "queryInHost":
+      return t("error_url_query_in_host");
+  }
+}
+
+function externalUrlText(field: UrlField | null, problem: UrlProblem): string {
+  const text = externalUrlProblemText(problem);
+  if (field === null) return text;
+  const name = field === "searchEngine" ? t("error_url_field_search_engine") : t("error_url_field_summaly_proxy");
+  return t("error_url_with_field", { field: name, problem: text });
+}
+
+function importTargetText(target: ImportTarget): string {
+  switch (target) {
+    case "account":
+      return t("error_import_target_account");
+    case "group":
+      return t("error_import_target_group");
+    case "column":
+      return t("error_import_target_column");
   }
 }
 
@@ -103,6 +142,70 @@ export function uiMessageText(msg: UiMessage): string {
       return t("error_license_consent_required");
     case "termsConsentRequired":
       return t("error_terms_consent_required");
+    case "externalUrl":
+      return externalUrlText(msg.field, msg.problem);
+    case "proxyUrlChanged":
+      return t("error_proxy_url_changed");
+    case "speechUrlEmpty":
+      return t("error_speech_url_empty");
+    case "speechUrlInvalid":
+      return t("error_speech_url_invalid");
+    case "speechUrlScheme":
+      return t("error_speech_url_scheme");
+    case "speechUrlNoHost":
+      return t("error_speech_url_no_host");
+    case "speechUrlCredentials":
+      return t("error_speech_url_credentials");
+    case "speechUrlQueryFragment":
+      return t("error_speech_url_query_fragment");
+    case "speechVoiceIdTooLong":
+      return t("error_speech_voice_id_too_long");
+    case "speechSpeedRange":
+      return t("error_speech_speed_range", { min: msg.min, max: msg.max });
+    case "speechVolumeRange":
+      return t("error_speech_volume_range", { min: msg.min, max: msg.max });
+    case "importFileTooLarge":
+      return t("error_import_file_too_large");
+    case "importNotSettingsFile":
+      return t("error_import_not_settings_file");
+    case "importDuplicateAccount":
+      return t("error_import_duplicate_account");
+    case "importAccountIdConflict":
+      return t("error_import_account_id_conflict");
+    case "importAccountIdTokenConflict":
+      return t("error_import_account_id_token_conflict");
+    case "importColumnUnknownAccount":
+      return t("error_import_column_unknown_account");
+    case "importColumnUnknownGroup":
+      return t("error_import_column_unknown_group");
+    case "importPaneUnknownGroup":
+      return t("error_import_pane_unknown_group");
+    case "importNotJson":
+      return t("error_import_not_json", { detail: msg.detail });
+    case "importInvalidContent":
+      return t("error_import_invalid_content", { detail: msg.detail });
+    case "importInvalidTql":
+      return t("error_import_invalid_tql", { detail: msg.detail });
+    case "importNewerVersion":
+      return t("error_import_newer_version", { version: msg.version });
+    case "importUnsupportedVersion":
+      return t("error_import_unsupported_version", { version: msg.version });
+    case "importInvalidHost":
+      return t("error_import_invalid_host", { host: msg.host });
+    case "importDuplicateId":
+      return t("error_import_duplicate_id", { target: importTargetText(msg.target) });
+    case "keyringUnreadableForImport":
+      return t("error_keyring_unreadable_for_import");
+    case "mcpUnsupported":
+      return t("error_mcp_unsupported");
+    case "mcpAccountNotFound":
+      return t("error_mcp_account_not_found");
+    case "mcpListenFailed":
+      return t("error_mcp_listen_failed", { port: msg.port, detail: msg.detail });
+    case "mcpTokenFailed":
+      return t("error_mcp_token_failed", { detail: msg.detail });
+    case "mcpPortTooLow":
+      return t("error_mcp_port_too_low", { min: msg.min });
     case "detail":
       return msg.detail;
     default: {

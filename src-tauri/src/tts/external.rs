@@ -36,7 +36,7 @@ impl ExternalEngine {
 
     /// タイムアウトを指定して作る(テスト用に公開。本番は `new`)。
     pub fn with_timeouts(base_url: &str, connect: Duration, total: Duration) -> Result<Self> {
-        let u = parse_base_url(base_url).map_err(Error::Invalid)?;
+        let u = parse_base_url(base_url).map_err(Error::Localized)?;
         // reqwest の既定は無制限なので、必ずタイムアウトを付ける。リダイレクトは追わない
         // (設定した URL 以外へ接続しないため)。
         let client = reqwest::Client::builder()

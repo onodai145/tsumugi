@@ -3,8 +3,8 @@
 //! トークンはキーリング管轄でここには現れない。入力ファイルは信頼できない外部データとして扱う。
 
 use crate::domain::{
-    clamp_group_width, Account, Column, ColumnGroup, ColumnKind, FilterQuery, MuteConfig,
-    NotifyConfig, PaneNode, UiPrefs,
+    clamp_group_width, Account, Column, ColumnGroup, ColumnKind, FilterQuery, ImportTarget,
+    MuteConfig, NotifyConfig, PaneNode, UiMessage, UiPrefs,
 };
 use crate::error::{Error, Result};
 use crate::store::settings::SettingsData;
@@ -97,23 +97,30 @@ pub fn build_export(data: &SettingsData, app_version: &str, exported_at: &str) -
 /// ファイルの中身を読む。サイズ・形式・バージョンを、本体を読む前に確認する。
 pub fn parse_export(bytes: &[u8]) -> Result<ExportFile> {
     if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(Error::Invalid("ファイルが大きすぎます(上限8MiB)".into()));
+        return Err(UiMessage::ImportFileTooLarge.into());
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes); // UTF-8 BOM
-    let value: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|e| Error::Invalid(format!("JSONとして読み込めません: {e}")))?;
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| {
+        Error::from(UiMessage::ImportNotJson {
+            detail: e.to_string(),
+        })
+    })?;
     if value.get("format").and_then(|v| v.as_str()) != Some(EXPORT_FORMAT) {
-        return Err(Error::Invalid("tsumugiの設定ファイルではありません".into()));
+        return Err(UiMessage::ImportNotSettingsFile.into());
     }
     if let Some(v) = value.get("version").and_then(|v| v.as_u64()) {
         if v > u64::from(EXPORT_VERSION) {
-            return Err(Error::Invalid(format!(
-                "より新しいバージョン(v{v})で書き出されたファイルです"
-            )));
+            return Err(UiMessage::ImportNewerVersion {
+                version: u32::try_from(v).unwrap_or(u32::MAX),
+            }
+            .into());
         }
     }
-    serde_json::from_value(value)
-        .map_err(|e| Error::Invalid(format!("設定ファイルの内容が不正です: {e}")))
+    serde_json::from_value(value).map_err(|e| {
+        Error::from(UiMessage::ImportInvalidContent {
+            detail: e.to_string(),
+        })
+    })
 }
 
 /// インポートの計画。`data` を `SettingsStore::replace` に渡す。
@@ -126,8 +133,8 @@ pub struct ImportPlan {
     pub accounts_needing_login: Vec<String>,
 }
 
-fn invalid(msg: impl Into<String>) -> Error {
-    Error::Invalid(msg.into())
+fn invalid(message: UiMessage) -> Error {
+    message.into()
 }
 
 /// 素のホスト名か。スキーム・パス・ポート・認証情報を含まず、空でないこと。
@@ -157,11 +164,11 @@ pub(crate) fn is_valid_account_host(host: &str) -> bool {
     }
 }
 
-fn ensure_unique<'a>(ids: impl Iterator<Item = &'a str>, what: &str) -> Result<()> {
+fn ensure_unique<'a>(ids: impl Iterator<Item = &'a str>, target: ImportTarget) -> Result<()> {
     let mut seen = HashSet::new();
     for id in ids {
         if !seen.insert(id) {
-            return Err(invalid(format!("{what}のIDが重複しています")));
+            return Err(invalid(UiMessage::ImportDuplicateId { target }));
         }
     }
     Ok(())
@@ -208,7 +215,7 @@ fn validate_column_filter(c: &Column) -> Result<()> {
     };
     result.map_err(|e| {
         let shown: String = e.chars().take(100).collect();
-        invalid(format!("カラムのTQLが不正です: {shown}"))
+        invalid(UiMessage::ImportInvalidTql { detail: shown })
     })
 }
 
@@ -216,31 +223,36 @@ fn validate_column_filter(c: &Column) -> Result<()> {
 /// 1つでも検証に落ちたらファイル全体を拒否する(部分的に取り込まない)。
 pub fn plan_import(current: &SettingsData, file: ExportFile) -> Result<ImportPlan> {
     if file.format != EXPORT_FORMAT {
-        return Err(invalid("tsumugiの設定ファイルではありません"));
+        return Err(invalid(UiMessage::ImportNotSettingsFile));
     }
     if file.version != EXPORT_VERSION {
-        return Err(invalid(format!(
-            "未対応のバージョン(v{})です",
-            file.version
-        )));
+        return Err(invalid(UiMessage::ImportUnsupportedVersion {
+            version: file.version,
+        }));
     }
     let d = file.data;
 
     // 他人が作ったファイルの外部サービスURLは、形式を確かめる(Issue #549)。
     d.ui.validate_external_urls()?;
 
-    ensure_unique(d.accounts.iter().map(|a| a.id.as_str()), "アカウント")?;
-    ensure_unique(d.groups.iter().map(|g| g.id.as_str()), "グループ")?;
-    ensure_unique(d.columns.iter().map(|c| c.id.as_str()), "カラム")?;
+    ensure_unique(
+        d.accounts.iter().map(|a| a.id.as_str()),
+        ImportTarget::Account,
+    )?;
+    ensure_unique(d.groups.iter().map(|g| g.id.as_str()), ImportTarget::Group)?;
+    ensure_unique(
+        d.columns.iter().map(|c| c.id.as_str()),
+        ImportTarget::Column,
+    )?;
 
     let mut identities = HashSet::new();
     for a in &d.accounts {
         if !is_valid_account_host(&a.host) {
             let shown: String = a.host.chars().take(64).collect();
-            return Err(invalid(format!("アカウントのホスト名が不正です: {shown}")));
+            return Err(invalid(UiMessage::ImportInvalidHost { host: shown }));
         }
         if !identities.insert((a.host.to_ascii_lowercase(), a.user_id.clone())) {
-            return Err(invalid("同じアカウントが複数含まれています"));
+            return Err(invalid(UiMessage::ImportDuplicateAccount));
         }
     }
 
@@ -259,9 +271,7 @@ pub fn plan_import(current: &SettingsData, file: ExportFile) -> Result<ImportPla
             }
             None => {
                 if current.accounts.iter().any(|la| la.id == fa.id) {
-                    return Err(invalid(
-                        "アカウントのIDがこの端末の別のアカウントと衝突しています",
-                    ));
+                    return Err(invalid(UiMessage::ImportAccountIdConflict));
                 }
                 id_map.insert(fa.id.clone(), fa.id.clone());
                 // ファイルのURLは信頼しない。アバターやInstance Tickerの画像としてWebViewが
@@ -283,10 +293,10 @@ pub fn plan_import(current: &SettingsData, file: ExportFile) -> Result<ImportPla
     let mut columns = Vec::with_capacity(d.columns.len());
     for c in &d.columns {
         let Some(local_id) = id_map.get(&c.account_id) else {
-            return Err(invalid("カラムが存在しないアカウントを参照しています"));
+            return Err(invalid(UiMessage::ImportColumnUnknownAccount));
         };
         if !group_ids.contains(c.group_id.as_str()) {
-            return Err(invalid("カラムが存在しないグループを参照しています"));
+            return Err(invalid(UiMessage::ImportColumnUnknownGroup));
         }
         crate::mml::validate_sound_choice(&c.notify_sound_choice)?;
         validate_column_filter(c)?;
@@ -301,7 +311,7 @@ pub fn plan_import(current: &SettingsData, file: ExportFile) -> Result<ImportPla
         let mut leaves = Vec::new();
         collect_leaf_group_ids(root, &mut leaves);
         if leaves.iter().any(|g| !group_ids.contains(g)) {
-            return Err(invalid("ペイン配置が存在しないグループを参照しています"));
+            return Err(invalid(UiMessage::ImportPaneUnknownGroup));
         }
         root.clamp_child_sizes();
     }
@@ -520,15 +530,11 @@ mod tests {
 
     #[test]
     fn parse_export_rejects_files_that_are_not_tsumugi_settings() {
-        let err = parse_export(br#"{"hello":"world"}"#)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("tsumugiの設定ファイルではありません"), "{err}");
+        let err = parse_export(br#"{"hello":"world"}"#).unwrap_err();
+        assert_eq!(UiMessage::from(&err), UiMessage::ImportNotSettingsFile);
 
-        let err = parse_export(br#"{"format":"other","version":1,"data":{}}"#)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("tsumugiの設定ファイルではありません"), "{err}");
+        let err = parse_export(br#"{"format":"other","version":1,"data":{}}"#).unwrap_err();
+        assert_eq!(UiMessage::from(&err), UiMessage::ImportNotSettingsFile);
     }
 
     #[test]
@@ -536,19 +542,25 @@ mod tests {
         // 将来の形式は本体の構造が違うかもしれないので、本体を読む前にバージョンで弾く。
         let bytes = br#"{"format":"tsumugi-settings","version":2,"data":"not an object"}"#;
 
-        let err = parse_export(bytes).unwrap_err().to_string();
+        let err = parse_export(bytes).unwrap_err();
 
-        assert!(err.contains("より新しいバージョン(v2)"), "{err}");
+        assert_eq!(
+            UiMessage::from(&err),
+            UiMessage::ImportNewerVersion { version: 2 }
+        );
     }
 
     #[test]
     fn parse_export_rejects_invalid_json_and_oversized_files() {
-        let err = parse_export(b"{not json").unwrap_err().to_string();
-        assert!(err.contains("JSONとして読み込めません"), "{err}");
+        let err = parse_export(b"{not json").unwrap_err();
+        assert!(
+            matches!(UiMessage::from(&err), UiMessage::ImportNotJson { .. }),
+            "{err}"
+        );
 
         let big = vec![b' '; MAX_IMPORT_BYTES + 1];
-        let err = parse_export(&big).unwrap_err().to_string();
-        assert!(err.contains("ファイルが大きすぎます"), "{err}");
+        let err = parse_export(&big).unwrap_err();
+        assert_eq!(UiMessage::from(&err), UiMessage::ImportFileTooLarge);
     }
 
     fn current_with_local_account() -> SettingsData {
@@ -559,10 +571,8 @@ mod tests {
         d
     }
 
-    fn plan_err(current: &SettingsData, file: ExportFile) -> String {
-        plan_import(current, file)
-            .expect_err("拒否されるはず")
-            .to_string()
+    fn plan_err(current: &SettingsData, file: ExportFile) -> UiMessage {
+        UiMessage::from(&plan_import(current, file).expect_err("拒否されるはず"))
     }
 
     #[test]
@@ -919,7 +929,16 @@ mod tests {
         let mut data = empty_data();
         data.ui.search_engine_url = "javascript:alert({query})".into();
         let err = plan_err(&SettingsData::default(), file_with(data));
-        assert!(err.contains("検索エンジンのURL"), "{err}");
+        assert!(
+            matches!(
+                err,
+                UiMessage::ExternalUrl {
+                    field: Some(crate::domain::UrlField::SearchEngine),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -927,7 +946,16 @@ mod tests {
         let mut data = empty_data();
         data.ui.summaly_proxy_url = "ftp://example.com/url".into();
         let err = plan_err(&SettingsData::default(), file_with(data));
-        assert!(err.contains("URLプレビューの取得先"), "{err}");
+        assert!(
+            matches!(
+                err,
+                UiMessage::ExternalUrl {
+                    field: Some(crate::domain::UrlField::SummalyProxy),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -1000,13 +1028,17 @@ mod tests {
     fn rejects_wrong_format_and_unsupported_version() {
         let mut f = file_with(empty_data());
         f.format = "other".into();
-        assert!(
-            plan_err(&SettingsData::default(), f).contains("tsumugiの設定ファイルではありません")
+        assert_eq!(
+            plan_err(&SettingsData::default(), f),
+            UiMessage::ImportNotSettingsFile
         );
 
         let mut f = file_with(empty_data());
         f.version = 0;
-        assert!(plan_err(&SettingsData::default(), f).contains("未対応のバージョン"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), f),
+            UiMessage::ImportUnsupportedVersion { version: 0 }
+        );
     }
 
     #[test]
@@ -1016,19 +1048,32 @@ mod tests {
             account("x", "a.example", "u1"),
             account("x", "b.example", "u2"),
         ];
-        assert!(
-            plan_err(&SettingsData::default(), file_with(data)).contains("アカウントのIDが重複")
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportDuplicateId {
+                target: ImportTarget::Account
+            }
         );
 
         let mut data = empty_data();
         data.groups = vec![group("g", 0), group("g", 1)];
-        assert!(plan_err(&SettingsData::default(), file_with(data)).contains("グループのIDが重複"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportDuplicateId {
+                target: ImportTarget::Group
+            }
+        );
 
         let mut data = empty_data();
         data.accounts = vec![account("a", "a.example", "u1")];
         data.groups = vec![group("g", 0)];
         data.columns = vec![column("c", "a", "g"), column("c", "a", "g")];
-        assert!(plan_err(&SettingsData::default(), file_with(data)).contains("カラムのIDが重複"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportDuplicateId {
+                target: ImportTarget::Column
+            }
+        );
     }
 
     #[test]
@@ -1041,7 +1086,7 @@ mod tests {
 
         let err = plan_err(&SettingsData::default(), file_with(data));
 
-        assert!(err.contains("同じアカウントが複数含まれています"), "{err}");
+        assert_eq!(err, UiMessage::ImportDuplicateAccount);
     }
 
     #[test]
@@ -1052,7 +1097,7 @@ mod tests {
 
         let err = plan_err(&current, file_with(data));
 
-        assert!(err.contains("この端末の別のアカウントと衝突"), "{err}");
+        assert_eq!(err, UiMessage::ImportAccountIdConflict);
     }
 
     #[test]
@@ -1083,7 +1128,10 @@ mod tests {
             let mut data = empty_data();
             data.accounts = vec![account("f1", bad, "u1")];
             let err = plan_err(&SettingsData::default(), file_with(data));
-            assert!(err.contains("ホスト名が不正"), "{bad:?}: {err}");
+            assert!(
+                matches!(err, UiMessage::ImportInvalidHost { .. }),
+                "{bad:?}: {err:?}"
+            );
         }
         // 素のホスト名とIPアドレスは通る(通すが、トークンがないので許可リストには入らない)
         for ok in ["misskey.io", "127.0.0.1", "xn--abc.example"] {
@@ -1149,14 +1197,18 @@ mod tests {
         let mut data = empty_data();
         data.groups = vec![group("g", 0)];
         data.columns = vec![column("c", "ghost-account", "g")];
-        assert!(plan_err(&SettingsData::default(), file_with(data))
-            .contains("存在しないアカウントを参照"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportColumnUnknownAccount
+        );
 
         let mut data = empty_data();
         data.accounts = vec![account("a", "a.example", "u1")];
         data.columns = vec![column("c", "a", "ghost-group")];
-        assert!(plan_err(&SettingsData::default(), file_with(data))
-            .contains("存在しないグループを参照"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportColumnUnknownGroup
+        );
 
         let mut data = empty_data();
         data.groups = vec![group("g", 0)];
@@ -1176,8 +1228,10 @@ mod tests {
                 },
             ],
         });
-        assert!(plan_err(&SettingsData::default(), file_with(data))
-            .contains("ペイン配置が存在しないグループを参照"));
+        assert_eq!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::ImportPaneUnknownGroup
+        );
     }
 
     #[test]
@@ -1201,23 +1255,23 @@ mod tests {
                 FilterQuery::Tql(format!("from home where {deep}")),
             ),
         );
-        assert!(err.contains("TQL"), "{err}");
+        assert!(matches!(err, UiMessage::ImportInvalidTql { .. }), "{err:?}");
         let err = plan_err(
             &SettingsData::default(),
             setup(ColumnKind::Tql, FilterQuery::Tql("from nope".into())),
         );
-        assert!(err.contains("TQL"), "{err}");
+        assert!(matches!(err, UiMessage::ImportInvalidTql { .. }), "{err:?}");
         // 単一ソースのカラム(where 述語だけ)
         let err = plan_err(
             &SettingsData::default(),
             setup(ColumnKind::Home, FilterQuery::Tql(deep.clone())),
         );
-        assert!(err.contains("TQL"), "{err}");
+        assert!(matches!(err, UiMessage::ImportInvalidTql { .. }), "{err:?}");
         let err = plan_err(
             &SettingsData::default(),
             setup(ColumnKind::Home, FilterQuery::Tql("nope == 1".into())),
         );
-        assert!(err.contains("TQL"), "{err}");
+        assert!(matches!(err, UiMessage::ImportInvalidTql { .. }), "{err:?}");
     }
 
     #[test]
@@ -1243,7 +1297,10 @@ mod tests {
     fn rejects_invalid_mml_sound_choices() {
         let mut data = empty_data();
         data.notify.sound_choice = "mml:j".into();
-        assert!(plan_err(&SettingsData::default(), file_with(data)).contains("MML が不正です"));
+        assert!(matches!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::Detail { detail } if detail.contains("MML が不正です")
+        ));
 
         let mut data = empty_data();
         data.accounts = vec![account("a", "a.example", "u1")];
@@ -1251,7 +1308,10 @@ mod tests {
         let mut c = column("c", "a", "g");
         c.notify_sound_choice = "mml:j".into();
         data.columns = vec![c];
-        assert!(plan_err(&SettingsData::default(), file_with(data)).contains("MML が不正です"));
+        assert!(matches!(
+            plan_err(&SettingsData::default(), file_with(data)),
+            UiMessage::Detail { detail } if detail.contains("MML が不正です")
+        ));
     }
 
     #[test]

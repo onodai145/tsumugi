@@ -53,20 +53,12 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
 /// まだ文言を移していないファイル。移したら消す。
 const PENDING: &[&str] = &[
     "api/url_preview.rs",
-    "commands/mcp.rs",
     "commands/mute.rs",
     "commands/note.rs",
-    "commands/settings_transfer.rs",
-    "domain/speech.rs",
-    "domain/ui.rs",
-    "mcp/server.rs",
-    "mcp/settings.rs",
     "mml.rs",
     "scheduler.rs",
     "sound.rs",
     "store/scheduled_post.rs",
-    "store/settings.rs",
-    "store/settings_transfer.rs",
 ];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。

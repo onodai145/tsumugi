@@ -65,6 +65,55 @@ describe("formatError", () => {
     expect(formatError({ kind: "localized", message })).toBe(text);
   });
 
+  it.each<[UiMessage, string]>([
+    [
+      { code: "externalUrl", field: "searchEngine", problem: "scheme" },
+      "検索エンジンのURL: URLのスキームはhttpまたはhttpsにしてください",
+    ],
+    [{ code: "externalUrl", field: "summalyProxy", problem: "noHost" }, "URLプレビューの取得先: URLにホストがありません"],
+    [{ code: "externalUrl", field: null, problem: "tooLong" }, "URLが長すぎます(2048文字まで)"],
+    [{ code: "externalUrl", field: null, problem: "whitespace" }, "URLの前後の空白や制御文字(改行・タブなど)は含められません"],
+    [{ code: "externalUrl", field: null, problem: "invalid" }, "URLの形式が正しくありません"],
+    [{ code: "externalUrl", field: null, problem: "credentials" }, "URLにユーザー名やパスワードは含められません"],
+    [{ code: "externalUrl", field: null, problem: "needsQuery" }, "検索URLには{query}を含めてください"],
+    [{ code: "externalUrl", field: null, problem: "queryInHost" }, "{query}はホストやポートの位置には置けません"],
+    [{ code: "proxyUrlChanged" }, "取得先が変更されています。設定画面を開き直してください"],
+    [{ code: "speechUrlEmpty" }, "URL が空です"],
+    [{ code: "speechUrlInvalid" }, "URL の形式が正しくありません"],
+    [{ code: "speechUrlScheme" }, "URL は http:// か https:// で始めてください"],
+    [{ code: "speechUrlNoHost" }, "URL にホストがありません"],
+    [{ code: "speechUrlCredentials" }, "URL にユーザー名・パスワードは含められません"],
+    [{ code: "speechUrlQueryFragment" }, "URL に ? や # は含められません"],
+    [{ code: "speechSpeedRange", min: 0.5, max: 2 }, "話速は 0.5〜2 の範囲で指定してください"],
+    [{ code: "speechVolumeRange", min: 0.1, max: 2 }, "音量は 0.1〜2 の範囲で指定してください"],
+    [{ code: "speechVoiceIdTooLong" }, "声の ID が長すぎます"],
+    [{ code: "importFileTooLarge" }, "ファイルが大きすぎます(上限8MiB)"],
+    [{ code: "importNotJson", detail: "eof" }, "JSONとして読み込めません: eof"],
+    [{ code: "importNotSettingsFile" }, "tsumugiの設定ファイルではありません"],
+    [{ code: "importNewerVersion", version: 2 }, "より新しいバージョン(v2)で書き出されたファイルです"],
+    [{ code: "importUnsupportedVersion", version: 0 }, "未対応のバージョン(v0)です"],
+    [{ code: "importInvalidContent", detail: "missing field" }, "設定ファイルの内容が不正です: missing field"],
+    [{ code: "importDuplicateId", target: "account" }, "アカウントのIDが重複しています"],
+    [{ code: "importDuplicateId", target: "group" }, "グループのIDが重複しています"],
+    [{ code: "importDuplicateId", target: "column" }, "カラムのIDが重複しています"],
+    [{ code: "importInvalidTql", detail: "unexpected <token>" }, "カラムのTQLが不正です: unexpected <token>"],
+    [{ code: "importInvalidHost", host: "a/b&c" }, "アカウントのホスト名が不正です: a/b&c"],
+    [{ code: "importDuplicateAccount" }, "同じアカウントが複数含まれています"],
+    [{ code: "importAccountIdConflict" }, "アカウントのIDがこの端末の別のアカウントと衝突しています"],
+    [{ code: "importAccountIdTokenConflict" }, "アカウントのIDがこの端末の保存済みトークンと衝突しています"],
+    [{ code: "importColumnUnknownAccount" }, "カラムが存在しないアカウントを参照しています"],
+    [{ code: "importColumnUnknownGroup" }, "カラムが存在しないグループを参照しています"],
+    [{ code: "importPaneUnknownGroup" }, "ペイン配置が存在しないグループを参照しています"],
+    [{ code: "keyringUnreadableForImport" }, "キーリングを読み取れないため取り込めません"],
+    [{ code: "mcpUnsupported" }, "MCPサーバーはこのプラットフォームでは使えません"],
+    [{ code: "mcpAccountNotFound" }, "アカウントが見つかりません"],
+    [{ code: "mcpListenFailed", port: 49731, detail: "in use" }, "127.0.0.1:49731 で待ち受けできません: in use"],
+    [{ code: "mcpTokenFailed", detail: "no keyring" }, "トークンを用意できません: no keyring"],
+    [{ code: "mcpPortTooLow", min: 1024 }, "ポートは1024以上を指定してください"],
+  ])("検証・取り込み・MCP: %o", (message, text) => {
+    expect(formatError({ kind: "localized", message })).toBe(text);
+  });
+
   it("ほかの種類は今までどおり", () => {
     expect(formatError({ kind: "api", message: "boom" })).toBe("boom");
   });
