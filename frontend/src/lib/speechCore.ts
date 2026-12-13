@@ -3,19 +3,6 @@ import type { NetworkStatus, SpeechCoreInfo, Voice, VoicePackInfo } from "../bin
 import { downloadWarning } from "./localModel";
 import { t } from "./i18n";
 
-/// 読み上げの状態のエラー文(識別コードを含む)を、利用者向けの日本語にする。知らない文面はそのまま返す。
-const ERROR_TEXT: [string, () => string][] = [
-  ["SPEECH_CORE_NOT_READY", () => t("lib_speech_not_ready")],
-  ["SPEECH_CORE_LOAD_FAILED", () => t("lib_speech_load_failed")],
-  ["SPEECH_CORE_UNSUPPORTED", () => t("lib_speech_unsupported")],
-  ["SPEECH_NO_VOICE", () => t("lib_speech_no_voice")],
-];
-
-export function speechErrorText(message: string): string {
-  for (const [code, text] of ERROR_TEXT) if (message.includes(code)) return text();
-  return message;
-}
-
 /// 声の ID(スタイル ID)から、そのキャラのクレジット表記を引く。未取得の声でも引ける。見つからなければ null。
 export function creditFor(info: SpeechCoreInfo | null | undefined, voiceId: string): string | null {
   if (!info || !voiceId) return null;

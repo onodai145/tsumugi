@@ -1,6 +1,7 @@
 //! 内蔵 VOICEVOX CORE の取得・状態・削除のコマンド(Issue #625 段階2)。
 
-use crate::error::{Error, Result};
+use crate::domain::UiMessage;
+use crate::error::Result;
 use crate::events::SpeechCoreStatusChanged;
 use crate::state::AppState;
 use crate::tts::engine::{SpeechEngine, Voice};
@@ -45,9 +46,7 @@ pub(crate) fn start_core(
     notify: Notify,
 ) -> Result<()> {
     if accepted_terms_version != terms_version() {
-        return Err(Error::Invalid(
-            "規約への同意が必要です(版が一致しません)".into(),
-        ));
+        return Err(UiMessage::TermsConsentRequired.into());
     }
     let key = PackKey::parse(pack)?;
     s.speech_core.packs.start(key, notify)?;
@@ -132,6 +131,7 @@ pub async fn list_speech_core_voices(state: State<'_, AppState>) -> Result<Vec<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use crate::store::SettingsStore;
     use crate::translate::download::ModelSpec;
     use crate::tts::voicevox::engine::CoreEngine;
@@ -198,7 +198,7 @@ mod tests {
         for v in ["", "1999-01-01", "  ", &terms_version().to_uppercase()] {
             let r = start_core(&s, "0", v, noop());
             assert!(
-                matches!(r, Err(Error::Invalid(ref m)) if m.contains("規約")),
+                matches!(r, Err(Error::Localized(UiMessage::TermsConsentRequired))),
                 "{v:?}: {r:?}"
             );
         }
@@ -215,7 +215,7 @@ mod tests {
             "歌声だけの VVM は取得できない"
         );
         match start_core(&s, "engine", &terms_version(), noop()) {
-            Err(Error::Invalid(m)) => assert_eq!(m, crate::tts::ERR_UNSUPPORTED),
+            Err(Error::Localized(UiMessage::SpeechCoreUnsupported)) => {}
             other => panic!("{other:?}"),
         }
         assert_eq!(
@@ -286,7 +286,7 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(r, Err(Error::Invalid(ref m)) if m == crate::tts::ERR_UNSUPPORTED),
+            matches!(r, Err(Error::Localized(UiMessage::SpeechCoreUnsupported))),
             "{r:?}"
         );
     }

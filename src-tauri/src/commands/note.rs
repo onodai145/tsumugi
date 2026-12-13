@@ -240,8 +240,8 @@ pub async fn get_translator_available(
 /// - サーバー翻訳: `notes/translate`。`text` は使わない。サーバーで翻訳が未設定なら `Error::Api`
 ///   （message に `UNAVAILABLE` を含む）。
 /// - ローカル翻訳: `text` を端末内のモデルで翻訳する。サーバーへは何も送らない。`text` が空白のみなら `None`。
-///   失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-///   `LOCAL_UNSUPPORTED`。
+///   失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+///   `TranslateUnsupported`。
 pub(crate) async fn translate_note_core(
     state: &AppState,
     account_id: &str,
@@ -260,7 +260,7 @@ pub(crate) async fn translate_note_core(
                 return Ok(None);
             }
             let plamo_lang = crate::translate::lang::to_plamo_lang(&lang)
-                .ok_or_else(|| crate::translate::invalid(crate::translate::ERR_LANG_UNSUPPORTED))?;
+                .ok_or_else(|| Error::from(crate::domain::UiMessage::TranslateLangUnsupported))?;
             let out = state.local_translate.translate(text, plamo_lang).await?;
             Ok(Some(Translation {
                 source_lang: None,
@@ -273,8 +273,8 @@ pub(crate) async fn translate_note_core(
 /// ノートを `UiPrefs.translate_target_lang` へ翻訳する（Issue #440、#603）。結果なしは `None`。
 /// 翻訳エンジン（`UiPrefs.translate_engine`）が server なら Misskey サーバーの `notes/translate`（`text` は使わない。
 /// 未設定のサーバーは `Error::Api` の `UNAVAILABLE`）、local なら `text` を端末内のモデルで翻訳する
-/// （失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-/// `LOCAL_UNSUPPORTED`）。詳細は `translate_note_core`。
+/// （失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+/// `TranslateUnsupported`）。詳細は `translate_note_core`。
 #[tauri::command]
 #[specta::specta]
 pub async fn translate_note(
@@ -1314,8 +1314,8 @@ mod tests {
     async fn local_engine_rejects_unsupported_target_languages() {
         let state = state_with_translate_engine("local", "pt");
         match translate_note_core(&state, "a", "n1", "hello").await {
-            Err(Error::Invalid(m)) => assert_eq!(m, "LOCAL_LANG_UNSUPPORTED"),
-            other => panic!("expected LOCAL_LANG_UNSUPPORTED, got {other:?}"),
+            Err(Error::Localized(crate::domain::UiMessage::TranslateLangUnsupported)) => {}
+            other => panic!("expected TranslateLangUnsupported, got {other:?}"),
         }
     }
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
-import type { Note, User } from "../bindings/tauri.gen";
+import type { Note, UiMessage, User } from "../bindings/tauri.gen";
+import { AppError } from "../lib/ipc";
 import { app } from "../lib/store.svelte";
 
 // store.svelte.ts が起動時に @tauri-apps/plugin-os の platform() を呼ぶため、
@@ -1108,18 +1109,18 @@ describe("ノート翻訳", () => {
 
   it("ローカル翻訳のエラーを種類ごとの文言で表示する", async () => {
     app.ui = { ...app.ui, translateEngine: "local" };
-    const cases: [string, string][] = [
-      ["LOCAL_MODEL_NOT_READY", "PLaMo のモデルが未取得か、読み込めません。設定の「外部連携」の「翻訳エンジン」からモデルをダウンロードしてください"],
-      ["LOCAL_TEXT_TOO_LONG", "ノートが長すぎるため翻訳できません"],
-      ["LOCAL_LANG_UNSUPPORTED", "翻訳先の言語に PLaMo は対応していません"],
-      ["LOCAL_UNSUPPORTED", "この環境では PLaMo による翻訳は使えません"],
+    const cases: [UiMessage["code"], string][] = [
+      ["translateModelNotReady", "PLaMo のモデルが未取得か、読み込めません。設定の「外部連携」の「翻訳エンジン」からモデルをダウンロードしてください"],
+      ["translateTextTooLong", "ノートが長すぎるため翻訳できません"],
+      ["translateLangUnsupported", "翻訳先の言語に PLaMo は対応していません"],
+      ["translateUnsupported", "この環境では PLaMo による翻訳は使えません"],
     ];
     setup(true, async () => {
       throw new Error("x");
     });
     for (const [code, text] of cases) {
       translateSpy!.mockImplementation((async () => {
-        throw new Error(code);
+        throw new AppError("x", code);
       }) as never);
       const r = render(NoteCard, { props: { note: makeNote({ text: "こんにちは" }), accountId: "acc1" } });
       await r.getByLabelText("その他").click();

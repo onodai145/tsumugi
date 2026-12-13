@@ -1,7 +1,7 @@
 // Tauri command のラッパ。生成された bindings の Result を unwrap し、
 // 失敗時は型付き Error を Error オブジェクトに変換して throw する。
 import { invoke } from "@tauri-apps/api/core";
-import { commands, type Error as ApiError, type HapticPattern } from "../bindings/tauri.gen";
+import { commands, type Error as ApiError, type HapticPattern, type UiMessage } from "../bindings/tauri.gen";
 import { resolveSoundChoice } from "./soundChoice";
 import { t } from "./i18n";
 import { uiMessageText } from "./uiMessage";
@@ -15,19 +15,26 @@ type Result<T> = { status: "ok"; data: T } | { status: "error"; error: ApiError 
 /// (各画面は `String(e)` をそのまま表示するため。Issue #553)。
 /// IPC を経由しない通常の JS 例外は従来どおり `Error: …` で出るので、バグと見分けられる。
 export class AppError extends Error {
-  constructor(message: string) {
+  /// Rust がコードで返したエラーのコード。画面はこれで分岐する(文言は翻訳で変わる)。
+  code?: UiMessage["code"];
+  constructor(message: string, code?: UiMessage["code"]) {
     super(message);
     this.name = "AppError";
+    this.code = code;
   }
   override toString(): string {
     return this.message;
   }
 }
 
+function appError(e: ApiError): AppError {
+  return new AppError(formatError(e), e.kind === "localized" ? e.message.code : undefined);
+}
+
 export async function unwrap<T>(p: Promise<Result<T>>): Promise<T> {
   const r = await p;
   if (r.status === "ok") return r.data;
-  throw new AppError(formatError(r.error));
+  throw appError(r.error);
 }
 
 /// 403 (kind: "forbidden") を ForbiddenError として throw する unwrap。
@@ -35,7 +42,7 @@ export async function unwrap<T>(p: Promise<Result<T>>): Promise<T> {
 export class ForbiddenError extends AppError {
   accountId: string;
   constructor(accountId: string, message: string) {
-    super(message);
+    super(message); // forbidden はコードを持たない
     this.name = "ForbiddenError";
     this.accountId = accountId;
   }
@@ -45,7 +52,7 @@ export async function unwrapAcc<T>(accountId: string, p: Promise<Result<T>>): Pr
   const r = await p;
   if (r.status === "ok") return r.data;
   if (r.error.kind === "forbidden") throw new ForbiddenError(accountId, formatError(r.error));
-  throw new AppError(formatError(r.error));
+  throw appError(r.error);
 }
 
 /// 利用者に見せるエラー文。`kind` の接頭辞は付けず、message だけを返す。
@@ -111,7 +118,7 @@ export async function fetchUrlBytes(url: string): Promise<ArrayBuffer> {
   try {
     return await invoke<ArrayBuffer>("fetch_url_bytes", { url });
   } catch (e) {
-    if (typeof e === "object" && e !== null && "kind" in e) throw new AppError(formatError(e as ApiError));
+    if (typeof e === "object" && e !== null && "kind" in e) throw appError(e as ApiError);
     throw e;
   }
 }

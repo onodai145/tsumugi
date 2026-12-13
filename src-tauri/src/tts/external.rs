@@ -2,8 +2,9 @@
 //! 使う API は `/speakers`・`/audio_query`・`/synthesis`(VOICEVOX ENGINE の README で確認済み)。
 
 use super::engine::{SpeechEngine, SynthParams, Voice};
-use super::{invalid, ERR_BAD_RESPONSE, ERR_UNREACHABLE};
+use super::invalid;
 use crate::domain::speech::parse_base_url;
+use crate::domain::{SpeechBadResponse, UiMessage};
 use crate::error::{Error, Result};
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -44,7 +45,11 @@ impl ExternalEngine {
             .timeout(total)
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|e| Error::Invalid(format!("HTTP クライアントを作れません: {e}")))?;
+            .map_err(|e| {
+                invalid(UiMessage::SpeechHttpClientFailed {
+                    detail: e.to_string(),
+                })
+            })?;
         Ok(Self {
             client,
             base: u.as_str().trim_end_matches('/').to_string(),
@@ -70,24 +75,37 @@ impl ExternalEngine {
 /// reqwest のエラーはリクエスト URL(クエリに読み上げる本文が入る)を文面に出すので、`without_url` で落とす
 /// (設定画面・ログ・イベントに、ノートの本文を漏らさない)。
 fn unreachable(e: reqwest::Error) -> Error {
-    invalid(format!("{ERR_UNREACHABLE}: {}", e.without_url()))
+    invalid(UiMessage::SpeechUnreachable {
+        detail: e.without_url().to_string(),
+    })
 }
 
 /// 応答の形が想定外。`reqwest::Error` を渡すときは、`without_url` を通してから渡す(`json_err`)。
 fn bad_response(detail: impl std::fmt::Display) -> Error {
-    invalid(format!("{ERR_BAD_RESPONSE}: {detail}"))
+    invalid(UiMessage::SpeechBadResponse {
+        reason: SpeechBadResponse::Other,
+        detail: detail.to_string(),
+    })
+}
+
+/// 応答の形が想定外で、理由がこちらで分かっているもの(文言は画面が持つ)。
+fn bad_shape(reason: SpeechBadResponse) -> Error {
+    invalid(UiMessage::SpeechBadResponse {
+        reason,
+        detail: String::new(),
+    })
 }
 
 /// 応答の本文を、`limit` バイトまでに制限して読む。`Content-Length` が上限を超えていれば読み始めず、チャンク転送などで
 /// 長さが分からなくても、上限を超えた時点で打ち切る。
 async fn read_limited(mut resp: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     if resp.content_length().is_some_and(|len| len > limit as u64) {
-        return Err(bad_response("応答が大きすぎます"));
+        return Err(bad_shape(SpeechBadResponse::TooLarge));
     }
     let mut buf = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(unreachable)? {
         if buf.len() + chunk.len() > limit {
-            return Err(bad_response("応答が大きすぎます"));
+            return Err(bad_shape(SpeechBadResponse::TooLarge));
         }
         buf.extend_from_slice(&chunk);
     }
@@ -154,9 +172,9 @@ impl SpeechEngine for ExternalEngine {
             return Err(bad_response(format!("audio_query: HTTP {}", resp.status())));
         }
         let mut query: Value = read_json(resp, self.max_json).await?;
-        let obj = query.as_object_mut().ok_or_else(|| {
-            bad_response("audio_query の応答が JSON のオブジェクトではありません")
-        })?;
+        let obj = query
+            .as_object_mut()
+            .ok_or_else(|| bad_shape(SpeechBadResponse::NotJsonObject))?;
         obj.insert("speedScale".into(), Value::from(p.speed_scale));
         obj.insert("volumeScale".into(), Value::from(p.volume));
 
@@ -174,7 +192,7 @@ impl SpeechEngine for ExternalEngine {
         }
         let bytes = read_limited(resp, self.max_wav).await?;
         if !bytes.starts_with(b"RIFF") {
-            return Err(bad_response("synthesis の応答が WAV ではありません"));
+            return Err(bad_shape(SpeechBadResponse::NotWav));
         }
         Ok(bytes)
     }
@@ -183,7 +201,24 @@ impl SpeechEngine for ExternalEngine {
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
-    use crate::tts::{ERR_BAD_RESPONSE, ERR_UNREACHABLE};
+
+    fn is_bad_response(e: &Error) -> bool {
+        matches!(e, Error::Localized(UiMessage::SpeechBadResponse { .. }))
+    }
+
+    fn is_too_large(e: &Error) -> bool {
+        matches!(
+            e,
+            Error::Localized(UiMessage::SpeechBadResponse {
+                reason: SpeechBadResponse::TooLarge,
+                ..
+            })
+        )
+    }
+
+    fn is_unreachable(e: &Error) -> bool {
+        matches!(e, Error::Localized(UiMessage::SpeechUnreachable { .. }))
+    }
     use axum::extract::{Query, State};
     use axum::http::{header, StatusCode};
     use axum::response::Redirect;
@@ -327,7 +362,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(err.to_string().contains(ERR_BAD_RESPONSE), "{err}");
+        assert!(is_bad_response(&err), "{err}");
     }
 
     #[tokio::test]
@@ -352,7 +387,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(err.to_string().contains(ERR_BAD_RESPONSE), "{err}");
+        assert!(is_bad_response(&err), "{err}");
     }
 
     #[tokio::test]
@@ -365,7 +400,7 @@ mod tests {
         let e = ExternalEngine::new(&url).unwrap();
         let err = e.voices().await.unwrap_err();
         assert!(
-            err.to_string().contains(ERR_BAD_RESPONSE),
+            is_bad_response(&err),
             "リダイレクト先へは行かず、応答の異常として扱う: {err}"
         );
     }
@@ -379,7 +414,7 @@ mod tests {
         };
         let e = ExternalEngine::new(&format!("http://127.0.0.1:{port}")).unwrap();
         let err = e.voices().await.unwrap_err();
-        assert!(err.to_string().contains(ERR_UNREACHABLE), "{err}");
+        assert!(is_unreachable(&err), "{err}");
     }
 
     #[tokio::test]
@@ -392,11 +427,8 @@ mod tests {
         let e = ExternalEngine::new(&url)
             .unwrap()
             .with_limits(1_000, 1_000_000);
-        let err = e.voices().await.unwrap_err().to_string();
-        assert!(
-            err.contains(ERR_BAD_RESPONSE) && err.contains("大きすぎ"),
-            "{err}"
-        );
+        let err = e.voices().await.unwrap_err();
+        assert!(is_too_large(&err), "{err}");
         // 上限以内なら通る。
         let e = ExternalEngine::new(&url)
             .unwrap()
@@ -434,11 +466,8 @@ mod tests {
         let e = ExternalEngine::new(&url)
             .unwrap()
             .with_limits(1_000_000, 5_000);
-        let err = e.synthesize("a", "1", &p).await.unwrap_err().to_string();
-        assert!(
-            err.contains(ERR_BAD_RESPONSE) && err.contains("大きすぎ"),
-            "{err}"
-        );
+        let err = e.synthesize("a", "1", &p).await.unwrap_err();
+        assert!(is_too_large(&err), "{err}");
         let e = ExternalEngine::new(&url)
             .unwrap()
             .with_limits(1_000_000, 1_000_000);
@@ -463,9 +492,9 @@ mod tests {
                 },
             )
             .await
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains(ERR_UNREACHABLE), "{err}");
+            .unwrap_err();
+        assert!(is_unreachable(&err), "{err}");
+        let err = err.to_string();
         assert!(
             !err.contains("audio_query") && !err.contains("秘密") && !err.contains("%E7%A7%98"),
             "本文や URL を含まない: {err}"
@@ -485,9 +514,9 @@ mod tests {
                 },
             )
             .await
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains(ERR_BAD_RESPONSE), "{err}");
+            .unwrap_err();
+        assert!(is_bad_response(&err), "{err}");
+        let err = err.to_string();
         assert!(
             !err.contains("audio_query") && !err.contains("秘密") && !err.contains("%E7%A7%98"),
             "本文や URL を含まない: {err}"
@@ -517,7 +546,7 @@ mod tests {
             "タイムアウトで返る: {:?}",
             started.elapsed()
         );
-        assert!(err.to_string().contains(ERR_UNREACHABLE), "{err}");
+        assert!(is_unreachable(&err), "{err}");
     }
 
     #[test]

@@ -67,6 +67,7 @@ import { applyCustomCss } from "./customCss";
 import { isMobilePlatform } from "./platform";
 import { adjacentColumnId, canMoveAdjacentColumn, type AdjacentDirection } from "./swipeNav";
 import { t } from "./i18n";
+import { uiMessageText } from "./uiMessage";
 
 /// `updateUiPrefs` の引数。オブジェクトは変更したいキーだけ。関数は、実行時点の最新の値を受け取って
 /// 変更したいキーを返す(最新の値から派生する更新や、条件付きの更新に使う。空のオブジェクトを返すと何もしない)。
@@ -1178,7 +1179,7 @@ class AppStore {
       await events.speechStatusChanged.listen((e) => {
         this.speechStatus = e.payload.status;
         if (e.payload.status.type === "error") {
-          this.#log("warn", t("log_speech_unreachable", { message: e.payload.status.message }));
+          this.#log("warn", t("log_speech_unreachable", { message: uiMessageText(e.payload.status.message) }));
         }
       }),
     );

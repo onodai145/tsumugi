@@ -116,9 +116,10 @@ describe("SpeechSection", () => {
   });
 
   it("エンジンに繋がらない状態を表示する", () => {
-    app.speechStatus = { type: "error", message: "SPEECH_ENGINE_UNREACHABLE: connect" };
+    app.speechStatus = { type: "error", message: { code: "speechUnreachable", detail: "connect" } };
     const { getByTestId } = render(SpeechSection);
     expect(getByTestId("speech-status").textContent).toContain("接続できません");
+    expect(getByTestId("speech-status").textContent).toContain("SPEECH_ENGINE_UNREACHABLE: connect");
   });
 
   describe("内蔵エンジン(Issue #625 段階2)", () => {
@@ -206,7 +207,7 @@ describe("SpeechSection", () => {
 
     it("内蔵のエラー状態は、識別コードではなく日本語で出す", () => {
       app.speech = { ...app.speech, engine: "voicevoxCore" };
-      app.speechStatus = { type: "error", message: "invalid: SPEECH_CORE_NOT_READY" };
+      app.speechStatus = { type: "error", message: { code: "speechCoreNotReady" } };
       vi.spyOn(commands, "getSpeechCoreInfo").mockResolvedValue(ok(coreInfo()) as never);
       const { getByTestId } = render(SpeechSection);
       expect(getByTestId("speech-status").textContent).toContain("未取得");

@@ -8,7 +8,8 @@
   import { app } from "../../lib/store.svelte";
   import { commands, unwrap, type SpeechCoreInfo, type SpeechEngineKind, type Voice } from "../../lib/ipc";
   import { isMobilePlatform } from "../../lib/platform";
-  import { creditFor, installedVoices, speechErrorText } from "../../lib/speechCore";
+  import { creditFor, installedVoices } from "../../lib/speechCore";
+  import { uiMessageText } from "../../lib/uiMessage";
   import SpeechCoreSection from "./SpeechCoreSection.svelte";
   import Dropdown from "../Dropdown.svelte";
 
@@ -54,11 +55,11 @@
     if (engine !== app.speech.engine) return "";
     if (engine === "voicevoxCore") {
       if (s.type === "ok") return t("settings_speech_core_working");
-      if (s.type === "error") return t("settings_speech_failing", { message: speechErrorText(s.message) });
+      if (s.type === "error") return t("settings_speech_failing", { message: uiMessageText(s.message) });
       return "";
     }
     if (s.type === "ok") return t("settings_speech_engine_connected");
-    if (s.type === "error") return t("settings_speech_engine_unreachable", { message: s.message });
+    if (s.type === "error") return t("settings_speech_engine_unreachable", { message: uiMessageText(s.message) });
     return "";
   });
   /// 声の選択肢。外部は接続テストで取得したもの、内蔵は取得済みの VVM の声。

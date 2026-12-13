@@ -155,7 +155,7 @@ describe("LocalModelCard", () => {
 
   it("失敗: 理由を出し、もう一度ダウンロードできる", async () => {
     vi.spyOn(commands, "getLocalModelStatus").mockResolvedValue(
-      ok(info({ status: { type: "failed", reason: "通信が途切れました" }, licenseAccepted: true })),
+      ok(info({ status: { type: "failed", reason: { code: "detail", detail: "通信が途切れました" } }, licenseAccepted: true })),
     );
     const { findByTestId, getByTestId } = render(LocalModelCard);
     expect((await findByTestId("local-model-status")).textContent).toContain("通信が途切れました");

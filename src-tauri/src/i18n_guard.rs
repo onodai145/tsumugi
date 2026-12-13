@@ -32,6 +32,16 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
     ("store/db.rs", Allowed::SqlComments, "SQL の中のコメント"),
     (
+        "tts/external.rs",
+        Allowed::Literals(&["{name}（{}）"]),
+        "声の表示名。エンジンが返すキャラクター名とスタイル名(データ)を組む",
+    ),
+    (
+        "tts/voicevox/engine.rs",
+        Allowed::Literals(&["{}（{}）"]),
+        "声の表示名。同梱カタログのキャラクター名とスタイル名(データ)を組む",
+    ),
+    (
         "tls.rs",
         Allowed::Literals(&[
             "プラットフォームの証明書検証器が初期化されていない",
@@ -43,12 +53,10 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
 /// まだ文言を移していないファイル。移したら消す。
 const PENDING: &[&str] = &[
     "api/url_preview.rs",
-    "commands/local_model.rs",
     "commands/mcp.rs",
     "commands/mute.rs",
     "commands/note.rs",
     "commands/settings_transfer.rs",
-    "commands/speech_core.rs",
     "domain/speech.rs",
     "domain/ui.rs",
     "mcp/server.rs",
@@ -59,12 +67,6 @@ const PENDING: &[&str] = &[
     "store/scheduled_post.rs",
     "store/settings.rs",
     "store/settings_transfer.rs",
-    "translate/download.rs",
-    "translate/local_models.rs",
-    "tts/external.rs",
-    "tts/voicevox/archive.rs",
-    "tts/voicevox/engine.rs",
-    "tts/voicevox/packs.rs",
 ];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。

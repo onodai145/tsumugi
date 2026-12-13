@@ -142,7 +142,7 @@ describe("SpeechCoreSection", () => {
   it("取得済みの声は削除でき、押すと対象の ID で削除を呼ぶ。失敗した声は取得し直せる", async () => {
     const i = info({ termsAccepted: true, engine: pack({ type: "ready" }) });
     i.voices[0].pack = pack({ type: "ready" });
-    i.voices[1].pack = pack({ type: "failed", reason: "通信が途切れました" });
+    i.voices[1].pack = pack({ type: "failed", reason: { code: "detail", detail: "通信が途切れました" } });
     vi.spyOn(commands, "getSpeechCoreInfo").mockResolvedValue(ok(i));
     const del = vi.spyOn(commands, "deleteSpeechCorePack").mockResolvedValue(ok(null));
     const { findByTestId, getByTestId } = render(SpeechCoreSection);

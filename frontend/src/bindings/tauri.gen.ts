@@ -252,8 +252,8 @@ export const commands = {
 	 *  ノートを `UiPrefs.translate_target_lang` へ翻訳する（Issue #440、#603）。結果なしは `None`。
 	 *  翻訳エンジン（`UiPrefs.translate_engine`）が server なら Misskey サーバーの `notes/translate`（`text` は使わない。
 	 *  未設定のサーバーは `Error::Api` の `UNAVAILABLE`）、local なら `text` を端末内のモデルで翻訳する
-	 *  （失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-	 *  `LOCAL_UNSUPPORTED`）。詳細は `translate_note_core`。
+	 *  （失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+	 *  `TranslateUnsupported`）。詳細は `translate_note_core`。
 	 */
 	translateNote: (accountId: string, noteId: string, text: string) => typedError<{
 	sourceLang: string | null,
@@ -1023,7 +1023,7 @@ export type LocalModelInfo = {
 };
 
 /**  モデルの状態。ダウンロード中・検証中・失敗は `LocalModels` が持ち、ディスクから分かるのは `Ready` と `NotInstalled`。 */
-export type LocalModelStatus = { type: "notInstalled" } | { type: "downloading"; downloaded: number; total: number } | { type: "verifying" } | { type: "ready" } | { type: "failed"; reason: string };
+export type LocalModelStatus = { type: "notInstalled" } | { type: "downloading"; downloaded: number; total: number } | { type: "verifying" } | { type: "ready" } | { type: "failed"; reason: UiMessage };
 
 /**  ローカル翻訳のモデルの状態が変わった（ダウンロードの進捗・検証・完了・失敗）。約 250ms に間引く（Issue #603）。 */
 export type LocalModelStatusChanged = {
@@ -1379,6 +1379,8 @@ export type SourceItem = {
 	name: string,
 };
 
+export type SpeechBadResponse = "other" | "notJsonObject" | "notWav" | "tooLarge";
+
 /**  設定画面に出す、内蔵エンジンの状態の全体。 */
 export type SpeechCoreInfo = {
 	/**  この環境が内蔵エンジンに対応しているか。 */
@@ -1433,7 +1435,7 @@ export type SpeechStatus =
 /**  直近の合成が成功した。 */
 { type: "ok" } | 
 /**  連続して合成に失敗している。 */
-{ type: "error"; message: string };
+{ type: "error"; message: UiMessage };
 
 /**  読み上げの状態が変わった(Issue #625)。状態が変わったときだけ送る(連続失敗でエラー、回復で Ok)。 */
 export type SpeechStatusChanged = {
@@ -1538,7 +1540,17 @@ export type UiMessage =
 /**  「通報の内容を入力してください」 */
 { code: "reportEmpty" } | 
 /**  「通報の内容は{max}文字以内にしてください」 */
-{ code: "reportTooLong"; max: number };
+{ code: "reportTooLong"; max: number } | 
+/**  モデルが未取得か、読み込めない */
+{ code: "translateModelNotReady" } | { code: "translateTextTooLong" } | { code: "translateLangUnsupported" } | 
+/**  このビルド・プラットフォームはローカル翻訳に対応していない */
+{ code: "translateUnsupported" } | { code: "speechNotConfigured" } | { code: "speechUnreachable"; detail: string } | { code: "speechBadResponse"; reason: SpeechBadResponse; detail: string } | { code: "speechNoVoice" } | { code: "speechTextTooLong" } | 
+/**  エンジン一式、または選んだ声が未取得 */
+{ code: "speechCoreNotReady" } | 
+/**  ロードの失敗の詳細はパスを含むことがあるので、画面には渡さない */
+{ code: "speechCoreLoadFailed" } | { code: "speechCoreUnsupported" } | { code: "speechHttpClientFailed"; detail: string } | { code: "licenseConsentRequired" } | { code: "termsConsentRequired" } | { code: "downloadCancelled" } | { code: "downloadHttp"; status: number } | { code: "downloadNetwork" } | { code: "downloadHashMismatch" } | { code: "downloadSizeMismatch" } | { code: "downloadNoSpace" } | { code: "downloadBadResponse" } | { code: "downloadIo" } | { code: "archiveUnsafe" } | { code: "archiveTooLarge" } | { code: "archiveMissingFile" } | { code: "archiveBadFormat" } | { code: "archiveIo" } | { code: "alreadyDownloading" } | { code: "deleteInProgress" } | { code: "modelAlreadyInstalled" } | { code: "alreadyInstalled" } | { code: "unknownPackTarget" } | { code: "cannotDeleteWhileDownloading" } | { code: "modelDeleteFailed" } | { code: "packDeleteFailed" } | 
+/**  ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す */
+{ code: "detail"; detail: string };
 
 /**  表示まわりのグローバル設定。テーマ・新規カラムの既定幅・キーバインド上書き・フォント・背景。 */
 export type UiPrefs = {

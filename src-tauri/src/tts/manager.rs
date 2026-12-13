@@ -4,8 +4,8 @@
 
 use super::engine::{SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
-use crate::domain::{SpeechEngineKind, SpeechSettings};
-use crate::error::Result;
+use crate::domain::{SpeechEngineKind, SpeechSettings, UiMessage};
+use crate::error::{Error, Result};
 use crate::speech_lane::SpeakOutcome;
 use crate::speech_stretch::{Pace, SpeechPiece, MAX_STRETCH};
 use async_trait::async_trait;
@@ -118,7 +118,7 @@ impl Progress {
 }
 
 /// 読み上げの状態(設定画面に見せる)。状態が変わったときだけ `SpeechStatusChanged` で通知する。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SpeechStatus {
     /// まだ一度も合成していない。
@@ -126,7 +126,7 @@ pub enum SpeechStatus {
     /// 直近の合成が成功した。
     Ok,
     /// 連続して合成に失敗している。
-    Error { message: String },
+    Error { message: UiMessage },
 }
 
 /// 合成した音声の出力先。本番は `SoundPlayer` の読み上げレーン。
@@ -292,7 +292,7 @@ impl SpeechManager {
     }
 
     /// 合成に失敗した。連続失敗が閾値に達して `Error` に変わったら、新しい状態を返し、待ち項目を捨てる。
-    fn record_failure(&self, message: String) -> Option<SpeechStatus> {
+    fn record_failure(&self, message: UiMessage) -> Option<SpeechStatus> {
         let mut s = self.state.lock().unwrap();
         s.failures = s.failures.saturating_add(1);
         if s.failures < FAIL_THRESHOLD {
@@ -372,9 +372,9 @@ async fn deadline_passed(at: Option<Instant>) {
     }
 }
 
-fn fail(mgr: &SpeechManager, ctx: &dyn WorkerContext, e: String) {
+fn fail(mgr: &SpeechManager, ctx: &dyn WorkerContext, e: &Error) {
     log::warn!("読み上げ: 合成に失敗しました: {e}");
-    if let Some(st) = mgr.record_failure(e) {
+    if let Some(st) = mgr.record_failure(e.into()) {
         ctx.emit_status(st);
     }
 }
@@ -413,7 +413,7 @@ pub(crate) async fn handle_item_with(
         None => match Generation::start(ctx, &settings, item) {
             Ok(g) => g,
             Err(e) => {
-                fail(mgr, ctx, e.to_string());
+                fail(mgr, ctx, &e);
                 return;
             }
         },
@@ -474,8 +474,8 @@ pub(crate) async fn handle_item_with(
                             ctx.emit_status(st);
                         }
                     }
-                    Ok(Err(e)) => fail(mgr, ctx, e.to_string()),
-                    Err(_) => fail(mgr, ctx, crate::tts::ERR_ENGINE_LOAD.to_string()),
+                    Ok(Err(e)) => fail(mgr, ctx, &e),
+                    Err(_) => fail(mgr, ctx, &UiMessage::SpeechCoreLoadFailed.into()),
                 }
             }
             // 出力の失敗はエンジンの失敗ではない。ログに残し、生成の途中なら、鳴らさずに最後まで進めて成否を数える
@@ -570,8 +570,14 @@ pub async fn run_loop(mgr: Arc<SpeechManager>, ctx: Arc<dyn WorkerContext>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bad_response_message() -> UiMessage {
+        UiMessage::SpeechBadResponse {
+            reason: crate::domain::SpeechBadResponse::Other,
+            detail: String::new(),
+        }
+    }
     use crate::domain::SpeechSettings;
-    use crate::error::Error;
     use crate::speech_stretch::{Pace, SpeechPiece};
     use crate::tts::engine::wav_duration;
     use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
@@ -632,10 +638,9 @@ mod tests {
             if *self.fail.lock().unwrap() {
                 // 実際の reqwest のエラーは、リクエスト URL(= 本文を含む)を文面に含む。失敗ごとに文面が変わっても、
                 // 「状態が変わったとき」だけ通知できることを確かめるため、ここでも本文を含める。
-                return Err(crate::tts::invalid(format!(
-                    "{}: down ({text})",
-                    crate::tts::ERR_UNREACHABLE
-                )));
+                return Err(crate::tts::invalid(UiMessage::SpeechUnreachable {
+                    detail: format!("down ({text})"),
+                }));
             }
             Ok(format!("RIFF:{text}").into_bytes())
         }
@@ -758,7 +763,12 @@ mod tests {
         let st = ctx.statuses.lock().unwrap().clone();
         assert_eq!(st.len(), 1, "閾値に達したときだけ1回: {st:?}");
         assert!(
-            matches!(&st[0], SpeechStatus::Error { message } if message.contains(crate::tts::ERR_UNREACHABLE)),
+            matches!(
+                &st[0],
+                SpeechStatus::Error {
+                    message: UiMessage::SpeechUnreachable { .. }
+                }
+            ),
             "{st:?}"
         );
         assert!(
@@ -1186,7 +1196,7 @@ mod tests {
                 self.0.settings()
             }
             fn engine(&self, _s: &SpeechSettings) -> crate::error::Result<Arc<dyn SpeechEngine>> {
-                Err(Error::Invalid(crate::tts::ERR_NOT_CONFIGURED.into()))
+                Err(UiMessage::SpeechNotConfigured.into())
             }
             fn output(&self) -> Arc<dyn SpeechOutput> {
                 self.0.output()
@@ -1202,7 +1212,12 @@ mod tests {
         }
         let st = ctx.0.statuses.lock().unwrap().clone();
         assert!(
-            matches!(&st[..], [SpeechStatus::Error { message }] if message.contains(crate::tts::ERR_NOT_CONFIGURED)),
+            matches!(
+                &st[..],
+                [SpeechStatus::Error {
+                    message: UiMessage::SpeechNotConfigured
+                }]
+            ),
             "{st:?}"
         );
     }
@@ -1493,7 +1508,7 @@ mod tests {
             assert_eq!(job.text, format!("text-n{n}"));
             // 遅いので溜めている。失敗したら、受け取った分を鳴らす。
             job.send("c1", Some(5_000), 20_000);
-            job.done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+            job.done(Err(crate::tts::invalid(bad_response_message())));
             assert_eq!(s.out().await, Out::Start);
             assert_eq!(s.out().await, Out::Audio("c1".into()));
             s.finish_playback();
@@ -1596,7 +1611,7 @@ mod tests {
             let job = s.job().await;
             job.send("c1", Some(500), 3_000);
             assert_eq!(s.out().await, Out::Start);
-            job.done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+            job.done(Err(crate::tts::invalid(bad_response_message())));
         }
         within(async {
             while s.statuses().is_empty() {
@@ -1796,14 +1811,14 @@ mod tests {
             s.enqueue(n);
             s.job()
                 .await
-                .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+                .done(Err(crate::tts::invalid(bad_response_message())));
         }
         s.mgr.enqueue(item("n1", "a"), 20);
         s.mgr.enqueue(item("n2", "b"), 20);
         play_first(&mut s).await; // 成功。失敗の数は 0 に戻る
         s.job()
             .await
-            .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+            .done(Err(crate::tts::invalid(bad_response_message())));
         s.mgr.remove_column("b"); // 取り出される前に消えた
         s.finish_playback();
         assert_eq!(s.out().await, Out::End);
@@ -1811,7 +1826,7 @@ mod tests {
             s.enqueue(n);
             s.job()
                 .await
-                .done(Err(crate::tts::invalid(crate::tts::ERR_BAD_RESPONSE)));
+                .done(Err(crate::tts::invalid(bad_response_message())));
         }
         s.enqueue("g3");
         let third = s.job().await;
