@@ -1,4 +1,6 @@
 // 背景画像の配置方法（Issue #45）。Rust 側 UiPrefs.backgroundFitMode の文字列値と対応する。
+import { t } from "./i18n";
+
 export type BackgroundFitMode = "cover" | "contain" | "fill" | "tile";
 
 export const BACKGROUND_FIT_MODE_CSS: Record<string, [size: string, repeat: string]> = {
@@ -8,11 +10,11 @@ export const BACKGROUND_FIT_MODE_CSS: Record<string, [size: string, repeat: stri
   tile: ["auto", "repeat"],
 };
 
-export const BACKGROUND_FIT_MODE_OPTIONS: { value: BackgroundFitMode; label: string }[] = [
-  { value: "cover", label: "Cover（切り抜いて全面表示）" },
-  { value: "contain", label: "Fit（全体を収める）" },
-  { value: "fill", label: "Fill（縦横比を無視して引き伸ばし）" },
-  { value: "tile", label: "Tile（並べて繰り返し）" },
+export const BACKGROUND_FIT_MODE_OPTIONS: { value: BackgroundFitMode; label: () => string }[] = [
+  { value: "cover", label: () => t("lib_fit_cover") },
+  { value: "contain", label: () => t("lib_fit_contain") },
+  { value: "fill", label: () => t("lib_fit_fill") },
+  { value: "tile", label: () => t("lib_fit_tile") },
 ];
 
 // object-fit は background-size と構文が異なる("fill"の縦横比無視表現がキーワード自体)ため、

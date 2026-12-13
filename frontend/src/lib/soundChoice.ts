@@ -3,6 +3,7 @@
 // 進行中の Promise ごと共有する(初回レンダリング中に通知が続いても二重に走らせない)。
 import { commands } from "../bindings/tauri.gen";
 import { renderScore } from "./mmlRender";
+import { t } from "./i18n";
 
 export const MML_PREFIX = "mml:";
 // エフェクトの尾を含めて最大約 95.6 秒の MML の data: URL は約 5.6MB(尾が無い 90 秒なら約 5.3MB)。全部埋まっても約 45MB に収めるため 8 件に抑える。
@@ -12,7 +13,7 @@ const cache = new Map<string, Promise<string>>();
 async function renderMml(text: string): Promise<string> {
   const r = await commands.parseMml(text);
   if (r.status !== "parsed") {
-    throw new Error(`MML 構文エラー (${r.error.position + 1} 文字目): ${r.error.message}`);
+    throw new Error(t("mml_syntax_error", { position: r.error.position + 1, message: r.error.message }));
   }
   return renderScore(r.score);
 }

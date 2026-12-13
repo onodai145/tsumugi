@@ -35,7 +35,7 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_notify")}</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("common_notifications")}</h3>
 
 <label id="field-notify-desktop" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={desktop} /> {t("settings_notify_desktop")}</label>
 <label id="field-notify-sound" class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={sound} /> {t("settings_notify_sound")}</label>

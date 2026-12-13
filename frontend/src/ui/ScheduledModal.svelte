@@ -5,7 +5,7 @@
   import Modal from "./Modal.svelte";
   import { commands, unwrapAcc } from "../lib/ipc";
   import type { LocalScheduledNote, ScheduledNote } from "../bindings/tauri.gen";
-  import { LOCAL_SCHEDULE_NOTICE, localStatusLabel, type ScheduledListItem } from "../lib/scheduledList";
+  import { localScheduleNotice, localStatusLabel, type ScheduledListItem } from "../lib/scheduledList";
   import { formatDateTime } from "../lib/format";
 
   let {
@@ -171,7 +171,7 @@
           </div>
           <div class="mb-1.5 line-clamp-3 whitespace-pre-wrap break-words text-sm text-foreground">{n.text.trim() || t("common_no_text")}</div>
           {#if item.origin === "local" && item.status === "pending"}
-            <div class="mb-1.5 text-xs text-muted-foreground" data-testid={`scheduled-local-notice-${n.id}`}>{LOCAL_SCHEDULE_NOTICE}</div>
+            <div class="mb-1.5 text-xs text-muted-foreground" data-testid={`scheduled-local-notice-${n.id}`}>{localScheduleNotice()}</div>
           {/if}
           {#if item.origin === "local" && item.error}
             <div class="mb-1.5 whitespace-pre-wrap break-words text-xs text-destructive">{item.error}</div>

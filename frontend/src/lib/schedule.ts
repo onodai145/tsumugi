@@ -1,4 +1,6 @@
 // 予約投稿(Issue #60)の日時変換・検証・エラーメッセージ。Svelte に依存しない純粋関数。
+import { t } from "./i18n";
+
 
 /// `<input type="datetime-local">` の値(ローカルタイムゾーン)を epoch 秒にする。空・不正は null。
 export function localInputToEpochSec(value: string): number | null {
@@ -26,10 +28,10 @@ export function validateSchedule(
 ): ScheduleCheck {
   const scheduledMs = scheduledAtSec * 1000;
   if (scheduledMs <= nowMs) {
-    return { ok: false, message: "予約日時は現在より後にしてください" };
+    return { ok: false, message: t("lib_schedule_past") };
   }
   if (pollExpiresAtMs != null && pollExpiresAtMs <= scheduledMs) {
-    return { ok: false, message: "投票の締切が予約日時以前です。締切を予約日時より後にしてください" };
+    return { ok: false, message: t("lib_schedule_poll_before") };
   }
   return { ok: true };
 }
@@ -37,13 +39,13 @@ export function validateSchedule(
 /// 本家 Misskey の予約まわりのエラーコードを日本語にする。該当しなければ元の文字列を返す。
 export function scheduleErrorMessage(message: string): string {
   if (message.includes("TOO_MANY_SCHEDULED_NOTES")) {
-    return "予約できる投稿数の上限に達しています。予約一覧から取り消してください";
+    return t("lib_schedule_limit");
   }
   if (message.includes("SCHEDULED_AT_MUST_BE_IN_FUTURE")) {
-    return "予約日時は現在より後にしてください";
+    return t("lib_schedule_past");
   }
   if (message.includes("SCHEDULED_AT_REQUIRED")) {
-    return "予約日時を指定してください";
+    return t("lib_schedule_required");
   }
   return message;
 }

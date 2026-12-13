@@ -505,7 +505,7 @@
 
   {#if sourceType === "antenna"}
     <div class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">{t("column_add_antenna_label")}</span>
+      <span class="text-muted-foreground">{t("common_antenna")}</span>
       {#if antennas.length > 0}
         <Dropdown bind:value={antennaId} options={antennas.map((a) => ({ value: a.id, label: a.name || a.id }))} />
       {:else}

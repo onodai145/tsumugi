@@ -38,7 +38,7 @@
 
   const modeOptions = $derived([
     ...(allowInherit ? [{ value: "inherit", label: t("settings_sound_inherit") }] : []),
-    ...NOTIFY_SOUND_PRESETS.map((p) => ({ value: p.id, label: p.label })),
+    ...NOTIFY_SOUND_PRESETS.map((p) => ({ value: p.id, label: p.label() })),
     { value: "custom", label: t("settings_sound_custom") },
     { value: "mml", label: t("settings_sound_mml") },
   ]);
@@ -219,14 +219,14 @@
       <!-- ソフトキーボードで切り替えが要る記号と、音符・長さ。押してもエディタからフォーカスを奪わない(キーボードを閉じない) -->
       <div class="flex flex-wrap gap-x-3 gap-y-1.5" role="group" aria-label={t("settings_mml_assist")} data-testid="mml-keys">
         {#each MML_KEY_GROUPS as group (group.id)}
-          <div class="flex flex-wrap gap-1" role="group" aria-label={group.label}>
+          <div class="flex flex-wrap gap-1" role="group" aria-label={group.label()}>
             {#each group.keys as key (key.id)}
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 class="min-h-10 min-w-10 px-2 font-mono"
-                aria-label={key.aria}
+                aria-label={key.aria()}
                 onmousedown={(e) => e.preventDefault()}
                 onclick={() => editor?.insertText(key.insert, { pad: false })}
                 data-testid="mml-key-{key.id}">{key.label}</Button
@@ -287,12 +287,12 @@
   <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" role="group" aria-label={t("settings_mml_samples")} data-testid="mml-samples">
     <span aria-hidden="true">{t("settings_mml_samples")}</span>
     {#each MML_SAMPLES as sample (sample.id)}
-      <Button type="button" variant="outline" size="xs" onclick={() => chooseSample(sample)} data-testid="mml-sample-{sample.id}">{sample.label}</Button>
+      <Button type="button" variant="outline" size="xs" onclick={() => chooseSample(sample)} data-testid="mml-sample-{sample.id}">{sample.label()}</Button>
     {/each}
   </div>
   {#if pendingSample}
     <div class="flex flex-wrap items-center gap-2 text-xs text-foreground" role="group" aria-label={t("settings_mml_sample_confirm")} aria-live="polite" data-testid="mml-sample-confirm">
-      <span>{t("settings_mml_sample_confirm_text", { label: pendingSample.label })}</span>
+      <span>{t("settings_mml_sample_confirm_text", { label: pendingSample.label() })}</span>
       <Button type="button" variant="destructive" size="xs" onclick={replaceWithSample} data-testid="mml-sample-confirm-ok">{t("settings_mml_sample_replace")}</Button>
       <Button type="button" variant="outline" size="xs" onclick={() => (pendingSample = null)} data-testid="mml-sample-confirm-cancel">{t("settings_mml_sample_keep")}</Button>
     </div>

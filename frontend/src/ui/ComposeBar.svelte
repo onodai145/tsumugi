@@ -24,7 +24,7 @@
   import { pickComposePlaceholder } from "../lib/composePlaceholder";
   import { shouldInterceptPaste } from "../lib/pasteIntent";
   import { epochSecToLocalInput, localInputToEpochSec, scheduleErrorMessage, validateSchedule } from "../lib/schedule";
-  import { LOCAL_SCHEDULE_NOTICE, type ScheduledListItem } from "../lib/scheduledList";
+  import { localScheduleNotice, type ScheduledListItem } from "../lib/scheduledList";
   import ScheduledModal from "./ScheduledModal.svelte";
   import DateTimeInput from "./DateTimeInput.svelte";
   import type {
@@ -1137,7 +1137,7 @@
       ><ImagePlus size={16} class="size-4" /></Button>
       <Button type="button" variant="outline" size="sm" class={useCw ? "border-primary text-primary" : ""} onclick={() => (useCw = !useCw)}>CW</Button>
       <Button type="button" variant="outline" size="sm" class={usePoll ? "border-primary text-primary" : ""} onclick={() => (usePoll = !usePoll)}>{t("compose_poll")}</Button>
-      <Button type="button" variant="outline" size="sm" class={useChannel ? "border-primary text-primary" : ""} onclick={() => (useChannel = !useChannel)}>{t("compose_channel")}</Button>
+      <Button type="button" variant="outline" size="sm" class={useChannel ? "border-primary text-primary" : ""} onclick={() => (useChannel = !useChannel)}>{t("common_channel")}</Button>
       <ReactionAcceptanceSelect bind:value={reactionAcceptance} />
       {#if useChannel}
         {#if channelsLoading}
@@ -1180,7 +1180,7 @@
             class="w-40 rounded border border-border bg-muted px-1.5 py-[3px] font-[inherit] text-sm text-foreground"
           />
           {#if scheduleServerSide === false}
-            <span class="text-xs text-muted-foreground" data-testid="compose-schedule-local-hint">{LOCAL_SCHEDULE_NOTICE}</span>
+            <span class="text-xs text-muted-foreground" data-testid="compose-schedule-local-hint">{localScheduleNotice()}</span>
           {/if}
           {#if scheduleAt}
             <Button

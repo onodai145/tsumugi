@@ -6,6 +6,7 @@ import type { MmlScore, Timbre, TimbreParams } from "../bindings/tauri.gen";
 import { createTrackEffects, effectTailSec } from "./mmlEffects";
 import { TIMBRES, type Voice } from "./mmlTimbres";
 import { encodeWavMono16, wavToDataUrl } from "./wav";
+import { t } from "./i18n";
 
 const SAMPLE_RATE = 22050;
 /** 音色の余韻(リリース)が切れないように足す秒数。全プリセットの releaseSec はこれ以下にする */
@@ -89,6 +90,6 @@ async function renderScoreNow(score: MmlScore): Promise<string> {
     Tone.setContext(originalContext);
   }
   const audio = buffer.get();
-  if (!audio) throw new Error("レンダリング結果が空でした");
+  if (!audio) throw new Error(t("mml_render_empty"));
   return wavToDataUrl(encodeWavMono16([audio.getChannelData(0)], audio.sampleRate));
 }

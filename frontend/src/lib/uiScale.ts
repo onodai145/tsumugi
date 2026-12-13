@@ -6,6 +6,7 @@
 // iOS: 何もしない。
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isAndroidPlatform, isMobilePlatform } from "./platform";
+import { t } from "./i18n";
 
 export const UI_SCALE_MIN = 50;
 export const UI_SCALE_MAX = 200;
@@ -44,9 +45,9 @@ let listening = false;
 
 function syncAndroidViewport(): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-  if (!meta) throw new Error("viewport メタタグが見つかりません");
+  if (!meta) throw new Error(t("lib_ui_scale_no_meta"));
   const vv = window.visualViewport;
-  if (!vv) throw new Error("visualViewport が使えません");
+  if (!vv) throw new Error(t("lib_ui_scale_no_visual_viewport"));
   originalViewportContent ??= meta.content;
 
   if (androidScale === UI_SCALE_DEFAULT) {
