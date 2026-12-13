@@ -1243,7 +1243,7 @@ class AppStore {
     );
     this.#unlisten.push(
       await events.scheduledPostFailed.listen((e) => {
-        this.#log("error", t("log_scheduled_post_failed", { message: e.payload.message }));
+        this.#log("error", t("log_scheduled_post_failed", { message: uiMessageText(e.payload.message) }));
         this.scheduledPostTick++;
       }),
     );

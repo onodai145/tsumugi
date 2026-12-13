@@ -1,6 +1,7 @@
 //! Rust → フロントの通知イベント（tauri-specta Event）。設計書§9 / phase0-scaffold §3.2。
 //! ペイロードに token は含めない。
 
+use crate::domain::UiMessage;
 use crate::domain::{Note, Notification};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -101,7 +102,7 @@ pub struct ScheduledPostPosted {
 pub struct ScheduledPostFailed {
     pub account_id: String,
     pub id: String,
-    pub message: String,
+    pub message: UiMessage,
 }
 
 /// ローカル翻訳のモデルの状態が変わった（ダウンロードの進捗・検証・完了・失敗）。約 250ms に間引く（Issue #603）。

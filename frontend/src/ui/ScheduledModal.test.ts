@@ -35,7 +35,7 @@ function note(id: string, over: Partial<ScheduledNote> = {}): ScheduledNote {
 }
 
 function local(id: string, status: LocalScheduleStatus = "pending", over: Partial<ScheduledNote> = {}, error: string | null = null): LocalScheduledNote {
-  return { note: note(id, over), status, error };
+  return { note: note(id, over), status, error, errorMessage: null };
 }
 
 /// コマンドごとに返す値を決める。指定の無いコマンドは null(書き込み系は成功)。
@@ -291,6 +291,13 @@ describe("ScheduledModal(ローカル予約)", () => {
     await fireEvent.click(await findByTestId("scheduled-run-now-e1"));
     expect(await findByText(/投稿処理中です/)).toBeTruthy();
     expect(getByTestId("scheduled-item-e1")).toBeTruthy();
+  });
+
+  it("失敗の理由がコードで保存されていれば、文章にして出す", async () => {
+    const l: LocalScheduledNote = { ...local("f1", "failed"), errorMessage: { code: "scheduledTimeout" } };
+    mockCommands({ list_local_scheduled_notes: () => [l] });
+    const { findByText } = render(ScheduledModal, props({ serverSide: false }));
+    expect(await findByText("通信がタイムアウトしました。投稿されたか確認してください")).toBeTruthy();
   });
 
   it("「作成欄に戻す」で onrestore にローカル予約として渡す", async () => {

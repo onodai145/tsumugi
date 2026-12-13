@@ -1,6 +1,7 @@
 //! NG（ミュート）・通知設定の取得・更新。
 
 use crate::api::mutes::{self as mutes_api, fetch_muted_and_blocked, fetch_muted_words};
+use crate::domain::UiMessage;
 use crate::domain::{BackgroundKind, MuteConfig, MutePeriod, NotifyConfig, UiPrefs};
 use crate::error::{Error, Result};
 use crate::state::AppState;
@@ -100,7 +101,7 @@ async fn import_background_media_from(app: &AppHandle, path: &str) -> Result<Bac
         None => {
             let header = peek_file_header(app, path).await?;
             classify_by_magic_bytes(&header)
-                .ok_or_else(|| Error::Invalid("対応していないファイル形式です".into()))?
+                .ok_or_else(|| Error::from(UiMessage::UnsupportedFileType))?
         }
     };
 
@@ -414,11 +415,10 @@ pub(crate) async fn read_file_as_data_url(
 ) -> Result<String> {
     let bytes = read_file_bytes(app, path).await?;
     if bytes.len() > max_bytes {
-        return Err(Error::Invalid(format!(
-            "ファイルが大きすぎます（{}MB超）。{}MB以下のファイルを選んでください",
-            max_bytes / 1024 / 1024,
-            max_bytes / 1024 / 1024
-        )));
+        return Err(UiMessage::FileTooLargeChooseSmaller {
+            max_mb: u32::try_from(max_bytes / 1024 / 1024).unwrap_or(u32::MAX),
+        }
+        .into());
     }
     let mime = guess_mime(path);
     let b64 = STANDARD.encode(&bytes);

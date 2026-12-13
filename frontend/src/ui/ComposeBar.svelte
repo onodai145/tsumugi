@@ -612,7 +612,8 @@
       ];
       return;
     }
-    if (r.error.kind !== "invalid") {
+    // invalid / localized は「画像が取れなかった」(理由はコードで届く)。
+    if (r.error.kind !== "invalid" && r.error.kind !== "localized") {
       err = formatError(r.error);
       return;
     }

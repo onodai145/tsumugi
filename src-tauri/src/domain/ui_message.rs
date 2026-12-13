@@ -158,6 +158,45 @@ pub enum UiMessage {
         min: u16,
     },
 
+    // 予約投稿(クライアント側)
+    ScheduledExpired,
+    ScheduledUnknownResult,
+    ScheduledRetryFailed {
+        detail: String,
+    },
+    ScheduledTimeout,
+    ScheduledNetworkUnknown,
+    ScheduledPosting,
+    ScheduledNotYetDue,
+    ScheduledInPast,
+    ScheduledCancelWhilePosting,
+
+    // ノートの操作・ファイル
+    FetchDestinationBlocked,
+    FetchDestinationBlockedByImportedProxy,
+    FileTooLarge {
+        max_mb: u32,
+    },
+    FileTooLargeChooseSmaller {
+        max_mb: u32,
+    },
+    UnsupportedFileType,
+    ClipboardNoImage {
+        detail: String,
+    },
+    ClipboardReadFailed {
+        detail: String,
+    },
+    PngHeaderFailed {
+        detail: String,
+    },
+    PngEncodeFailed {
+        detail: String,
+    },
+    PngFinishFailed {
+        detail: String,
+    },
+
     /// ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す
     Detail {
         detail: String,

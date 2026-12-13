@@ -206,6 +206,44 @@ export function uiMessageText(msg: UiMessage): string {
       return t("error_mcp_token_failed", { detail: msg.detail });
     case "mcpPortTooLow":
       return t("error_mcp_port_too_low", { min: msg.min });
+    case "scheduledExpired":
+      return t("error_scheduled_expired");
+    case "scheduledUnknownResult":
+      return t("error_scheduled_unknown_result");
+    case "scheduledRetryFailed":
+      return t("error_scheduled_retry_failed", { detail: msg.detail });
+    case "scheduledTimeout":
+      return t("error_scheduled_timeout");
+    case "scheduledNetworkUnknown":
+      return t("error_scheduled_network_unknown");
+    case "scheduledPosting":
+      return t("error_scheduled_posting");
+    case "scheduledNotYetDue":
+      return t("error_scheduled_not_yet_due");
+    case "scheduledInPast":
+      return t("error_scheduled_in_past");
+    case "scheduledCancelWhilePosting":
+      return t("error_scheduled_cancel_while_posting");
+    case "fetchDestinationBlocked":
+      return t("error_fetch_destination_blocked");
+    case "fetchDestinationBlockedByImportedProxy":
+      return t("error_fetch_destination_blocked_by_imported_proxy");
+    case "fileTooLarge":
+      return t("error_file_too_large", { maxMb: msg.maxMb });
+    case "fileTooLargeChooseSmaller":
+      return t("error_file_too_large_choose_smaller", { maxMb: msg.maxMb });
+    case "unsupportedFileType":
+      return t("error_unsupported_file_type");
+    case "clipboardNoImage":
+      return t("error_clipboard_no_image", { detail: msg.detail });
+    case "clipboardReadFailed":
+      return t("error_clipboard_read_failed", { detail: msg.detail });
+    case "pngHeaderFailed":
+      return t("error_png_header_failed", { detail: msg.detail });
+    case "pngEncodeFailed":
+      return t("error_png_encode_failed", { detail: msg.detail });
+    case "pngFinishFailed":
+      return t("error_png_finish_failed", { detail: msg.detail });
     case "detail":
       return msg.detail;
     default: {

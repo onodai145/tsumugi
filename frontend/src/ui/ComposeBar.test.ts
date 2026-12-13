@@ -433,7 +433,8 @@ describe("ComposeBar 貼り付け(Issue #117)", () => {
       if (cmd === "read_clipboard_files") {
         return opts.files && !Array.isArray(opts.files) ? Promise.reject(opts.files) : Promise.resolve(opts.files ?? []);
       }
-      if (cmd === "read_clipboard_image") return Promise.reject({ kind: "invalid", message: "no image" });
+      if (cmd === "read_clipboard_image")
+        return Promise.reject({ kind: "localized", message: { code: "clipboardNoImage", detail: "no image" } });
       if (cmd === "read_clipboard_text") return Promise.resolve(opts.text ?? "");
       if (cmd === "read_attachment_preview") return Promise.resolve("data:image/png;base64,xx");
       return Promise.resolve(null);

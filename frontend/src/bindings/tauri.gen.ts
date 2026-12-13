@@ -298,7 +298,7 @@ export const commands = {
 	uploadBytes: (accountId: string, filename: string, bytes: number[]) => typedError<DriveFile, Error>(__TAURI_INVOKE("upload_bytes", { accountId, filename, bytes })),
 	/**
 	 *  クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
-	 *  クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `Error::Invalid` を返す
+	 *  クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
 	 *  (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
 	 */
 	readClipboardImage: () => typedError<ClipboardImage, Error>(__TAURI_INVOKE("read_clipboard_image")),
@@ -1040,7 +1040,7 @@ export type LocalScheduleStatus =
 "posting" | 
 /**  アプリが起動していない間に予約時刻を過ぎた(猶予超過)。自動では投稿しない。 */
 "expired" | 
-/**  投稿に失敗した。理由は `error`。 */
+/**  投稿に失敗した。理由は `error_message`(古い版の記録は `error`)。 */
 "failed";
 
 /**
@@ -1051,6 +1051,8 @@ export type LocalScheduledNote = {
 	note: ScheduledNote,
 	status: LocalScheduleStatus,
 	error: string | null,
+	/**  失敗の理由(Issue #782)。`error` は、古い版が書いた文章が残っているときだけ。 */
+	errorMessage: UiMessage | null,
 };
 
 export type McpRunState = { type: "stopped" } | { type: "running" } | { type: "error"; message: UiMessage };
@@ -1341,7 +1343,7 @@ export type ScheduledNote = {
 export type ScheduledPostFailed = {
 	accountId: string,
 	id: string,
-	message: string,
+	message: UiMessage,
 };
 
 /**  クライアント側の予約投稿が投稿された(Issue #60 B)。 */
@@ -1554,7 +1556,7 @@ export type UiMessage =
 /**  外部サービスの URL。`field` があれば、項目名を前に付ける */
 { code: "externalUrl"; field: UrlField | null; problem: UrlProblem } | 
 /**  信頼しようとした URL プレビューの取得先が、保存されている値と違う */
-{ code: "proxyUrlChanged" } | { code: "speechUrlEmpty" } | { code: "speechUrlInvalid" } | { code: "speechUrlScheme" } | { code: "speechUrlNoHost" } | { code: "speechUrlCredentials" } | { code: "speechUrlQueryFragment" } | { code: "speechSpeedRange"; min: number; max: number } | { code: "speechVolumeRange"; min: number; max: number } | { code: "speechVoiceIdTooLong" } | { code: "importFileTooLarge" } | { code: "importNotJson"; detail: string } | { code: "importNotSettingsFile" } | { code: "importNewerVersion"; version: number } | { code: "importUnsupportedVersion"; version: number } | { code: "importInvalidContent"; detail: string } | { code: "importDuplicateId"; target: ImportTarget } | { code: "importInvalidTql"; detail: string } | { code: "importInvalidHost"; host: string } | { code: "importDuplicateAccount" } | { code: "importAccountIdConflict" } | { code: "importAccountIdTokenConflict" } | { code: "importColumnUnknownAccount" } | { code: "importColumnUnknownGroup" } | { code: "importPaneUnknownGroup" } | { code: "keyringUnreadableForImport" } | { code: "mcpUnsupported" } | { code: "mcpAccountNotFound" } | { code: "mcpListenFailed"; port: number; detail: string } | { code: "mcpTokenFailed"; detail: string } | { code: "mcpPortTooLow"; min: number } | 
+{ code: "proxyUrlChanged" } | { code: "speechUrlEmpty" } | { code: "speechUrlInvalid" } | { code: "speechUrlScheme" } | { code: "speechUrlNoHost" } | { code: "speechUrlCredentials" } | { code: "speechUrlQueryFragment" } | { code: "speechSpeedRange"; min: number; max: number } | { code: "speechVolumeRange"; min: number; max: number } | { code: "speechVoiceIdTooLong" } | { code: "importFileTooLarge" } | { code: "importNotJson"; detail: string } | { code: "importNotSettingsFile" } | { code: "importNewerVersion"; version: number } | { code: "importUnsupportedVersion"; version: number } | { code: "importInvalidContent"; detail: string } | { code: "importDuplicateId"; target: ImportTarget } | { code: "importInvalidTql"; detail: string } | { code: "importInvalidHost"; host: string } | { code: "importDuplicateAccount" } | { code: "importAccountIdConflict" } | { code: "importAccountIdTokenConflict" } | { code: "importColumnUnknownAccount" } | { code: "importColumnUnknownGroup" } | { code: "importPaneUnknownGroup" } | { code: "keyringUnreadableForImport" } | { code: "mcpUnsupported" } | { code: "mcpAccountNotFound" } | { code: "mcpListenFailed"; port: number; detail: string } | { code: "mcpTokenFailed"; detail: string } | { code: "mcpPortTooLow"; min: number } | { code: "scheduledExpired" } | { code: "scheduledUnknownResult" } | { code: "scheduledRetryFailed"; detail: string } | { code: "scheduledTimeout" } | { code: "scheduledNetworkUnknown" } | { code: "scheduledPosting" } | { code: "scheduledNotYetDue" } | { code: "scheduledInPast" } | { code: "scheduledCancelWhilePosting" } | { code: "fetchDestinationBlocked" } | { code: "fetchDestinationBlockedByImportedProxy" } | { code: "fileTooLarge"; maxMb: number } | { code: "fileTooLargeChooseSmaller"; maxMb: number } | { code: "unsupportedFileType" } | { code: "clipboardNoImage"; detail: string } | { code: "clipboardReadFailed"; detail: string } | { code: "pngHeaderFailed"; detail: string } | { code: "pngEncodeFailed"; detail: string } | { code: "pngFinishFailed"; detail: string } | 
 /**  ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す */
 { code: "detail"; detail: string };
 

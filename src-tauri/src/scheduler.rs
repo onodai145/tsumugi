@@ -7,6 +7,7 @@
 //! (`MISSED_GRACE_SEC`)を超えていれば**投稿せず** `Expired` にする。
 
 use crate::api::notes::{create_note, NoteDraft, PollInput};
+use crate::domain::UiMessage;
 use crate::domain::{LocalScheduleStatus, LocalScheduledNote};
 use crate::error::{Error, Result};
 use crate::state::AppState;
@@ -21,7 +22,6 @@ pub const MISSED_GRACE_SEC: i64 = 300;
 pub const RETRY_DELAYS_SEC: [i64; 3] = [30, 60, 120];
 /// スリープ復帰や時計の変更に備えて、最大でこの秒数ごとに必ず起き直す。
 pub const MAX_SLEEP_SEC: i64 = 30;
-pub const EXPIRED_MESSAGE: &str = "予約時刻を過ぎたため投稿しませんでした(期限切れ)";
 
 pub fn now_sec() -> i64 {
     std::time::SystemTime::now()
@@ -55,12 +55,12 @@ pub fn to_note_draft(input: &DraftInput) -> NoteDraft {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
     /// 確実に届いていない。再試行してよい。
     Retry,
     /// 再試行しない。理由をユーザーに見せる。
-    Fatal(String),
+    Fatal(UiMessage),
 }
 
 /// 失敗の分類。投稿が既に成功している可能性があるもの(タイムアウトなど)は再試行しない
@@ -71,12 +71,10 @@ pub fn classify(e: &Error) -> Failure {
         Error::Network(m) if m.starts_with("connect:") => Failure::Retry,
         Error::RateLimited => Failure::Retry,
         Error::Network(m) if m.starts_with("timeout:") => {
-            Failure::Fatal("通信がタイムアウトしました。投稿されたか確認してください".into())
+            Failure::Fatal(UiMessage::ScheduledTimeout)
         }
-        Error::Network(_) => Failure::Fatal(
-            "通信エラーのため投稿結果が不明です。投稿されたか確認してください".into(),
-        ),
-        other => Failure::Fatal(other.to_string()),
+        Error::Network(_) => Failure::Fatal(UiMessage::ScheduledNetworkUnknown),
+        other => Failure::Fatal(UiMessage::from(other)),
     }
 }
 
@@ -130,7 +128,7 @@ async fn attempt(
         }
         Err(e) => Err(e),
     };
-    let fail = |message: String| {
+    let fail = |message: UiMessage| {
         if let Err(e) = state.scheduled_posts.finish_failed(id, &message) {
             log::warn!("scheduled post {id}: failed to record failure: {e}");
         }
@@ -163,13 +161,15 @@ async fn attempt(
                 }
                 None
             }
-            Failure::Retry => fail(format!("再試行しても投稿できませんでした: {e}")),
+            Failure::Retry => fail(UiMessage::ScheduledRetryFailed {
+                detail: e.to_string(),
+            }),
             Failure::Fatal(message) => fail(message),
         },
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     Posted {
         account_id: String,
@@ -179,7 +179,7 @@ pub enum Outcome {
     Failed {
         account_id: String,
         id: String,
-        message: String,
+        message: UiMessage,
     },
     Expired {
         account_id: String,
@@ -234,17 +234,12 @@ pub async fn post_now(state: &AppState, account_id: &str, id: &str, now: i64) ->
         .ok_or_else(|| Error::NotFound(format!("scheduled post: {id}")))?;
     match entry.status {
         LocalScheduleStatus::Expired | LocalScheduleStatus::Failed => {}
-        LocalScheduleStatus::Posting => return Err(Error::Invalid("投稿処理中です".into())),
-        LocalScheduleStatus::Pending => {
-            return Err(Error::Invalid(
-                "予約時刻前の予約は「今すぐ投稿」できません。取り消して通常の投稿にしてください"
-                    .into(),
-            ))
-        }
+        LocalScheduleStatus::Posting => return Err(UiMessage::ScheduledPosting.into()),
+        LocalScheduleStatus::Pending => return Err(UiMessage::ScheduledNotYetDue.into()),
     }
     attempt(state, id, &|| now, SEND_TIMEOUT, false)
         .await
-        .ok_or_else(|| Error::Invalid("投稿処理中です".into()))
+        .ok_or_else(|| UiMessage::ScheduledPosting.into())
 }
 
 /// 結果をフロントへ通知する(トースト・一覧の読み直し用)。`Expired` も、ユーザーに知らせるため
@@ -275,7 +270,7 @@ pub fn emit_outcome(app: &tauri::AppHandle, outcome: &Outcome) {
         Outcome::Expired { account_id, id } => ScheduledPostFailed {
             account_id: account_id.clone(),
             id: id.clone(),
-            message: EXPIRED_MESSAGE.to_string(),
+            message: UiMessage::ScheduledExpired,
         }
         .emit(app),
     };
@@ -316,7 +311,7 @@ pub fn schedule_local(
 ) -> Result<LocalScheduledNote> {
     state.host_token(account_id)?; // 未登録のアカウントは Invalid
     if scheduled_at <= now {
-        return Err(Error::Invalid("予約日時は現在より後にしてください".into()));
+        return Err(UiMessage::ScheduledInPast.into());
     }
     let entry = state
         .scheduled_posts
@@ -466,7 +461,7 @@ mod tests {
         let Failure::Fatal(msg) = classify(&Error::Network("timeout: x".into())) else {
             panic!()
         };
-        assert!(msg.contains("投稿されたか確認"), "{msg}");
+        assert_eq!(msg, UiMessage::ScheduledTimeout);
     }
 
     /// `error.rs` の `From<reqwest::Error>` が付ける接頭辞に依存している。ここが変わると再試行の判定が変わる。
@@ -615,7 +610,10 @@ mod tests {
         let [Outcome::Failed { message, .. }] = out.as_slice() else {
             panic!("{out:?}")
         };
-        assert!(message.contains("再試行"), "{message}");
+        assert!(
+            matches!(message, UiMessage::ScheduledRetryFailed { .. }),
+            "{message:?}"
+        );
         assert_eq!(
             s.scheduled_posts.get(&e.id).unwrap().status,
             LocalScheduleStatus::Failed
@@ -670,7 +668,10 @@ mod tests {
         let [Outcome::Failed { message, .. }] = out.as_slice() else {
             panic!("{out:?}")
         };
-        assert!(message.contains("unauthorized"), "{message}");
+        assert!(
+            matches!(message, UiMessage::Detail { detail } if detail.contains("unauthorized")),
+            "{message:?}"
+        );
         let got = s.scheduled_posts.get(&e.id).unwrap();
         assert_eq!((got.status, got.attempts), (LocalScheduleStatus::Failed, 0));
         assert_eq!(mock.received_requests().await.unwrap().len(), 1, "no retry");
@@ -735,10 +736,7 @@ mod tests {
             panic!("{out:?}")
         };
         assert_eq!(*id, first.id);
-        assert!(
-            message.contains("タイムアウト") && message.contains("投稿されたか確認"),
-            "{message}"
-        );
+        assert_eq!(*message, UiMessage::ScheduledTimeout);
         assert_eq!(
             out[1],
             Outcome::Expired {
@@ -853,11 +851,11 @@ mod tests {
         s.scheduled_posts.begin_post(&posting.id).unwrap();
         assert!(matches!(
             post_now(&s, "acc1", &pending.id, NOW).await,
-            Err(Error::Invalid(_))
+            Err(Error::Localized(UiMessage::ScheduledNotYetDue))
         ));
         assert!(matches!(
             post_now(&s, "acc1", &posting.id, NOW).await,
-            Err(Error::Invalid(_))
+            Err(Error::Localized(UiMessage::ScheduledPosting))
         ));
         assert!(matches!(
             post_now(&s, "acc2", &pending.id, NOW).await,
@@ -894,11 +892,11 @@ mod tests {
         let s = state();
         assert!(matches!(
             schedule_local(&s, "acc1", test_input("x"), NOW, NOW),
-            Err(Error::Invalid(_))
+            Err(Error::Localized(UiMessage::ScheduledInPast))
         ));
         assert!(matches!(
             schedule_local(&s, "acc1", test_input("x"), NOW - 1, NOW),
-            Err(Error::Invalid(_))
+            Err(Error::Localized(UiMessage::ScheduledInPast))
         ));
         assert!(matches!(
             schedule_local(&s, "nobody", test_input("x"), NOW + 60, NOW),

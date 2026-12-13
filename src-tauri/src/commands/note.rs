@@ -13,6 +13,7 @@ use crate::api::notes::{
 };
 use crate::api::url_preview::fetch_url_preview as fetch_url_preview_api;
 use crate::api::users::search_users as api_search_users;
+use crate::domain::UiMessage;
 use crate::domain::{
     DriveFile, EmojiDef, Note, ReactionUser, SourceItem, Translation, UiPrefs, UrlPreview, User,
 };
@@ -417,23 +418,28 @@ pub struct ClipboardImage {
 }
 
 /// クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
-/// クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `Error::Invalid` を返す
+/// クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
 /// (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
 #[tauri::command]
 #[specta::specta]
 pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
     let (rgba, width, height) = tauri::async_runtime::spawn_blocking(move || {
-        let image = app
-            .clipboard()
-            .read_image()
-            .map_err(|e| Error::Invalid(format!("クリップボードに画像がありません: {e}")))?;
+        let image = app.clipboard().read_image().map_err(|e| {
+            Error::from(UiMessage::ClipboardNoImage {
+                detail: e.to_string(),
+            })
+        })?;
         let width = image.width();
         let height = image.height();
         let rgba = image.rgba().to_vec();
         Ok::<(Vec<u8>, u32, u32), Error>((rgba, width, height))
     })
     .await
-    .map_err(|e| Error::Invalid(format!("クリップボード読み取りに失敗しました: {e}")))??;
+    .map_err(|e| {
+        Error::from(UiMessage::ClipboardReadFailed {
+            detail: e.to_string(),
+        })
+    })??;
 
     let png_bytes = encode_png_rgba(&rgba, width, height)?;
 
@@ -573,11 +579,7 @@ async fn fetch_guarded_bytes(
     allow: &crate::net_guard::FetchAllowlist,
     url: &str,
 ) -> Result<Vec<u8>> {
-    let blocked = || {
-        Error::Invalid(
-            "取得先が許可されていません(ローカル/社内ネットワークのアドレス)".to_string(),
-        )
-    };
+    let blocked = || Error::from(UiMessage::FetchDestinationBlocked);
     let parsed = url::Url::parse(url).map_err(|e| Error::Invalid(format!("invalid url: {e}")))?;
     if let Err(b) = crate::net_guard::validate_url(&parsed, allow) {
         log::warn!("fetch blocked before request: {b}");
@@ -603,10 +605,9 @@ async fn fetch_guarded_bytes(
 /// 嘘のヘッダでも、累計が `max` を超えた時点で読むのをやめる(全量をバッファしてから比べない。Issue #607)。
 async fn read_body_limited(resp: reqwest::Response, max: u64) -> Result<Vec<u8>> {
     let too_large = || {
-        Error::Invalid(format!(
-            "ファイルが大きすぎます（{}MB超）",
-            max / 1024 / 1024
-        ))
+        Error::from(UiMessage::FileTooLarge {
+            max_mb: u32::try_from(max / 1024 / 1024).unwrap_or(u32::MAX),
+        })
     };
     if resp.content_length().is_some_and(|len| len > max) {
         return Err(too_large());
@@ -704,15 +705,21 @@ fn encode_png_rgba(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     let mut encoder = png::Encoder::new(&mut buf, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| Error::Invalid(format!("PNGヘッダ書き込みに失敗しました: {e}")))?;
-    writer
-        .write_image_data(rgba)
-        .map_err(|e| Error::Invalid(format!("PNGエンコードに失敗しました: {e}")))?;
-    writer
-        .finish()
-        .map_err(|e| Error::Invalid(format!("PNG書き込みの完了に失敗しました: {e}")))?;
+    let mut writer = encoder.write_header().map_err(|e| {
+        Error::from(UiMessage::PngHeaderFailed {
+            detail: e.to_string(),
+        })
+    })?;
+    writer.write_image_data(rgba).map_err(|e| {
+        Error::from(UiMessage::PngEncodeFailed {
+            detail: e.to_string(),
+        })
+    })?;
+    writer.finish().map_err(|e| {
+        Error::from(UiMessage::PngFinishFailed {
+            detail: e.to_string(),
+        })
+    })?;
     Ok(buf)
 }
 
@@ -877,13 +884,10 @@ pub(crate) async fn fetch_url_preview_core(
     .await;
     match result {
         // インポート由来の取得先だけ、保存し直すと使えることを案内する(手入力の取得先は直らない)。
-        Err(Error::Invalid(m))
-            if m == crate::api::url_preview::BLOCKED_MESSAGE
-                && state.settings.summaly_proxy_imported() =>
+        Err(Error::Localized(UiMessage::FetchDestinationBlocked))
+            if state.settings.summaly_proxy_imported() =>
         {
-            Err(Error::Invalid(format!(
-                "{m}。インポートした設定の取得先は、設定の外部連携で保存し直すと使えます"
-            )))
+            Err(UiMessage::FetchDestinationBlockedByImportedProxy.into())
         }
         other => other,
     }
@@ -935,7 +939,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -954,7 +958,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -974,7 +978,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(other.received_requests().await.unwrap().is_empty());
@@ -1018,7 +1022,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("大きすぎます")),
+            matches!(err, Error::Localized(UiMessage::FileTooLarge { .. })),
             "unexpected: {err:?}"
         );
     }
@@ -1067,7 +1071,7 @@ mod tests {
         .await;
         let err = result.expect("上限を超えても読み続けている").unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("大きすぎます")),
+            matches!(err, Error::Localized(UiMessage::FileTooLarge { .. })),
             "unexpected: {err:?}"
         );
     }
@@ -1145,7 +1149,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert_eq!(
@@ -1166,11 +1170,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
-            "unexpected: {err:?}"
-        );
-        assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("保存し直")),
+            matches!(
+                err,
+                Error::Localized(UiMessage::FetchDestinationBlockedByImportedProxy)
+            ),
             "インポート由来の取得先には、保存し直す案内を付ける: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -1187,7 +1190,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(
+                err,
+                Error::Localized(UiMessage::FetchDestinationBlockedByImportedProxy)
+            ),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -1213,11 +1219,11 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(
-            matches!(err, Error::Invalid(ref m) if !m.contains("保存し直")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "手入力の取得先では、保存し直しても直らないので案内しない: {err:?}"
         );
         assert!(target.received_requests().await.unwrap().is_empty());

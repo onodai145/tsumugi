@@ -2,6 +2,7 @@
 //! 作成欄に戻せるよう、フィールドは `store::draft::Draft` と揃えている。
 
 use crate::api::notes::{ReactionAcceptanceInput, VisibilityInput};
+use crate::domain::UiMessage;
 use crate::store::draft::{DraftNoteSnapshot, PollDraftSnapshot};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -37,7 +38,7 @@ pub enum LocalScheduleStatus {
     Posting,
     /// アプリが起動していない間に予約時刻を過ぎた(猶予超過)。自動では投稿しない。
     Expired,
-    /// 投稿に失敗した。理由は `error`。
+    /// 投稿に失敗した。理由は `error_message`(古い版の記録は `error`)。
     Failed,
 }
 
@@ -49,4 +50,6 @@ pub struct LocalScheduledNote {
     pub note: ScheduledNote,
     pub status: LocalScheduleStatus,
     pub error: Option<String>,
+    /// 失敗の理由(Issue #782)。`error` は、古い版が書いた文章が残っているときだけ。
+    pub error_message: Option<UiMessage>,
 }

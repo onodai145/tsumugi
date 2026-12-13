@@ -5,6 +5,8 @@
 //! E2E(`e2e/helpers/sessionHooks.ts`)がこのファイルを直接書き換える。項目名(`scheduledAt`、
 //! `status` の値など)を変えたら、E2E も直すこと。
 
+use super::scheduled_post_legacy as legacy;
+use crate::domain::UiMessage;
 use crate::domain::{LocalScheduleStatus, LocalScheduledNote, ScheduledNote};
 use crate::error::{Error, Result};
 use crate::store::draft::DraftInput;
@@ -12,9 +14,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-
-/// 起動時に `Posting` のまま残っていた予約に付ける理由(送信後に終了した可能性があり、再送しない)。
-pub const UNKNOWN_RESULT_MESSAGE: &str = "投稿結果が不明です。投稿されたか確認してください";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +26,13 @@ pub struct ScheduledPostEntry {
     pub status: LocalScheduleStatus,
     #[serde(default)]
     pub error: Option<String>,
+    /// 失敗の理由(Issue #782)。古い版が書いた文章は `error` に残る。
+    #[serde(
+        default,
+        deserialize_with = "lenient_message",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub error_message: Option<UiMessage>,
     /// これまでに失敗した(再試行の対象になった)回数。
     #[serde(default)]
     pub attempts: u32,
@@ -83,17 +89,33 @@ impl ScheduledPostEntry {
             },
             status: self.status,
             error: self.error.clone(),
+            error_message: self.error_message.clone(),
         }
     }
 }
 
+/// 知らないコード(新しい版が書いたもの)は `None` にする。ファイル全体の読み込みを失敗させない。
+fn lenient_message<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<UiMessage>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
+}
+
 impl ScheduledPostStore {
     pub fn new(path: PathBuf) -> Result<Self> {
-        let data = if path.exists() {
+        let mut data: Data = if path.exists() {
             serde_json::from_str(&std::fs::read_to_string(&path)?)?
         } else {
             Data::default()
         };
+        // 古い版が書いた固定文は、コードにしてから持つ(画面の言語で表示するため)。
+        for post in &mut data.posts {
+            if let Some(message) = post.error.as_deref().and_then(legacy::to_message) {
+                post.error_message = Some(message);
+                post.error = None;
+            }
+        }
         Ok(Self {
             backing: Backing::File(path),
             data: Mutex::new(data),
@@ -188,6 +210,7 @@ impl ScheduledPostStore {
             input,
             status: LocalScheduleStatus::Pending,
             error: None,
+            error_message: None,
             attempts: 0,
             next_attempt_at: None,
             created_at: now,
@@ -262,6 +285,7 @@ impl ScheduledPostStore {
         let before = entry.clone();
         entry.status = LocalScheduleStatus::Posting;
         entry.error = None;
+        entry.error_message = None;
         let started = entry.clone();
         if let Err(e) = self.save(&g) {
             if let Some(entry) = g.posts.iter_mut().find(|e| e.id == id) {
@@ -280,10 +304,11 @@ impl ScheduledPostStore {
         self.save_recorded(&g)
     }
 
-    pub fn finish_failed(&self, id: &str, message: &str) -> Result<()> {
+    pub fn finish_failed(&self, id: &str, message: &UiMessage) -> Result<()> {
         self.with_entry(id, |e| {
             e.status = LocalScheduleStatus::Failed;
-            e.error = Some(message.to_string());
+            e.error = None;
+            e.error_message = Some(message.clone());
             e.next_attempt_at = None;
         })?;
         Ok(())
@@ -322,7 +347,7 @@ impl ScheduledPostStore {
             return Err(Error::NotFound(format!("scheduled post: {id}")));
         };
         if g.posts[pos].status == LocalScheduleStatus::Posting {
-            return Err(Error::Invalid("投稿処理中のため取り消せません".into()));
+            return Err(UiMessage::ScheduledCancelWhilePosting.into());
         }
         self.save_or_restore(&mut g, |posts| {
             posts.remove(pos);
@@ -344,7 +369,8 @@ impl ScheduledPostStore {
             .filter(|e| e.status == LocalScheduleStatus::Posting)
         {
             e.status = LocalScheduleStatus::Failed;
-            e.error = Some(UNKNOWN_RESULT_MESSAGE.to_string());
+            e.error = None;
+            e.error_message = Some(UiMessage::ScheduledUnknownResult);
             n += 1;
         }
         if n > 0 {
@@ -374,6 +400,12 @@ pub(crate) fn test_input(text: &str) -> DraftInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn detail(text: &str) -> UiMessage {
+        UiMessage::Detail {
+            detail: text.into(),
+        }
+    }
 
     fn store() -> ScheduledPostStore {
         ScheduledPostStore::new_in_memory()
@@ -434,7 +466,7 @@ mod tests {
         s.add("acc1", 1_500, test_input("b"), 0).unwrap();
         assert_eq!(s.next_wakeup(), Some(1_500));
         s.begin_post(&a.id).unwrap();
-        s.finish_failed(&a.id, "x").unwrap();
+        s.finish_failed(&a.id, &detail("x")).unwrap();
         assert_eq!(
             s.next_wakeup(),
             Some(1_500),
@@ -460,7 +492,7 @@ mod tests {
         let e = s.add("acc1", 1_000, test_input("a"), 0).unwrap();
         assert!(s.mark_expired(&e.id).unwrap());
         assert!(s.begin_post(&e.id).unwrap().is_some());
-        s.finish_failed(&e.id, "boom").unwrap();
+        s.finish_failed(&e.id, &detail("boom")).unwrap();
         assert!(s.begin_post(&e.id).unwrap().is_some());
     }
 
@@ -474,10 +506,10 @@ mod tests {
         assert!(s.get(&a.id).is_none());
 
         s.begin_post(&b.id).unwrap();
-        s.finish_failed(&b.id, "理由").unwrap();
+        s.finish_failed(&b.id, &detail("理由")).unwrap();
         let got = s.get(&b.id).unwrap();
         assert_eq!(got.status, LocalScheduleStatus::Failed);
-        assert_eq!(got.error.as_deref(), Some("理由"));
+        assert_eq!(got.error_message, Some(detail("理由")));
         assert_eq!(got.next_attempt_at, None);
     }
 
@@ -506,10 +538,13 @@ mod tests {
 
         s.begin_post(&e.id).unwrap();
         assert!(
-            matches!(s.cancel("acc1", &e.id), Err(Error::Invalid(_))),
+            matches!(
+                s.cancel("acc1", &e.id),
+                Err(Error::Localized(UiMessage::ScheduledCancelWhilePosting))
+            ),
             "posting can't be cancelled"
         );
-        s.finish_failed(&e.id, "x").unwrap();
+        s.finish_failed(&e.id, &detail("x")).unwrap();
         s.cancel("acc1", &e.id).unwrap();
         assert!(s.get(&e.id).is_none());
     }
@@ -534,7 +569,7 @@ mod tests {
         assert_eq!(s.recover_posting().unwrap(), 1);
         let got = s.get(&a.id).unwrap();
         assert_eq!(got.status, LocalScheduleStatus::Failed);
-        assert_eq!(got.error.as_deref(), Some(UNKNOWN_RESULT_MESSAGE));
+        assert_eq!(got.error_message, Some(UiMessage::ScheduledUnknownResult));
         assert_eq!(s.get(&b.id).unwrap().status, LocalScheduleStatus::Pending);
         assert_eq!(s.recover_posting().unwrap(), 0);
     }
@@ -547,7 +582,7 @@ mod tests {
         input.file_ids = vec!["f1".into()];
         let e = s.add("acc1", 1_234, input, 0).unwrap();
         s.begin_post(&e.id).unwrap();
-        s.finish_failed(&e.id, "理由").unwrap();
+        s.finish_failed(&e.id, &detail("理由")).unwrap();
         let n = s.get(&e.id).unwrap().to_local_note();
         assert_eq!(n.note.id, e.id);
         assert_eq!(n.note.scheduled_at, 1_234);
@@ -555,11 +590,85 @@ mod tests {
         assert_eq!(n.note.cw.as_deref(), Some("注意"));
         assert_eq!(n.note.file_ids, vec!["f1"]);
         assert_eq!(n.status, LocalScheduleStatus::Failed);
-        assert_eq!(n.error.as_deref(), Some("理由"));
+        assert_eq!(n.error_message, Some(detail("理由")));
     }
 
     fn temp_path() -> PathBuf {
         std::env::temp_dir().join(format!("tsumugi-scheduled-{}.json", uuid::Uuid::new_v4()))
+    }
+
+    /// 古い版が書いた形のファイルを作る。`fields` は予約 1 件の追加の項目。
+    fn file_with(fields: serde_json::Value) -> (PathBuf, String) {
+        let path = temp_path();
+        let id = ScheduledPostStore::new(path.clone())
+            .unwrap()
+            .add("acc1", 1_000, test_input("a"), 0)
+            .unwrap()
+            .id;
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for (key, value) in fields.as_object().unwrap() {
+            json["posts"][0][key] = value.clone();
+        }
+        std::fs::write(&path, json.to_string()).unwrap();
+        (path, id)
+    }
+
+    #[test]
+    fn legacy_fixed_messages_become_codes() {
+        for (text, expected) in [
+            (
+                "投稿結果が不明です。投稿されたか確認してください",
+                UiMessage::ScheduledUnknownResult,
+            ),
+            (
+                "通信がタイムアウトしました。投稿されたか確認してください",
+                UiMessage::ScheduledTimeout,
+            ),
+            (
+                "通信エラーのため投稿結果が不明です。投稿されたか確認してください",
+                UiMessage::ScheduledNetworkUnknown,
+            ),
+        ] {
+            let (path, id) = file_with(serde_json::json!({"status": "failed", "error": text}));
+            let got = ScheduledPostStore::new(path).unwrap().get(&id).unwrap();
+            assert_eq!((got.error, got.error_message), (None, Some(expected)));
+        }
+    }
+
+    #[test]
+    fn legacy_free_text_is_kept() {
+        let (path, id) =
+            file_with(serde_json::json!({"status": "failed", "error": "network error: x"}));
+        let got = ScheduledPostStore::new(path).unwrap().get(&id).unwrap();
+        assert_eq!(
+            (got.error.as_deref(), got.error_message),
+            (Some("network error: x"), None)
+        );
+    }
+
+    #[test]
+    fn unknown_message_code_does_not_lose_the_post() {
+        let (path, id) = file_with(serde_json::json!({"errorMessage": {"code": "fromTheFuture"}}));
+        let got = ScheduledPostStore::new(path).unwrap().get(&id).unwrap();
+        assert_eq!(got.error_message, None);
+    }
+
+    #[test]
+    fn a_recorded_message_code_survives_a_reload() {
+        let path = temp_path();
+        let s = ScheduledPostStore::new(path.clone()).unwrap();
+        let e = s.add("acc1", 1_000, test_input("a"), 0).unwrap();
+        s.begin_post(&e.id).unwrap();
+        let message = UiMessage::ScheduledRetryFailed {
+            detail: "rate limited".into(),
+        };
+        s.finish_failed(&e.id, &message).unwrap();
+
+        let got = ScheduledPostStore::new(path).unwrap().get(&e.id).unwrap();
+
+        assert_eq!(got.error_message, Some(message));
+        assert_eq!(got.error, None);
     }
 
     /// E2E がこのファイルを直接書き換えるため、キー名(camelCase)と状態の値を固定する。
@@ -671,7 +780,7 @@ mod tests {
         s.begin_post(&e.id).unwrap();
 
         disk.break_dir();
-        assert!(s.finish_failed(&e.id, "理由").is_err());
+        assert!(s.finish_failed(&e.id, &detail("理由")).is_err());
         assert_eq!(s.get(&e.id).unwrap().status, LocalScheduleStatus::Failed);
         assert!(s.is_dirty());
 

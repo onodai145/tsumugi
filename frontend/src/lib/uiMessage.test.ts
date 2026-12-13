@@ -114,6 +114,33 @@ describe("formatError", () => {
     expect(formatError({ kind: "localized", message })).toBe(text);
   });
 
+  it.each<[UiMessage, string]>([
+    [{ code: "scheduledExpired" }, "予約時刻を過ぎたため投稿しませんでした(期限切れ)"],
+    [{ code: "scheduledUnknownResult" }, "投稿結果が不明です。投稿されたか確認してください"],
+    [{ code: "scheduledRetryFailed", detail: "rate limited" }, "再試行しても投稿できませんでした: rate limited"],
+    [{ code: "scheduledTimeout" }, "通信がタイムアウトしました。投稿されたか確認してください"],
+    [{ code: "scheduledNetworkUnknown" }, "通信エラーのため投稿結果が不明です。投稿されたか確認してください"],
+    [{ code: "scheduledPosting" }, "投稿処理中です"],
+    [{ code: "scheduledNotYetDue" }, "予約時刻前の予約は「今すぐ投稿」できません。取り消して通常の投稿にしてください"],
+    [{ code: "scheduledInPast" }, "予約日時は現在より後にしてください"],
+    [{ code: "scheduledCancelWhilePosting" }, "投稿処理中のため取り消せません"],
+    [{ code: "fetchDestinationBlocked" }, "取得先が許可されていません(ローカル/社内ネットワークのアドレス)"],
+    [
+      { code: "fetchDestinationBlockedByImportedProxy" },
+      "取得先が許可されていません(ローカル/社内ネットワークのアドレス)。インポートした設定の取得先は、設定の外部連携で保存し直すと使えます",
+    ],
+    [{ code: "fileTooLarge", maxMb: 32 }, "ファイルが大きすぎます（32MB超）"],
+    [{ code: "fileTooLargeChooseSmaller", maxMb: 5 }, "ファイルが大きすぎます（5MB超）。5MB以下のファイルを選んでください"],
+    [{ code: "unsupportedFileType" }, "対応していないファイル形式です"],
+    [{ code: "clipboardNoImage", detail: "empty" }, "クリップボードに画像がありません: empty"],
+    [{ code: "clipboardReadFailed", detail: "join" }, "クリップボード読み取りに失敗しました: join"],
+    [{ code: "pngHeaderFailed", detail: "a" }, "PNGヘッダ書き込みに失敗しました: a"],
+    [{ code: "pngEncodeFailed", detail: "b" }, "PNGエンコードに失敗しました: b"],
+    [{ code: "pngFinishFailed", detail: "c" }, "PNG書き込みの完了に失敗しました: c"],
+  ])("ノート操作・予約投稿: %o", (message, text) => {
+    expect(formatError({ kind: "localized", message })).toBe(text);
+  });
+
   it("ほかの種類は今までどおり", () => {
     expect(formatError({ kind: "api", message: "boom" })).toBe("boom");
   });

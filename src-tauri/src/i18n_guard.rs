@@ -32,6 +32,30 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
     ("store/db.rs", Allowed::SqlComments, "SQL の中のコメント"),
     (
+        "store/scheduled_post_legacy.rs",
+        Allowed::Literals(&[
+            "投稿結果が不明です。投稿されたか確認してください",
+            "通信がタイムアウトしました。投稿されたか確認してください",
+            "通信エラーのため投稿結果が不明です。投稿されたか確認してください",
+        ]),
+        "古い版が予約投稿のファイルに書いた固定文。読み込み時にコードへ変換する",
+    ),
+    (
+        "sound.rs",
+        Allowed::Literals(&[
+            "チャンネル数が 0 です",
+            "周波数が 0 です",
+            "デコードに失敗: {e}",
+            "デコード処理がパニックしました",
+            "デコード処理が中断しました",
+            "出力デバイスを開き直したため読み上げを中断しました",
+            "再生スレッドが終了しているため再生できません",
+            "再生スレッドが終了しました",
+            "断片の形式が途中で変わりました",
+        ]),
+        "SpeakOutcome::Failed の理由。ログ(tts/manager.rs)にだけ出て、画面には出ない",
+    ),
+    (
         "tts/external.rs",
         Allowed::Literals(&["{name}（{}）"]),
         "声の表示名。エンジンが返すキャラクター名とスタイル名(データ)を組む",
@@ -51,15 +75,7 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
 ];
 /// まだ文言を移していないファイル。移したら消す。
-const PENDING: &[&str] = &[
-    "api/url_preview.rs",
-    "commands/mute.rs",
-    "commands/note.rs",
-    "mml.rs",
-    "scheduler.rs",
-    "sound.rs",
-    "store/scheduled_post.rs",
-];
+const PENDING: &[&str] = &["commands/mute.rs", "commands/note.rs", "mml.rs"];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {

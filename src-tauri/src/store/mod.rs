@@ -12,6 +12,7 @@ pub mod note_cache;
 pub(crate) mod postgres_backend;
 pub(crate) mod postgres_user_ref;
 pub mod scheduled_post;
+mod scheduled_post_legacy;
 #[cfg(test)]
 pub(crate) mod search_contract;
 pub mod settings;

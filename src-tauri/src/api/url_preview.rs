@@ -6,6 +6,7 @@
 //! には掲載がない（非APIルートのため）。本モジュール下部の `#[ignore]` テストで実インスタンス
 //! に対する実際のパス・レスポンス形を確認できる。
 
+use crate::domain::UiMessage;
 use crate::domain::{UrlPlayer, UrlPreview};
 use crate::error::{Error, Result};
 use serde::Deserialize;
@@ -63,10 +64,6 @@ fn normalize(raw: RawUrlPreview, target_url: &str) -> UrlPreview {
     }
 }
 
-/// 取得先が `net_guard` に拒否されたときのメッセージ(Issue #549)。
-pub(crate) const BLOCKED_MESSAGE: &str =
-    "取得先が許可されていません(ローカル/社内ネットワークのアドレス)";
-
 /// `proxy_base`（例: `"https://misskey.io/url"` またはユーザ設定のカスタムプロキシURL）に
 /// `?url=<target_url>` を付与してGETし、応答を [`UrlPreview`] へ正規化する。
 /// 認証不要（トークンは付与しない）。
@@ -84,7 +81,7 @@ pub async fn fetch_url_preview(
         url::Url::parse(proxy_base).map_err(|e| Error::Invalid(format!("invalid url: {e}")))?;
     if let Err(blocked) = crate::net_guard::validate_url(&base, allow) {
         log::warn!("url preview blocked before request: {blocked}");
-        return Err(Error::Invalid(BLOCKED_MESSAGE.to_string()));
+        return Err(UiMessage::FetchDestinationBlocked.into());
     }
     let resp = http
         .get(base)
@@ -95,7 +92,7 @@ pub async fn fetch_url_preview(
         .await
         .map_err(|e| {
             if crate::net_guard::is_blocked_error(&e) {
-                Error::Invalid(BLOCKED_MESSAGE.to_string())
+                UiMessage::FetchDestinationBlocked.into()
             } else {
                 Error::from(e)
             }
