@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { app } from "../../lib/store.svelte";
   import ReactionPicker from "../../input/ReactionPicker.svelte";
   import UnicodeEmoji from "../../render/UnicodeEmoji.svelte";
@@ -87,8 +88,8 @@
   }
 </script>
 
-<h3 id="field-reaction-pinned" class="mb-1.5 mt-0 text-base font-semibold">リアクション</h3>
-<p class="mb-3.5 mt-0 text-sm text-muted-foreground">絵文字ピッカーの「ピン留め」タブに表示する絵文字を編集できます(本家Misskeyのピン留め絵文字に相当)。ドラッグで並べ替えられます。</p>
+<h3 id="field-reaction-pinned" class="mb-1.5 mt-0 text-base font-semibold">{t("settings_section_reaction")}</h3>
+<p class="mb-3.5 mt-0 text-sm text-muted-foreground">{t("settings_reaction_pinned_help")}</p>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="list flex flex-wrap items-center gap-2" onpointermove={onPointerMove} onpointerup={onPointerEnd} onpointercancel={onPointerEnd}>
@@ -101,7 +102,7 @@
         : "flex items-center gap-1 rounded-lg border border-border bg-muted px-1.5 py-1"}
       data-chip-index={i}
     >
-      <span class="-my-1 flex touch-none cursor-grab items-center justify-center p-2 text-muted-foreground" onpointerdown={(e) => onPointerDown(i, e)} title="ドラッグで並べ替え">
+      <span class="-my-1 flex touch-none cursor-grab items-center justify-center p-2 text-muted-foreground" onpointerdown={(e) => onPointerDown(i, e)} title={t("settings_reaction_drag")}>
         <GripVertical size={12} />
       </span>
       <span class="flex text-lg leading-none">
@@ -115,15 +116,15 @@
           <UnicodeEmoji char={key} />
         {/if}
       </span>
-      <button type="button" class="flex rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground" onclick={() => remove(i)} title="削除"><X size={12} /></button>
+      <button type="button" class="flex rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground" onclick={() => remove(i)} title={t("common_delete")}><X size={12} /></button>
     </div>
   {/each}
-  <button type="button" class="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary" onclick={() => (picking = !picking)} title="ピン留めを追加">
+  <button type="button" class="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary" onclick={() => (picking = !picking)} title={t("settings_reaction_add_pin")}>
     <Plus size={16} />
   </button>
 </div>
 {#if pinned.length === 0}
-  <p class="mb-3.5 mt-0 text-sm text-muted-foreground">ピン留めがありません。「＋」から追加できます。</p>
+  <p class="mb-3.5 mt-0 text-sm text-muted-foreground">{t("settings_reaction_empty")}</p>
 {/if}
 
 {#if picking}

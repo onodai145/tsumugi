@@ -12,6 +12,7 @@
   import { cachedAvatarUrl, fetchAvatarUrl } from "../lib/mentionAvatar";
   import { app } from "../lib/store.svelte";
   import { buildSearchUrl } from "../lib/searchEngine";
+  import { formatDateTime } from "../lib/format";
 
   // nyaize: 投稿者が isCat のとき本文テキストを にゃん語化する（本家 :nyaize="'respect'" 相当）。
   // link/quote/plain の中身は本家同様 nyaize しない（disableNyaize）。
@@ -61,7 +62,7 @@
     const t = parseInt(String((children[0] as { props?: { text?: unknown } } | undefined)?.props?.text ?? ""), 10);
     return Number.isFinite(t) ? t * 1000 : NaN;
   });
-  const unixLabel = $derived(Number.isFinite(unixMs) ? new Date(unixMs).toLocaleString() : "");
+  const unixLabel = $derived(Number.isFinite(unixMs) ? formatDateTime(new Date(unixMs)) : "");
 
   // mentionノードのアバターURL。未取得はundefined、解決失敗/アバター無しはnull。
   let mentionAvatarUrl = $state<string | null | undefined>(undefined);

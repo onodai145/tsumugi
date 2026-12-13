@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { commands } from "../../bindings/tauri.gen";
   import type { CacheBackendConfig, DbTlsMode } from "../../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
@@ -86,22 +87,22 @@
     try {
       caPem = await file.text();
     } catch (error) {
-      caFileErr = `ファイルを読めませんでした: ${String(error)}`;
+      caFileErr = t("settings_cache_read_failed", { message: String(error) });
     } finally {
       input.value = "";
     }
   }
 </script>
 
-<h3 id="field-data-cache-backend" class="mb-2 mt-0 text-base font-semibold">ノートキャッシュのバックエンド</h3>
+<h3 id="field-data-cache-backend" class="mb-2 mt-0 text-base font-semibold">{t("settings_cache_backend")}</h3>
 <p class="mb-3.5 mt-0 text-sm text-muted-foreground">
-  切り替えは即座に反映されます(再起動不要)。接続に失敗した場合、切替前のバックエンドのまま維持されます。
+  {t("settings_cache_backend_help")}
 </p>
 
 {#if !loading}
   <label class="mb-2 flex items-center gap-2 text-sm">
     <input type="radio" bind:group={mode} value="sqlite" onchange={() => onModeChange("sqlite")} />
-    SQLite(ローカル、既定)
+    {t("settings_cache_sqlite")}
   </label>
   <label class="mb-2 flex items-center gap-2 text-sm">
     <input type="radio" bind:group={mode} value="postgres" onchange={() => onModeChange("postgres")} />
@@ -115,23 +116,23 @@
   {#if mode === "postgres" || mode === "mySql"}
     <div class="mt-2 flex flex-col gap-2.5">
       <label class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">ホスト</span>
+        <span class="text-muted-foreground">{t("settings_cache_host")}</span>
         <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="text" bind:value={host} />
       </label>
       <label class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">ポート</span>
+        <span class="text-muted-foreground">{t("settings_cache_port")}</span>
         <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="number" min="1" max="65535" bind:value={port} />
       </label>
       <label class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">データベース名</span>
+        <span class="text-muted-foreground">{t("settings_cache_database")}</span>
         <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="text" bind:value={database} />
       </label>
       <label class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">ユーザー名</span>
+        <span class="text-muted-foreground">{t("settings_cache_user")}</span>
         <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="text" bind:value={user} />
       </label>
       <label class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">パスワード</span>
+        <span class="text-muted-foreground">{t("settings_cache_password")}</span>
         <input class="rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground" type="password" bind:value={password} />
       </label>
       <fieldset class="mt-1 flex flex-col gap-1.5 border-0 p-0">
@@ -155,7 +156,7 @@
       </fieldset>
       {#if isVerifyMode(tlsMode)}
         <label class="flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">CA 証明書(PEM)</span>
+          <span class="text-muted-foreground">{t("settings_cache_ca")}</span>
           <textarea
             class="resize-y rounded-lg border border-border bg-muted px-2.5 py-2 font-mono text-xs text-foreground"
             rows="5"
@@ -174,21 +175,19 @@
             <span class="text-xs text-destructive" role="status" data-testid="db-tls-ca-file-error">{caFileErr}</span>
           {/if}
           <span class="text-xs text-muted-foreground">
-            OS のストアにある CA に加えて信頼します。私的 CA を OS に入れていない場合に使います。
+            {t("settings_cache_ca_help")}
           </span>
         </label>
       {/if}
     </div>
     <p class="mt-2 mb-0 text-xs text-muted-foreground">
-      「データ」設定の「ノートキャッシュのサイズ上限(MB)」は、この{mode === "postgres" ? "PostgreSQL" : "MySQL/MariaDB"}バックエンドには
-      適用されません(バイト単位でのサイズ管理は未対応です)。保持件数上限・保持日数上限は
-      引き続き有効です。
+      {t("settings_cache_size_limit_unsupported", { backend: mode === "postgres" ? "PostgreSQL" : "MySQL/MariaDB" })}
     </p>
   {/if}
 {/if}
 
 <div class="mt-3 flex items-center justify-end gap-3">
-  {#if saved}<span class="text-sm text-[var(--success)]">切り替えました</span>{/if}
-  <Button type="button" disabled={busy || loading} onclick={save}>{busy ? "接続確認中…" : "保存して切り替え"}</Button>
+  {#if saved}<span class="text-sm text-[var(--success)]">{t("settings_cache_switched")}</span>{/if}
+  <Button type="button" disabled={busy || loading} onclick={save}>{busy ? t("settings_cache_connecting") : t("settings_cache_save_and_switch")}</Button>
 </div>
 {#if err}<p class="mt-2 mb-0 text-sm text-destructive" role="alert">{dbErrorLabel(err)}: {err}</p>{/if}

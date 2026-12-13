@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import SaveBar from "./SaveBar.svelte";
   import { app } from "../../lib/store.svelte";
   import {
@@ -88,17 +89,17 @@
   });
 
   // 背景メディアの基準点（9点グリッド、Issue #76）。position→アクセシブルラベル。
-  const positionLabels: Record<BackgroundPosition, string> = {
-    "top-left": "左上",
-    top: "上",
-    "top-right": "右上",
-    left: "左",
-    center: "中央",
-    right: "右",
-    "bottom-left": "左下",
-    bottom: "下",
-    "bottom-right": "右下",
-  };
+  const positionLabels = $derived<Record<BackgroundPosition, string>>({
+    "top-left": t("settings_background_position_top_left"),
+    top: t("settings_background_position_top"),
+    "top-right": t("settings_background_position_top_right"),
+    left: t("settings_background_position_left"),
+    center: t("settings_background_position_center"),
+    right: t("settings_background_position_right"),
+    "bottom-left": t("settings_background_position_bottom_left"),
+    bottom: t("settings_background_position_bottom"),
+    "bottom-right": t("settings_background_position_bottom_right"),
+  });
 
   async function pickMedia() {
     err = null;
@@ -147,29 +148,29 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">背景</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_background")}</h3>
 
 <div id="field-background-media" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">背景メディア（画像/動画）</span>
+  <span class="text-muted-foreground">{t("settings_background_media")}</span>
   <div class="flex items-center gap-2.5">
     {#if backgroundKind === "image" && imagePreviewUrl}
-      <img class="h-9 w-14 rounded-md border border-border object-cover" src={imagePreviewUrl} alt="背景プレビュー" />
+      <img class="h-9 w-14 rounded-md border border-border object-cover" src={imagePreviewUrl} alt={t("settings_background_preview")} />
     {:else if backgroundKind === "video" && videoPreviewUrl}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video class="h-9 w-14 rounded-md border border-border object-cover" src={videoPreviewUrl} muted autoplay loop playsinline></video>
     {/if}
     <Button type="button" variant="outline" size="sm" disabled={pickingImage} onclick={pickMedia}>
-      {pickingImage ? "読み込み中…" : backgroundKind ? "メディアを変更" : "画像/動画を選択"}
+      {pickingImage ? t("common_loading") : backgroundKind ? t("settings_background_change_media") : t("settings_background_pick_media")}
     </Button>
     {#if backgroundKind}
-      <Button type="button" variant="outline" size="sm" onclick={clearMedia}>解除</Button>
+      <Button type="button" variant="outline" size="sm" onclick={clearMedia}>{t("settings_background_remove")}</Button>
     {/if}
   </div>
 </div>
 
 {#if backgroundKind}
   <div class="mb-3 flex flex-col gap-1.5 text-sm">
-    <span class="text-muted-foreground">背景画像の配置方法</span>
+    <span class="text-muted-foreground">{t("settings_background_fit")}</span>
     <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
       {#each fitModeOptions as m (m.value)}
         <button
@@ -186,7 +187,7 @@
   </div>
   {#if backgroundFitMode !== "fill"}
     <div class="mb-3 flex flex-col gap-1.5 text-sm">
-      <span class="text-muted-foreground">基準点</span>
+      <span class="text-muted-foreground">{t("settings_background_anchor")}</span>
       <div class="grid w-fit grid-cols-[repeat(3,28px)] grid-rows-[repeat(3,28px)] gap-1">
         {#each BACKGROUND_POSITION_GRID as p (p)}
           <button
@@ -203,18 +204,18 @@
     </div>
   {/if}
   <label class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">背景の暗さ({backgroundDim}%)</span>
+    <span class="text-muted-foreground">{t("settings_background_dim_value", { percent: backgroundDim })}</span>
     <input class="w-full max-w-[320px] accent-primary" type="range" min="0" max="100" step="5" bind:value={backgroundDim} />
   </label>
   <label class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">背景のぼかし({backgroundBlur}px)</span>
+    <span class="text-muted-foreground">{t("settings_background_blur_value", { pixels: backgroundBlur })}</span>
     <input class="w-full max-w-[320px] accent-primary" type="range" min="0" max="40" step="2" bind:value={backgroundBlur} />
   </label>
   <label class="mb-2.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">カラムの不透明度({columnOpacity}%)</span>
+    <span class="text-muted-foreground">{t("settings_background_opacity_value", { percent: columnOpacity })}</span>
     <input class="w-full max-w-[320px] accent-primary" type="range" min="60" max="100" step="5" bind:value={columnOpacity} />
   </label>
-  <p class="mb-4 mt-0 text-xs text-muted-foreground">数値が低いほど背景画像が透けて見えます。</p>
+  <p class="mb-4 mt-0 text-xs text-muted-foreground">{t("settings_background_opacity_help")}</p>
 {/if}
 
 <SaveBar {busy} {saved} {err} onsave={save} />

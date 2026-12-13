@@ -26,6 +26,7 @@
   import { Reply, Repeat2, Quote, SmilePlus, Globe, House, Lock, Mail, MoreHorizontal } from "@lucide/svelte";
   import { openProfile } from "../lib/profileModal.svelte";
   import { placeReactionPicker, watchInsets } from "../lib/popoverPosition";
+  import { formatDateTime } from "../lib/format";
 
   // ノートは content-visibility:auto で contain され fixed の包含ブロック＆クリップ源に
   // なるため、ピッカーは body 直下へ portal して封じ込めを脱出させる。
@@ -457,7 +458,7 @@
           onkeydown={(e) => e.key === "Enter" && openProfile({ userId: inner.user.id }, accountId)}
           style="cursor: pointer"
         >{acct(inner.user)}</span>
-        <span class="ml-auto text-xs text-muted-foreground" title={new Date(inner.createdAt * 1000).toLocaleString()}>
+        <span class="ml-auto text-xs text-muted-foreground" title={formatDateTime(new Date(inner.createdAt * 1000))}>
           {displayTime}
         </span>
         {#if inner.visibility !== "public"}

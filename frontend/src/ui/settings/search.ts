@@ -20,7 +20,7 @@ export function searchSettings(
   if (terms.length === 0) return [];
   return index.filter((entry) => {
     if (!isVisible(entry)) return false;
-    const haystack = normalizeQuery(`${SECTION_LABELS[entry.section]} ${entry.fieldLabel}`);
+    const haystack = normalizeQuery(`${SECTION_LABELS[entry.section]()} ${entry.fieldLabel()}`);
     return terms.every((t) => haystack.includes(t));
   });
 }

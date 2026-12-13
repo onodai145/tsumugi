@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { Button } from "$lib/components/ui/button";
   import { app } from "../../lib/store.svelte";
   import { pushModalHistory } from "../../lib/modalHistory";
@@ -61,27 +62,27 @@
     tabindex="-1"
     data-testid="license-dialog"
   >
-    <header id="license-dialog-title" class="mb-2.5 font-semibold">PLaMo Community License への同意</header>
+    <header id="license-dialog-title" class="mb-2.5 font-semibold">{t("settings_license_consent_title")}</header>
     <p class="mb-2 mt-0 text-sm text-foreground">
-      翻訳モデル（PLaMo 3 Translate）は、Preferred Networks の PLaMo Community License で提供されています。ダウンロードするには、次の内容への同意が必要です。
+      {t("settings_license_consent_intro")}
     </p>
     <ul class="mb-2 mt-0 list-disc pl-5 text-sm text-foreground">
-      <li>個人・非商用の利用は無料です。商用で利用する場合は、事前の登録と、年商 10 億円以下であることが条件です。</li>
-      <li>モデルを第三者に提供する場合は、ライセンス全文の写しの提供、"Built with PLaMo" の表示、派生モデル名への "PLaMo" の含有が必要です。</li>
-      <li>ライセンスは PFN が一方的に改定できます。版が変わったときは、次のダウンロードの前に再度同意を求めます。</li>
-      <li>取得するファイルは約 {formatBytes(sizeBytes)} です。</li>
+      <li>{t("settings_license_consent_free")}</li>
+      <li>{t("settings_license_consent_redistribute")}</li>
+      <li>{t("settings_license_consent_updates")}</li>
+      <li>{t("settings_license_consent_size", { size: formatBytes(sizeBytes) })}</li>
     </ul>
     {#if networkWarning}
       <p class="mb-2 mt-0 rounded-lg bg-muted p-2 text-sm text-foreground" role="status" data-testid="license-network-warning">{networkWarning}</p>
     {/if}
     <p class="mb-4 mt-0 text-sm">
       <button type="button" class="border-0 bg-transparent p-0 text-left text-sm text-primary hover:underline" onclick={onOpenLicense}>
-        ライセンス全文（日本語）を開く
+        {t("settings_license_consent_open_full")}
       </button>
     </p>
     <div class="flex justify-end gap-2">
-      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel} data-testid="license-cancel">キャンセル</Button>
-      <Button size="sm" onclick={onAccept} disabled={busy} data-testid="license-accept">同意してダウンロード</Button>
+      <Button bind:ref={cancelButton} variant="secondary" size="sm" onclick={onCancel} data-testid="license-cancel">{t("common_cancel")}</Button>
+      <Button size="sm" onclick={onAccept} disabled={busy} data-testid="license-accept">{t("settings_license_consent_agree")}</Button>
     </div>
   </div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { getVersion } from "@tauri-apps/api/app";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { commands } from "../../bindings/tauri.gen";
@@ -42,7 +43,7 @@
 
 <div class="flex flex-col gap-1">
   <h2 class="m-0 text-lg font-bold">tsumugi</h2>
-  <p class="mb-3 mt-0 text-sm text-muted-foreground">Misskey マルチカラムデスクトップクライアント</p>
+  <p class="mb-3 mt-0 text-sm text-muted-foreground">{t("settings_about_tagline")}</p>
 
   {#if app.updateAvailable}
     <button
@@ -50,12 +51,12 @@
       class="update-banner mb-3 mt-1 block w-full rounded-lg border border-primary px-2.5 py-2 text-left font-[inherit] text-sm text-foreground"
       onclick={() => openUrl(app.updateAvailable!.url)}
     >
-      新しいバージョン v{app.updateAvailable.version} が公開されています(クリックで開く)
+      {t("settings_about_update_available", { version: app.updateAvailable.version })}
     </button>
   {/if}
 
   <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-    <dt id="field-about-version" class="text-sm text-muted-foreground">バージョン</dt>
+    <dt id="field-about-version" class="text-sm text-muted-foreground">{t("settings_about_version")}</dt>
     <dd class="m-0 break-all text-sm">
       <button
         type="button"
@@ -65,23 +66,23 @@
       >{appVersion ?? "…"}</button>
     </dd>
 
-    <dt id="field-about-commit" class="text-sm text-muted-foreground">コミット</dt>
+    <dt id="field-about-commit" class="text-sm text-muted-foreground">{t("settings_about_commit")}</dt>
     <dd class="m-0 break-all text-sm">{commitHash ?? "…"}</dd>
 
-    <dt id="field-about-license" class="text-sm text-muted-foreground">ライセンス</dt>
+    <dt id="field-about-license" class="text-sm text-muted-foreground">{t("settings_about_license")}</dt>
     <dd class="m-0 break-all text-sm">
       MIT
-      <button type="button" class="ml-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" data-testid="settings-open-licenses" onclick={() => (showLicenses = true)}>オープンソースライセンス</button>
+      <button type="button" class="ml-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" data-testid="settings-open-licenses" onclick={() => (showLicenses = true)}>{t("settings_about_oss_licenses")}</button>
     </dd>
 
-    <dt id="field-about-repository" class="text-sm text-muted-foreground">リポジトリ</dt>
+    <dt id="field-about-repository" class="text-sm text-muted-foreground">{t("settings_about_repository")}</dt>
     <dd class="m-0 break-all text-sm">
       <button type="button" class="border-0 bg-transparent p-0 text-left text-sm text-primary hover:underline" onclick={() => openUrl(REPO_URL)}>{REPO_URL}</button>
     </dd>
   </dl>
 
   {#if developerOptionsJustUnlocked}
-    <p class="mt-3 mb-0 text-sm text-[var(--success)]">開発者オプションを有効にしました</p>
+    <p class="mt-3 mb-0 text-sm text-[var(--success)]">{t("settings_about_developer_enabled")}</p>
   {/if}
   {#if err}<p class="mt-2 mb-0 text-sm text-destructive">{err}</p>{/if}
   {#if showLicenses}<LicensesDialog onclose={() => (showLicenses = false)} />{/if}

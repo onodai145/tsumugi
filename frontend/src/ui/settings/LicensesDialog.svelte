@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Modal from "../Modal.svelte";
@@ -8,13 +9,13 @@
   // 第三者ライセンスの通知の一覧と本文(Issue #747)。本文は大きいので、選んだ部品の分だけ描画する。
   let { onclose }: { onclose: () => void } = $props();
 
-  const LABELS: Record<LicenseEcosystem, string> = {
-    app: "このアプリ",
-    rust: "Rust クレート",
-    npm: "npm パッケージ",
-    android: "Android の依存",
-    other: "その他",
-  };
+  const LABELS = $derived<Record<LicenseEcosystem, string>>({
+    app: t("settings_licenses_app"),
+    rust: t("settings_licenses_rust"),
+    npm: t("settings_licenses_npm"),
+    android: t("settings_licenses_android"),
+    other: t("settings_licenses_category_misc"),
+  });
 
   let bundle = $state.raw<LicenseBundle | null | undefined>(undefined);
   let err = $state<string | null>(null);
@@ -23,7 +24,7 @@
 
   function open(url: string) {
     linkError = null;
-    openUrl(url).catch((e) => (linkError = `リンクを開けませんでした: ${e}`));
+    openUrl(url).catch((e) => (linkError = t("common_open_link_failed", { message: String(e) })));
   }
 
   // 数百 KB の本文がある。分けて、画面の外の分は描画を省けるようにする(content-visibility)。
@@ -54,25 +55,25 @@
   });
 </script>
 
-<Modal title="オープンソースライセンス" {onclose} width="640px" maxHeight="80vh">
+<Modal title={t("settings_licenses_title")} {onclose} width="640px" maxHeight="80vh">
   <div class="min-h-0 flex-1 overflow-y-auto" data-testid="licenses-scroll" bind:this={scroller}>
     {#if err}
       <p class="m-0 text-sm text-destructive">{err}</p>
     {:else if bundle === undefined}
-      <p class="m-0 text-sm text-muted-foreground">読み込み中…</p>
+      <p class="m-0 text-sm text-muted-foreground">{t("common_loading")}</p>
     {:else if bundle === null}
-      <p class="m-0 text-sm text-muted-foreground">このビルドにはライセンスの通知がありません。通知はリリースビルドで生成されます。</p>
+      <p class="m-0 text-sm text-muted-foreground">{t("settings_licenses_none")}</p>
     {:else if selected}
-      <button type="button" class="mb-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => show(null)}>一覧に戻る</button>
+      <button type="button" class="mb-2 border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => show(null)}>{t("settings_licenses_back")}</button>
       <h3 class="m-0 break-all text-sm font-bold">{selected.name} {selected.version}</h3>
       <p class="mt-0 mb-2 text-sm text-muted-foreground">{selected.license}</p>
       {#if selected.authors?.length}<p class="mt-0 mb-2 break-all text-sm">{selected.authors.join(", ")}</p>{/if}
       <div class="mb-2 flex gap-3">
         {#if selected.url}
-          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.url!)}>プロジェクト</button>
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.url!)}>{t("settings_licenses_project")}</button>
         {/if}
         {#if selected.sourceUrl}
-          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.sourceUrl!)}>ソースコード</button>
+          <button type="button" class="border-0 bg-transparent p-0 text-sm text-primary hover:underline" onclick={() => open(selected!.sourceUrl!)}>{t("settings_licenses_source")}</button>
         {/if}
       </div>
       {#if linkError}<p class="mt-0 mb-2 text-sm text-destructive">{linkError}</p>{/if}

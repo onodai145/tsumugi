@@ -81,8 +81,8 @@ describe("設定の検索インデックスの整合(Issue #211)", () => {
     const seen = new Set<string>();
     for (const e of SETTINGS_SEARCH_INDEX) {
       expect(SECTION_IDS, `不明な section: ${e.section}`).toContain(e.section);
-      expect(e.anchorId, e.fieldLabel).toMatch(/^field-[a-z0-9-]+$/);
-      const key = `${e.section}/${e.fieldLabel}`;
+      expect(e.anchorId, e.fieldLabel()).toMatch(/^field-[a-z0-9-]+$/);
+      const key = `${e.section}/${e.fieldLabel()}`;
       expect(seen.has(key), `重複: ${key}`).toBe(false);
       seen.add(key);
     }
@@ -93,7 +93,7 @@ describe("設定の検索インデックスの整合(Issue #211)", () => {
       await renderSection(id);
       for (const e of SETTINGS_SEARCH_INDEX.filter((x) => x.section === id)) {
         await vi.waitFor(
-          () => expect(document.getElementById(e.anchorId), `${e.fieldLabel} (#${e.anchorId})`).not.toBeNull(),
+          () => expect(document.getElementById(e.anchorId), `${e.fieldLabel()} (#${e.anchorId})`).not.toBeNull(),
           { timeout: 2000 },
         );
       }

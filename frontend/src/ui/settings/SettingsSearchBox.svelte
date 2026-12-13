@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import type { SearchEntry } from "./searchIndex";
 
   let {
@@ -43,11 +44,11 @@
 <input
   type="text"
   role="combobox"
-  aria-label="設定を検索"
+  aria-label={t("settings_search_placeholder")}
   aria-expanded={searching && results.length > 0}
   aria-controls={searching && results.length > 0 ? "settings-search-results" : undefined}
   aria-activedescendant={searching && results.length > 0 ? `settings-search-option-${activeIndex}` : undefined}
-  placeholder="設定を検索"
+  placeholder={t("settings_search_placeholder")}
   autocomplete="off"
   spellcheck="false"
   class="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"

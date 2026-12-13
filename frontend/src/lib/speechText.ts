@@ -13,6 +13,9 @@ export const MAX_SPEECH_CHARS = 120;
 export const MAX_AUTHOR_CHARS = 40;
 const ELLIPSIS = "、以下略";
 
+/// 設定の「試し聞き」で読み上げる文。読み上げエンジンは日本語専用なので、訳さない。
+export const SPEECH_TRY_TEXT = "こんにちは。読み上げのテストです。";
+
 /// MFM のノードを、読み上げ用のプレーンな文字列にする。読めないもの(絵文字・数式・検索)は空にする。
 function nodeText(n: MfmNode): string {
   switch (n.type) {

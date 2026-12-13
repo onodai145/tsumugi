@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { onMount } from "svelte";
   import SaveBar from "./SaveBar.svelte";
   import { app } from "../../lib/store.svelte";
@@ -21,10 +22,10 @@
     ).map((o) => ({ value: o.code, label: o.label })),
   );
   // 翻訳エンジン(Issue #603)。保存値は「local だけがローカル、それ以外はサーバー」(Rust の effective_translate_engine と同じ規則)に整える。
-  const TRANSLATE_ENGINE_OPTIONS = [
-    { value: "server", label: "サーバー" },
-    { value: "local", label: "PLaMo（端末内）" },
-  ];
+  const TRANSLATE_ENGINE_OPTIONS = $derived([
+    { value: "server", label: t("settings_external_translate_server") },
+    { value: "local", label: t("settings_external_translate_local") },
+  ]);
   let translateEngine = $state(isLocalTranslateEngine(app.ui.translateEngine) ? "local" : "server");
   // 翻訳先が PLaMo の対応言語か。判定は Rust(lang::to_plamo_lang)に一本化している。失敗したら対応扱い(注記を出さない)。
   let langSupported = $state(true);
@@ -63,12 +64,12 @@
     const proxyUrl = summalyProxyUrl.trim();
     const searchErr = validateSearchEngineUrl(searchUrl);
     if (searchErr) {
-      err = `検索エンジンのURL: ${searchErr}`;
+      err = t("settings_external_search_url_error", { message: searchErr });
       return;
     }
     const proxyErr = validateSummalyProxyUrl(proxyUrl);
     if (proxyErr) {
-      err = `URLプレビューの取得先: ${proxyErr}`;
+      err = t("settings_external_proxy_url_error", { message: proxyErr });
       return;
     }
     busy = true;
@@ -95,10 +96,10 @@
   }
 </script>
 
-<h3 class="mb-3.5 mt-0 text-base font-semibold">外部連携</h3>
+<h3 class="mb-3.5 mt-0 text-base font-semibold">{t("settings_section_external_integration")}</h3>
 
 <div id="field-external-search-engine" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">MFM検索構文($[search]相当)で使う検索エンジン</span>
+  <span class="text-muted-foreground">{t("settings_external_search_engine")}</span>
   <div class="inline-flex w-fit flex-wrap overflow-hidden rounded-md border border-border">
     {#each SEARCH_ENGINE_PRESETS as p (p.url)}
       <button
@@ -115,42 +116,38 @@
   <input
     type="text"
     class="mt-1.5 w-full rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground"
-    placeholder={"検索URLテンプレート（{query} をクエリ文字列に置換）"}
+    placeholder={t("settings_external_search_template_placeholder")}
     bind:value={searchEngineUrl}
   />
   <p class="mb-4 mt-0 text-xs text-muted-foreground">
-    プレースホルダ<code class="mfm-code">{"{query}"}</code>を含むURLを指定すると好きな検索エンジンを使えます。
-    <code class="mfm-code">http</code>か<code class="mfm-code">https</code>のURLのみ指定できます。
-    空欄のまま保存した場合はGoogle検索に戻ります。
+    {t("settings_external_search_help_before")}<code class="mfm-code">{"{query}"}</code>{t("settings_external_search_help_after")}
+    <code class="mfm-code">http</code>{t("settings_external_search_help_or")}<code class="mfm-code">https</code>{t("settings_external_search_help_rest")}
   </p>
 </div>
 
 <div id="field-external-url-preview" class="mb-3 flex flex-col gap-1.5 text-sm">
   <label class="flex items-center gap-2"
-    ><input type="checkbox" bind:checked={urlPreviewEnabled} /> 投稿本文中のURLにリンクプレビューを表示する</label
+    ><input type="checkbox" bind:checked={urlPreviewEnabled} /> {t("settings_external_url_preview")}</label
   >
-  <span class="text-muted-foreground">カスタムsummalyプロキシURL（任意）</span>
+  <span class="text-muted-foreground">{t("settings_external_summaly_proxy")}</span>
   <input
     type="text"
     class="w-full rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground"
-    placeholder="空欄なら接続先インスタンスの /url を使用"
+    placeholder={t("settings_external_summaly_proxy_placeholder")}
     bind:value={summalyProxyUrl}
   />
   <p class="mb-0 mt-0 text-xs text-muted-foreground">
-    設定すると、リンクプレビュー対象のURLは接続先インスタンスではなく指定したプロキシへ直接送信されます。
-    信頼できるプロキシのみを指定してください。
+    {t("settings_external_summaly_proxy_help")}
   </p>
   {#if summalyImported}
     <p class="mb-0 mt-0 text-xs text-destructive" data-testid="summaly-imported-notice">
-      この取得先はインポートした値です。プライベートアドレス(LANやループバック)には接続できません。
-      保存すると自分で設定した値として扱い、そうしたアドレスにも接続します。
-      心当たりのない値なら保存せずに変更してください。
+      {t("settings_external_summaly_proxy_imported")}
     </p>
   {/if}
 </div>
 
 <div id="field-external-translate-engine" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">翻訳エンジン</span>
+  <span class="text-muted-foreground">{t("settings_external_translate_engine")}</span>
   <div class="w-48">
     <Dropdown bind:value={translateEngine} options={TRANSLATE_ENGINE_OPTIONS} testid="translate-engine" />
   </div>
@@ -160,24 +157,23 @@
 </div>
 
 <div id="field-external-translate-lang" class="mb-3 flex flex-col gap-1.5 text-sm">
-  <span class="text-muted-foreground">翻訳先言語</span>
+  <span class="text-muted-foreground">{t("settings_external_translate_lang")}</span>
   <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う。 -->
   <div class="w-48">
     <Dropdown bind:value={translateTargetLang} options={translateLangOptions} testid="translate-target-lang" />
   </div>
   {#if translateEngine === "local"}
     <p class="mb-0 mt-0 text-xs text-muted-foreground">
-      ノートのメニューの「PLaMo で翻訳」で使う言語です。翻訳は端末内で行われ、ノートの本文は外部へ送信されません。
+      {t("settings_external_translate_local_help")}
     </p>
     {#if !langSupported}
       <p class="mb-0 mt-0 text-xs text-destructive" data-testid="translate-lang-unsupported">
-        この言語には対応していません。PLaMo は、日本語・英語・中国語・韓国語など 53 言語に対応しています（ポルトガル語は対応していません）。
+        {t("settings_external_translate_lang_unsupported")}
       </p>
     {/if}
   {:else}
     <p class="mb-0 mt-0 text-xs text-muted-foreground">
-      ノートのメニューの「翻訳」で使う言語です。翻訳は接続先サーバーの翻訳機能（DeepL / LibreTranslate）で行われるため、
-      サーバー側で翻訳が設定されている場合のみ使えます。
+      {t("settings_external_translate_server_help")}
     </p>
   {/if}
 </div>

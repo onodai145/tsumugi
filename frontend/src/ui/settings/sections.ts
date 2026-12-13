@@ -1,21 +1,23 @@
+import { t } from "../../lib/i18n";
+
 // 設定画面のセクション定義。Settings.svelte のナビと、検索インデックス(searchIndex.ts)が共有する。
 // ラベルを二重管理しないため、ナビの表示名もここから引く。
 export const SECTION_LABELS = {
-  accounts: "アカウント",
-  layout: "レイアウト",
-  mobile: "モバイル",
-  appearance: "外観",
-  background: "背景",
-  reaction: "リアクション",
-  externalIntegration: "外部連携",
-  mcp: "MCPサーバー",
-  data: "データ",
-  notify: "通知",
-  speech: "読み上げ",
-  mute: "NG（ミュート）",
-  keys: "キー操作",
-  about: "Tsumugiについて",
-  developer: "開発者オプション",
+  accounts: () => t("settings_section_accounts"),
+  layout: () => t("settings_section_layout"),
+  mobile: () => t("settings_section_mobile"),
+  appearance: () => t("settings_section_appearance"),
+  background: () => t("settings_section_background"),
+  reaction: () => t("settings_section_reaction"),
+  externalIntegration: () => t("settings_section_external_integration"),
+  mcp: () => t("settings_section_mcp"),
+  data: () => t("settings_section_data"),
+  notify: () => t("settings_section_notify"),
+  speech: () => t("settings_section_speech"),
+  mute: () => t("settings_section_mute"),
+  keys: () => t("settings_section_keys"),
+  about: () => t("settings_section_about"),
+  developer: () => t("settings_section_developer"),
 } as const;
 
 export type SectionId = keyof typeof SECTION_LABELS;

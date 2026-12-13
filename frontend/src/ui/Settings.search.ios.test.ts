@@ -38,6 +38,6 @@ describe("設定の検索(iOS)", () => {
     render(AppearanceSection);
     const notIos = SETTINGS_SEARCH_INDEX.filter((e) => e.notIos);
     expect(notIos.length).toBeGreaterThan(0);
-    for (const e of notIos) expect(document.getElementById(e.anchorId), e.fieldLabel).toBeNull();
+    for (const e of notIos) expect(document.getElementById(e.anchorId), e.fieldLabel()).toBeNull();
   });
 });

@@ -78,7 +78,7 @@ describe("設定の検索(モバイル)", () => {
     render(AppearanceSection);
     // 今は desktopOnly の項目が無いが、仕組み(Settings.svelte の絞り込み)は残してあるため、この検査も残す。
     const desktopOnly = SETTINGS_SEARCH_INDEX.filter((e) => e.desktopOnly);
-    for (const e of desktopOnly) expect(document.getElementById(e.anchorId), e.fieldLabel).toBeNull();
+    for (const e of desktopOnly) expect(document.getElementById(e.anchorId), e.fieldLabel()).toBeNull();
   });
 
   it("モバイル専用のハプティクスは結果に出る", async () => {

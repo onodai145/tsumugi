@@ -39,6 +39,6 @@ describe("relativeTime", () => {
 
   it("returns a localized date for a week or more", () => {
     const epochSec = NOW / 1000 - 8 * 86400;
-    expect(relativeTime(epochSec)).toBe(new Date(epochSec * 1000).toLocaleDateString());
+    expect(relativeTime(epochSec)).toBe(new Date(epochSec * 1000).toLocaleDateString("ja"));
   });
 });

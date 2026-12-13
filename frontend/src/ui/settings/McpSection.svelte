@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { onMount } from "svelte";
   import { app } from "../../lib/store.svelte";
   import { commands, type McpStatus } from "../../lib/ipc";
@@ -17,9 +18,9 @@
   const stateLabel = $derived.by(() => {
     const s = status?.state;
     if (!s) return "";
-    if (s.type === "running") return "稼働中";
-    if (s.type === "error") return `エラー: ${s.message}`;
-    return "停止中";
+    if (s.type === "running") return t("settings_mcp_running");
+    if (s.type === "error") return t("settings_mcp_error", { message: s.message });
+    return t("settings_mcp_stopped");
   });
 
   function apply(s: McpStatus) {
@@ -68,7 +69,7 @@
     if (!status) return;
     // 空・小数・範囲外は、サーバーへ送る前に弾く(型変換エラーの英語メッセージを出さないため)。
     if (!Number.isInteger(portInput) || portInput < 1024 || portInput > 65535) {
-      err = "ポートは1024〜65535の整数で指定してください";
+      err = t("settings_mcp_port_invalid");
       portInput = status.port;
       return;
     }
@@ -112,7 +113,7 @@
       copied = kind;
       setTimeout(() => (copied = copied === kind ? null : copied), 1500);
     } catch {
-      err = "コピーできませんでした";
+      err = t("settings_mcp_copy_failed");
     }
   }
 
@@ -137,12 +138,12 @@
   }
 </script>
 
-<h3 class="mb-2 mt-0 text-base font-semibold">MCPサーバー</h3>
+<h3 class="mb-2 mt-0 text-base font-semibold">{t("settings_section_mcp")}</h3>
 <p class="mb-3.5 mt-0 text-sm text-muted-foreground">
-  AIアシスタント(MCPクライアント)から、このアプリがキャッシュしたノートを検索できるようにします。読み取り専用で、この端末の中(127.0.0.1)だけで待ち受けます。
+  {t("settings_mcp_help")}
 </p>
 <p data-testid="mcp-warning" class="mb-3.5 mt-0 rounded-lg border border-border bg-muted px-2.5 py-2 text-sm">
-  公開を許可したアカウントの、キャッシュ済みの「公開」「ホーム」のノートが、アプリの外のAIへ渡ります。返るノートの本文は第三者が書いた入力で、AIがそこに書かれた指示に従う恐れがあります。信頼できるクライアントだけに設定してください。
+  {t("settings_mcp_warning")}
 </p>
 
 {#if err}
@@ -158,17 +159,17 @@
       disabled={busy}
       onchange={toggleEnabled}
     />
-    MCPサーバーを有効にする
+    {t("settings_mcp_enable")}
   </label>
   <p data-testid="mcp-state" class="mb-3 mt-0 flex items-center gap-2 text-xs text-muted-foreground">
     <span>{stateLabel}</span>
     {#if status.enabled && status.state.type === "error"}
-      <Button variant="outline" size="xs" data-testid="mcp-retry" disabled={busy} onclick={retry}>再試行</Button>
+      <Button variant="outline" size="xs" data-testid="mcp-retry" disabled={busy} onclick={retry}>{t("common_retry")}</Button>
     {/if}
   </p>
 
   <div id="field-mcp-accounts" class="mb-3.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">公開するアカウント(初期状態はすべてオフ)</span>
+    <span class="text-muted-foreground">{t("settings_mcp_accounts")}</span>
     {#each app.accounts as a (a.id)}
       <label class="flex items-center gap-2">
         <input
@@ -184,7 +185,7 @@
   </div>
 
   <label id="field-mcp-port" class="mb-3.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">ポート(1024〜65535)</span>
+    <span class="text-muted-foreground">{t("settings_mcp_port")}</span>
     <input
       class="w-32 rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
       type="number"
@@ -197,46 +198,46 @@
   </label>
 
   <div id="field-mcp-endpoint" class="mb-3.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">エンドポイント</span>
+    <span class="text-muted-foreground">{t("settings_mcp_endpoint")}</span>
     <div class="flex items-center gap-2">
       <code data-testid="mcp-endpoint" class="rounded-lg border border-border bg-muted px-2.5 py-2">{endpoint}</code>
       <Button variant="outline" size="sm" onclick={() => copy("endpoint", endpoint)}>
-        {copied === "endpoint" ? "コピーしました" : "コピー"}
+        {copied === "endpoint" ? t("common_copied") : t("common_copy")}
       </Button>
     </div>
   </div>
 
   <div id="field-mcp-token" class="mb-3.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">トークン(クライアントの設定に貼り付けます。他人に見せないでください)</span>
+    <span class="text-muted-foreground">{t("settings_mcp_token")}</span>
     <div class="flex flex-wrap items-center gap-2">
       <code data-testid="mcp-token" class="rounded-lg border border-border bg-muted px-2.5 py-2">
         {tokenVisible && token !== null ? token : "••••••••••••••••••••"}
       </code>
       <Button variant="outline" size="sm" data-testid="mcp-token-toggle" onclick={toggleToken}>
-        {tokenVisible ? "隠す" : "表示"}
+        {tokenVisible ? t("settings_mcp_token_hide") : t("settings_mcp_token_show")}
       </Button>
       <Button variant="outline" size="sm" data-testid="mcp-token-copy" onclick={copyToken}>
-        {copied === "token" ? "コピーしました" : "コピー"}
+        {copied === "token" ? t("common_copied") : t("common_copy")}
       </Button>
       {#if !confirmRegenerate}
         <Button variant="outline" size="sm" data-testid="mcp-regenerate" onclick={() => (confirmRegenerate = true)}>
-          再生成
+          {t("settings_mcp_token_regenerate")}
         </Button>
       {:else}
-        <span class="text-xs text-muted-foreground">古いトークンは直ちに使えなくなります。</span>
+        <span class="text-xs text-muted-foreground">{t("settings_mcp_token_regenerate_help")}</span>
         <Button variant="destructive" size="sm" data-testid="mcp-regenerate-confirm" onclick={regenerate}>
-          再生成する
+          {t("settings_mcp_token_regenerate_confirm")}
         </Button>
-        <Button variant="outline" size="sm" onclick={() => (confirmRegenerate = false)}>キャンセル</Button>
+        <Button variant="outline" size="sm" onclick={() => (confirmRegenerate = false)}>{t("common_cancel")}</Button>
       {/if}
     </div>
   </div>
 
   <div id="field-mcp-snippet" class="mb-3.5 flex flex-col gap-1 text-sm">
-    <span class="text-muted-foreground">Claude Code に登録するコマンド</span>
+    <span class="text-muted-foreground">{t("settings_mcp_snippet")}</span>
     <div>
       <Button variant="outline" size="sm" data-testid="mcp-snippet-copy" onclick={copySnippet}>
-        {copied === "snippet" ? "コピーしました" : "コマンドをコピー"}
+        {copied === "snippet" ? t("common_copied") : t("settings_mcp_snippet_copy")}
       </Button>
     </div>
   </div>

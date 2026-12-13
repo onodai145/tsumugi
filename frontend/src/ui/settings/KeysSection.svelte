@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../../lib/i18n";
   import { app } from "../../lib/store.svelte";
   import {
     ACTIONS,
@@ -18,10 +19,10 @@
   const isCustom = (action: KeyAction) => overrides[action] !== undefined;
 
   // 追加で固定の操作（キーマップ外・変更不可）
-  const fixed: { combo: string; desc: string }[] = [
-    { combo: "Ctrl / ⌘ + Enter", desc: "投稿する（投稿バー・投稿フォーム）" },
-    { combo: "Esc", desc: "モーダル／リアクションピッカーを閉じる" },
-  ];
+  const fixed = $derived<{ combo: string; desc: string }[]>([
+    { combo: "Ctrl / ⌘ + Enter", desc: t("settings_keys_fixed_post") },
+    { combo: "Esc", desc: t("settings_keys_fixed_close") },
+  ]);
 
   function startCapture(action: KeyAction) {
     err = null;
@@ -52,13 +53,13 @@
   async function assign(action: KeyAction, chord: string) {
     // Esc は予約（モーダル/ピッカーを閉じる）
     if (chord === "escape") {
-      err = "Esc は予約済みのため割り当てできません";
+      err = t("settings_keys_esc_reserved");
       return;
     }
     // 重複チェック（他アクションの実効キーと衝突しないか）
     const conflict = ACTIONS.find((a) => a.action !== action && effectiveChord(a.action, overrides) === chord);
     if (conflict) {
-      err = `そのキーは「${conflict.label}」に割り当て済みです`;
+      err = t("settings_keys_conflict", { label: conflict.label });
       return;
     }
     const next = { ...overrides };
@@ -92,13 +93,13 @@
 </script>
 
 <div id="field-keys-bindings" class="mb-2 flex items-center justify-between">
-  <h3 class="m-0 text-base font-semibold">キー操作</h3>
+  <h3 class="m-0 text-base font-semibold">{t("settings_section_keys")}</h3>
   <Button type="button" variant="outline" size="xs" disabled={busy || Object.keys(overrides).length === 0} onclick={resetAll}>
-    すべて既定に戻す
+    {t("settings_keys_reset_all")}
   </Button>
 </div>
 <p class="my-1.5 mb-2.5 text-xs text-muted-foreground">
-  「変更」を押して割り当てたいキーを押してください(Esc でキャンセル)。タイムライン上でフォーカス中カラムの選択ノートを操作します。
+  {t("settings_keys_help")}
 </p>
 
 <table class="my-1.5 w-full border-collapse text-sm">
@@ -107,21 +108,21 @@
       <tr>
         <td class="w-[34%] whitespace-nowrap border-b border-border px-1.5 py-[5px] align-middle">
           {#if capturing === a.action}
-            <span class="text-sm text-primary">キー入力待ち…</span>
+            <span class="text-sm text-primary">{t("settings_keys_waiting")}</span>
           {:else}
             <kbd class="inline-block rounded-md border border-b-2 border-border bg-muted px-[7px] py-0.5 font-[ui-monospace,monospace] text-sm">{prettyChord(effectiveChord(a.action, overrides))}</kbd>
             <!-- text-[0.68rem]はスタイルガイド(docs/design/style-guide.md §5)の対象外。極小バッジのため例外的に即値を維持。 -->
-            {#if isCustom(a.action)}<span class="ml-1.5 text-[0.68rem] text-primary">変更済</span>{/if}
+            {#if isCustom(a.action)}<span class="ml-1.5 text-[0.68rem] text-primary">{t("settings_keys_changed")}</span>{/if}
           {/if}
         </td>
         <td class="border-b border-border px-1.5 py-[5px] align-middle text-foreground">{a.label}</td>
         <td class="w-[22%] whitespace-nowrap border-b border-border px-1.5 py-[5px] text-right align-middle">
           {#if capturing === a.action}
-            <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground" onclick={cancel}>キャンセル</button>
+            <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground" onclick={cancel}>{t("common_cancel")}</button>
           {:else}
-            <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground disabled:cursor-default disabled:opacity-40" disabled={busy} onclick={() => startCapture(a.action)}>変更</button>
+            <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground disabled:cursor-default disabled:opacity-40" disabled={busy} onclick={() => startCapture(a.action)}>{t("settings_keys_change")}</button>
             {#if isCustom(a.action)}
-              <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground disabled:cursor-default disabled:opacity-40" disabled={busy} onclick={() => resetOne(a.action)}>既定</button>
+              <button type="button" class="ml-1 rounded-md border border-border bg-background px-2.5 py-[3px] text-xs text-foreground disabled:cursor-default disabled:opacity-40" disabled={busy} onclick={() => resetOne(a.action)}>{t("settings_keys_default")}</button>
             {/if}
           {/if}
         </td>
@@ -133,7 +134,7 @@
 {#if err}<p class="my-1.5 text-sm text-destructive">{err}</p>{/if}
 
 <div class="mt-3.5">
-  <div class="mb-0.5 text-xs text-muted-foreground">固定(変更不可)</div>
+  <div class="mb-0.5 text-xs text-muted-foreground">{t("settings_keys_fixed")}</div>
   <table class="my-1.5 w-full border-collapse text-sm">
     <tbody>
       {#each fixed as f (f.combo)}

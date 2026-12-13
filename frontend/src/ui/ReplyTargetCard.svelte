@@ -8,6 +8,7 @@
   import { proxiedEmojiMap } from "../lib/emoji";
   import { app } from "../lib/store.svelte";
   import { openProfile } from "../lib/profileModal.svelte";
+  import { formatDateTime } from "../lib/format";
 
   // 返信ノートの上に出す返信先カード(Issue #287、カラム/通知カード用)。
   // 展開トグルは持たない。アバター/表示名のクリックで返信先ユーザーのプロフィールを開く。
@@ -80,7 +81,7 @@
       <span
         class="ml-auto flex-none"
         data-testid="reply-card-time"
-        title={new Date(note.createdAt * 1000).toLocaleString()}
+        title={formatDateTime(new Date(note.createdAt * 1000))}
       >{displayTime}</span>
     </div>
     {#if body}
