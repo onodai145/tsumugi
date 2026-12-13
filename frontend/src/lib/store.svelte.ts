@@ -2305,14 +2305,14 @@ class AppStore {
     const actor = n.user ? (n.user.name ?? n.user.username) : "";
     const title = notifTitle(n.type, actor);
     const body = n.note?.text ?? (n.reaction ?? "");
-    await this.#osNotifyRaw(title || t("common_notification"), body);
+    await this.#osNotifyRaw(title || t("lib_notify_title_fallback"), body);
   }
 
   /// タブ(通知種別以外)に新着ノートが届いたときのOS通知。
   async #osNotifyNote(tab: TabView, note: Note) {
     const actor = note.user.name ?? note.user.username;
-    const title = t("log_note_notify_title", { actor, tab: tabName(tab) });
-    const body = note.text ?? (note.cw ? `CW: ${note.cw}` : note.files.length > 0 ? t("log_note_notify_attachment") : "");
+    const title = t("lib_notify_note_title", { actor, tab: tabName(tab) });
+    const body = note.text ?? (note.cw ? `CW: ${note.cw}` : note.files.length > 0 ? t("lib_notify_note_attachment") : "");
     await this.#osNotifyRaw(title, body);
   }
 
@@ -2810,15 +2810,15 @@ export function stripMutedReply(n: Note, cfg: MuteConfig): Note {
 
 function notifTitle(type: string, actor: string): string {
   const titles: Record<string, () => string> = {
-    follow: () => t("log_title_follow", { actor }),
-    mention: () => t("log_title_mention", { actor }),
-    reply: () => t("log_title_reply", { actor }),
-    renote: () => t("log_title_renote", { actor }),
-    quote: () => t("log_title_quote", { actor }),
-    reaction: () => t("log_title_reaction", { actor }),
-    pollEnded: () => t("log_title_poll_ended", { actor }),
-    receiveFollowRequest: () => t("log_title_follow_request", { actor }),
-    followRequestAccepted: () => t("log_title_follow_accepted", { actor }),
+    follow: () => t("lib_notify_title_follow", { actor }),
+    mention: () => t("lib_notify_title_mention", { actor }),
+    reply: () => t("lib_notify_title_reply", { actor }),
+    renote: () => t("lib_notify_title_renote", { actor }),
+    quote: () => t("lib_notify_title_quote", { actor }),
+    reaction: () => t("lib_notify_title_reaction", { actor }),
+    pollEnded: () => t("lib_notify_title_poll_ended", { actor }),
+    receiveFollowRequest: () => t("lib_notify_title_follow_request", { actor }),
+    followRequestAccepted: () => t("lib_notify_title_follow_accepted", { actor }),
   };
   return (titles[type]?.() ?? `${actor} ${type}`).trim();
 }
@@ -2850,7 +2850,7 @@ export function kindLabel(kind: ColumnKind): string {
     case "hybrid":
       return "Hybrid";
     case "notifications":
-      return t("common_notification");
+      return t("common_notifications");
     case "list":
       return "List";
     case "search":
