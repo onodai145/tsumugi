@@ -13,6 +13,11 @@ use crate::api::notes::{
 };
 use crate::api::url_preview::fetch_url_preview as fetch_url_preview_api;
 use crate::api::users::search_users as api_search_users;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::commands::app::current_ui_locale;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::domain::UiLocale;
+use crate::domain::UiMessage;
 use crate::domain::{
     DriveFile, EmojiDef, Note, ReactionUser, SourceItem, Translation, UiPrefs, UrlPreview, User,
 };
@@ -240,8 +245,8 @@ pub async fn get_translator_available(
 /// - サーバー翻訳: `notes/translate`。`text` は使わない。サーバーで翻訳が未設定なら `Error::Api`
 ///   （message に `UNAVAILABLE` を含む）。
 /// - ローカル翻訳: `text` を端末内のモデルで翻訳する。サーバーへは何も送らない。`text` が空白のみなら `None`。
-///   失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-///   `LOCAL_UNSUPPORTED`。
+///   失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+///   `TranslateUnsupported`。
 pub(crate) async fn translate_note_core(
     state: &AppState,
     account_id: &str,
@@ -260,7 +265,7 @@ pub(crate) async fn translate_note_core(
                 return Ok(None);
             }
             let plamo_lang = crate::translate::lang::to_plamo_lang(&lang)
-                .ok_or_else(|| crate::translate::invalid(crate::translate::ERR_LANG_UNSUPPORTED))?;
+                .ok_or_else(|| Error::from(crate::domain::UiMessage::TranslateLangUnsupported))?;
             let out = state.local_translate.translate(text, plamo_lang).await?;
             Ok(Some(Translation {
                 source_lang: None,
@@ -273,8 +278,8 @@ pub(crate) async fn translate_note_core(
 /// ノートを `UiPrefs.translate_target_lang` へ翻訳する（Issue #440、#603）。結果なしは `None`。
 /// 翻訳エンジン（`UiPrefs.translate_engine`）が server なら Misskey サーバーの `notes/translate`（`text` は使わない。
 /// 未設定のサーバーは `Error::Api` の `UNAVAILABLE`）、local なら `text` を端末内のモデルで翻訳する
-/// （失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-/// `LOCAL_UNSUPPORTED`）。詳細は `translate_note_core`。
+/// （失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+/// `TranslateUnsupported`）。詳細は `translate_note_core`。
 #[tauri::command]
 #[specta::specta]
 pub async fn translate_note(
@@ -417,23 +422,28 @@ pub struct ClipboardImage {
 }
 
 /// クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
-/// クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `Error::Invalid` を返す
-/// (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
+/// クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
+/// (画面は、このコマンドのコードつきエラーを「実質画像が無い/内部処理異常」として扱う)。
 #[tauri::command]
 #[specta::specta]
 pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
     let (rgba, width, height) = tauri::async_runtime::spawn_blocking(move || {
-        let image = app
-            .clipboard()
-            .read_image()
-            .map_err(|e| Error::Invalid(format!("クリップボードに画像がありません: {e}")))?;
+        let image = app.clipboard().read_image().map_err(|e| {
+            Error::from(UiMessage::ClipboardNoImage {
+                detail: e.to_string(),
+            })
+        })?;
         let width = image.width();
         let height = image.height();
         let rgba = image.rgba().to_vec();
         Ok::<(Vec<u8>, u32, u32), Error>((rgba, width, height))
     })
     .await
-    .map_err(|e| Error::Invalid(format!("クリップボード読み取りに失敗しました: {e}")))??;
+    .map_err(|e| {
+        Error::from(UiMessage::ClipboardReadFailed {
+            detail: e.to_string(),
+        })
+    })??;
 
     let png_bytes = encode_png_rgba(&rgba, width, height)?;
 
@@ -455,7 +465,7 @@ pub async fn read_clipboard_image(app: AppHandle) -> Result<ClipboardImage> {
 /// このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
 /// 持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
 /// ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
-/// (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
+/// (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` のコードつきエラーのような
 /// エラーシグナルにはしない)。
 #[tauri::command]
 #[specta::specta]
@@ -505,7 +515,7 @@ pub async fn read_clipboard_files(
                 return Ok(Vec::new());
             }
             Verdict::Confirm => {
-                if !confirm_paste(&app, &paths) {
+                if !confirm_paste(&app, &paths, current_ui_locale(&state)) {
                     return Ok(Vec::new());
                 }
             }
@@ -525,24 +535,22 @@ pub async fn read_clipboard_files(
 
 /// macOS: 持ち主を調べられないので、貼り付けるファイルの場所を見せて確認する。
 #[cfg(target_os = "macos")]
-fn confirm_paste(app: &AppHandle, paths: &[String]) -> bool {
+fn confirm_paste(app: &AppHandle, paths: &[String], locale: UiLocale) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let text = crate::native_text::native_text(locale);
     app.dialog()
-        .message(format!(
-            "次のファイルを添付しますか?\n\n{}",
-            paths.join("\n")
-        ))
-        .title("ファイルの貼り付け")
+        .message(format!("{}\n\n{}", text.paste_question, paths.join("\n")))
+        .title(text.paste_title)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "添付する".into(),
-            "やめる".into(),
+            text.paste_ok.into(),
+            text.paste_cancel.into(),
         ))
         .blocking_show()
 }
 
 /// macOS 以外では `Verdict::Confirm` は返らない。返ったときは、安全側に倒して拒否する。
 #[cfg(all(not(target_os = "macos"), desktop))]
-fn confirm_paste(_app: &AppHandle, _paths: &[String]) -> bool {
+fn confirm_paste(_app: &AppHandle, _paths: &[String], _locale: UiLocale) -> bool {
     false
 }
 
@@ -573,11 +581,7 @@ async fn fetch_guarded_bytes(
     allow: &crate::net_guard::FetchAllowlist,
     url: &str,
 ) -> Result<Vec<u8>> {
-    let blocked = || {
-        Error::Invalid(
-            "取得先が許可されていません(ローカル/社内ネットワークのアドレス)".to_string(),
-        )
-    };
+    let blocked = || Error::from(UiMessage::FetchDestinationBlocked);
     let parsed = url::Url::parse(url).map_err(|e| Error::Invalid(format!("invalid url: {e}")))?;
     if let Err(b) = crate::net_guard::validate_url(&parsed, allow) {
         log::warn!("fetch blocked before request: {b}");
@@ -603,10 +607,9 @@ async fn fetch_guarded_bytes(
 /// 嘘のヘッダでも、累計が `max` を超えた時点で読むのをやめる(全量をバッファしてから比べない。Issue #607)。
 async fn read_body_limited(resp: reqwest::Response, max: u64) -> Result<Vec<u8>> {
     let too_large = || {
-        Error::Invalid(format!(
-            "ファイルが大きすぎます（{}MB超）",
-            max / 1024 / 1024
-        ))
+        Error::from(UiMessage::FileTooLarge {
+            max_mb: u32::try_from(max / 1024 / 1024).unwrap_or(u32::MAX),
+        })
     };
     if resp.content_length().is_some_and(|len| len > max) {
         return Err(too_large());
@@ -704,15 +707,21 @@ fn encode_png_rgba(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     let mut encoder = png::Encoder::new(&mut buf, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| Error::Invalid(format!("PNGヘッダ書き込みに失敗しました: {e}")))?;
-    writer
-        .write_image_data(rgba)
-        .map_err(|e| Error::Invalid(format!("PNGエンコードに失敗しました: {e}")))?;
-    writer
-        .finish()
-        .map_err(|e| Error::Invalid(format!("PNG書き込みの完了に失敗しました: {e}")))?;
+    let mut writer = encoder.write_header().map_err(|e| {
+        Error::from(UiMessage::PngHeaderFailed {
+            detail: e.to_string(),
+        })
+    })?;
+    writer.write_image_data(rgba).map_err(|e| {
+        Error::from(UiMessage::PngEncodeFailed {
+            detail: e.to_string(),
+        })
+    })?;
+    writer.finish().map_err(|e| {
+        Error::from(UiMessage::PngFinishFailed {
+            detail: e.to_string(),
+        })
+    })?;
     Ok(buf)
 }
 
@@ -877,13 +886,10 @@ pub(crate) async fn fetch_url_preview_core(
     .await;
     match result {
         // インポート由来の取得先だけ、保存し直すと使えることを案内する(手入力の取得先は直らない)。
-        Err(Error::Invalid(m))
-            if m == crate::api::url_preview::BLOCKED_MESSAGE
-                && state.settings.summaly_proxy_imported() =>
+        Err(Error::Localized(UiMessage::FetchDestinationBlocked))
+            if state.settings.summaly_proxy_imported() =>
         {
-            Err(Error::Invalid(format!(
-                "{m}。インポートした設定の取得先は、設定の外部連携で保存し直すと使えます"
-            )))
+            Err(UiMessage::FetchDestinationBlockedByImportedProxy.into())
         }
         other => other,
     }
@@ -935,7 +941,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -954,7 +960,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -974,7 +980,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(other.received_requests().await.unwrap().is_empty());
@@ -1018,7 +1024,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("大きすぎます")),
+            matches!(err, Error::Localized(UiMessage::FileTooLarge { .. })),
             "unexpected: {err:?}"
         );
     }
@@ -1067,7 +1073,7 @@ mod tests {
         .await;
         let err = result.expect("上限を超えても読み続けている").unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("大きすぎます")),
+            matches!(err, Error::Localized(UiMessage::FileTooLarge { .. })),
             "unexpected: {err:?}"
         );
     }
@@ -1145,7 +1151,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert_eq!(
@@ -1166,11 +1172,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
-            "unexpected: {err:?}"
-        );
-        assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("保存し直")),
+            matches!(
+                err,
+                Error::Localized(UiMessage::FetchDestinationBlockedByImportedProxy)
+            ),
             "インポート由来の取得先には、保存し直す案内を付ける: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -1187,7 +1192,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(
+                err,
+                Error::Localized(UiMessage::FetchDestinationBlockedByImportedProxy)
+            ),
             "unexpected: {err:?}"
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -1213,11 +1221,11 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Invalid(ref m) if m.contains("許可されていません")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "unexpected: {err:?}"
         );
         assert!(
-            matches!(err, Error::Invalid(ref m) if !m.contains("保存し直")),
+            matches!(err, Error::Localized(UiMessage::FetchDestinationBlocked)),
             "手入力の取得先では、保存し直しても直らないので案内しない: {err:?}"
         );
         assert!(target.received_requests().await.unwrap().is_empty());
@@ -1314,8 +1322,8 @@ mod tests {
     async fn local_engine_rejects_unsupported_target_languages() {
         let state = state_with_translate_engine("local", "pt");
         match translate_note_core(&state, "a", "n1", "hello").await {
-            Err(Error::Invalid(m)) => assert_eq!(m, "LOCAL_LANG_UNSUPPORTED"),
-            other => panic!("expected LOCAL_LANG_UNSUPPORTED, got {other:?}"),
+            Err(Error::Localized(crate::domain::UiMessage::TranslateLangUnsupported)) => {}
+            other => panic!("expected TranslateLangUnsupported, got {other:?}"),
         }
     }
 

@@ -2,7 +2,8 @@
   import { t } from "../../lib/i18n";
   import { onMount } from "svelte";
   import { app } from "../../lib/store.svelte";
-  import { commands, type McpStatus } from "../../lib/ipc";
+  import { commands, type McpStatus, type UiMessage } from "../../lib/ipc";
+  import { uiMessageText } from "../../lib/uiMessage";
   import { Button } from "$lib/components/ui/button";
 
   let status = $state<McpStatus | null>(null);
@@ -19,7 +20,7 @@
     const s = status?.state;
     if (!s) return "";
     if (s.type === "running") return t("settings_mcp_running");
-    if (s.type === "error") return t("settings_mcp_error", { message: s.message });
+    if (s.type === "error") return t("settings_mcp_error", { message: uiMessageText(s.message) });
     return t("settings_mcp_stopped");
   });
 
@@ -33,13 +34,13 @@
     if (s) apply(s);
   });
 
-  async function run<T>(f: () => Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>) {
+  async function run<T>(f: () => Promise<{ status: "ok"; data: T } | { status: "error"; error: UiMessage }>) {
     err = null;
     busy = true;
     try {
       const r = await f();
       if (r.status === "error") {
-        err = String(r.error);
+        err = uiMessageText(r.error);
         return null;
       }
       return r.data;

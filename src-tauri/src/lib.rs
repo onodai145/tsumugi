@@ -25,6 +25,7 @@ mod main_window;
 mod mcp;
 mod mml;
 mod mobile_intent;
+mod native_text;
 mod nav_guard;
 mod net_guard;
 mod network_status;
@@ -536,7 +537,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = mcp::server::reconcile(&handle).await {
-                        log::warn!("MCP server did not start: {e}");
+                        log::warn!("MCP server did not start: {e:?}");
                     }
                 });
             }

@@ -2,14 +2,15 @@
 //! `#[tauri::command]` はそれを呼ぶ薄い殻にする(`commands/mcp.rs` と同じ流儀)。
 
 use crate::domain::speech::{QUEUE_LIMIT_DEFAULT, QUEUE_LIMIT_MAX};
+use crate::domain::UiMessage;
 use crate::domain::{ColumnSpeech, SpeechEngineKind, SpeechSettings};
 use crate::error::{Error, Result};
 use crate::state::AppState;
 use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
 use crate::tts::external::ExternalEngine;
+use crate::tts::invalid;
 use crate::tts::manager::SpeechStatus;
 use crate::tts::queue::SpeechItem;
-use crate::tts::{invalid, ERR_NOT_CONFIGURED, ERR_NO_VOICE, ERR_TEXT_TOO_LONG};
 use tauri::State;
 
 /// 1件の読み上げ文の最大長(文字数)。フロントは 120 文字(+投稿者名)に切るので、これは不正な入力への備え。
@@ -26,7 +27,7 @@ pub(crate) fn set_settings_core(
     s: &AppState,
     mut settings: SpeechSettings,
 ) -> Result<SpeechSettings> {
-    settings.validate().map_err(Error::Invalid)?;
+    settings.validate().map_err(Error::Localized)?;
     settings.external_url = settings
         .external_url
         .trim()
@@ -59,7 +60,7 @@ pub(crate) fn set_column_speech_core(
 }
 
 /// エンジンを使える設定か。外部は URL が要る。内蔵は URL を使わない(未取得・非対応は、合成のときに
-/// `ERR_NOT_READY` / `ERR_UNSUPPORTED` になる)。
+/// `SpeechCoreNotReady` / `SpeechCoreUnsupported` になる)。
 fn engine_is_configured(settings: &SpeechSettings) -> bool {
     settings.engine == SpeechEngineKind::VoicevoxCore || !settings.external_url.trim().is_empty()
 }
@@ -92,10 +93,10 @@ pub(crate) fn enqueue_note_core(
         return Ok(());
     }
     if text.chars().count() > SPEECH_TEXT_MAX_CHARS {
-        return Err(invalid(ERR_TEXT_TOO_LONG));
+        return Err(invalid(UiMessage::SpeechTextTooLong));
     }
     if !engine_is_configured(&settings) {
-        return Err(invalid(ERR_NOT_CONFIGURED));
+        return Err(invalid(UiMessage::SpeechNotConfigured));
     }
     let voice_id = if column.speech.voice_id.is_empty() {
         settings.default_voice_id.clone()
@@ -103,7 +104,7 @@ pub(crate) fn enqueue_note_core(
         column.speech.voice_id.clone()
     };
     if voice_id.is_empty() {
-        return Err(invalid(ERR_NO_VOICE));
+        return Err(invalid(UiMessage::SpeechNoVoice));
     }
     s.speech.enqueue(
         SpeechItem {
@@ -126,13 +127,13 @@ pub(crate) fn test_speech_core(s: &AppState, text: &str) -> Result<()> {
         return Ok(());
     }
     if text.chars().count() > SPEECH_TEXT_MAX_CHARS {
-        return Err(invalid(ERR_TEXT_TOO_LONG));
+        return Err(invalid(UiMessage::SpeechTextTooLong));
     }
     if !engine_is_configured(&settings) {
-        return Err(invalid(ERR_NOT_CONFIGURED));
+        return Err(invalid(UiMessage::SpeechNotConfigured));
     }
     if settings.default_voice_id.is_empty() {
-        return Err(invalid(ERR_NO_VOICE));
+        return Err(invalid(UiMessage::SpeechNoVoice));
     }
     s.speech.enqueue(
         SpeechItem {
@@ -219,8 +220,8 @@ pub async fn get_speech_status(state: State<'_, AppState>) -> Result<SpeechStatu
 mod tests {
     use super::*;
     use crate::domain::{Column, ColumnKind, ColumnSpeech, FilterQuery, SpeechSettings};
+    use crate::error::Error;
     use crate::store::SettingsStore;
-    use crate::tts::{ERR_NOT_CONFIGURED, ERR_NO_VOICE, ERR_TEXT_TOO_LONG};
 
     fn column(id: &str, speech: ColumnSpeech) -> Column {
         Column {
@@ -391,7 +392,10 @@ mod tests {
 
         let long = "あ".repeat(SPEECH_TEXT_MAX_CHARS + 1);
         let err = enqueue_note_core(&s, "c1", "n2", &long).unwrap_err();
-        assert!(err.to_string().contains(ERR_TEXT_TOO_LONG), "{err}");
+        assert!(
+            matches!(err, Error::Localized(UiMessage::SpeechTextTooLong)),
+            "{err}"
+        );
         enqueue_note_core(&s, "c1", "n3", &"あ".repeat(SPEECH_TEXT_MAX_CHARS)).unwrap();
         assert_eq!(pending(&s).len(), 1, "上限ちょうどは通る");
     }
@@ -412,7 +416,10 @@ mod tests {
             vec![column("c1", col_on())],
         );
         let e = enqueue_note_core(&s, "c1", "n", "a").unwrap_err();
-        assert!(e.to_string().contains(ERR_NOT_CONFIGURED), "{e}");
+        assert!(
+            matches!(e, Error::Localized(UiMessage::SpeechNotConfigured)),
+            "{e}"
+        );
 
         let s = state_with(
             SpeechSettings {
@@ -422,12 +429,15 @@ mod tests {
             vec![column("c1", col_on())],
         );
         let e = enqueue_note_core(&s, "c1", "n", "a").unwrap_err();
-        assert!(e.to_string().contains(ERR_NO_VOICE), "{e}");
+        assert!(
+            matches!(e, Error::Localized(UiMessage::SpeechNoVoice)),
+            "{e}"
+        );
     }
 
     #[test]
     fn the_built_in_engine_needs_no_url_to_queue_notes_or_the_test_phrase() {
-        // 実アプリの確認(Task 12)で、内蔵エンジンなのに ERR_NOT_CONFIGURED になった不具合の再現。
+        // 実アプリの確認(Task 12)で、内蔵エンジンなのに URL 未設定(`SpeechNotConfigured`)になった不具合の再現。
         let core = SpeechSettings {
             engine: crate::domain::SpeechEngineKind::VoicevoxCore,
             external_url: String::new(),
@@ -444,10 +454,10 @@ mod tests {
             ..on()
         };
         let s = state_with(ext, vec![column("c1", col_on())]);
-        assert!(test_speech_core(&s, "テストです")
-            .unwrap_err()
-            .to_string()
-            .contains(ERR_NOT_CONFIGURED));
+        assert!(matches!(
+            test_speech_core(&s, "テストです").unwrap_err(),
+            Error::Localized(UiMessage::SpeechNotConfigured)
+        ));
     }
 
     #[test]

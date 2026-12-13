@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NetworkStatus, SpeechCoreInfo } from "../bindings/tauri.gen";
-import { coreDownloadWarning, creditFor, installedVoices, speechErrorText, voiceCharactersLabel } from "./speechCore";
+import { coreDownloadWarning, creditFor, installedVoices, voiceCharactersLabel } from "./speechCore";
 
 const pack = (status: SpeechCoreInfo["engine"]["status"] = { type: "notInstalled" }) => ({ status, sizeBytes: 1000, partialBytes: 0 });
 
@@ -20,19 +20,6 @@ const info = (): SpeechCoreInfo => ({
     },
     { id: "1", pack: pack(), characters: [{ name: "冥鳴ひまり", credit: "VOICEVOX:冥鳴ひまり", styles: [{ id: "14", name: "ノーマル" }] }] },
   ],
-});
-
-describe("speechErrorText", () => {
-  it("内蔵エンジンの識別コードを、利用者向けの日本語にする", () => {
-    expect(speechErrorText("SPEECH_CORE_NOT_READY")).toContain("未取得");
-    expect(speechErrorText("invalid: SPEECH_CORE_LOAD_FAILED")).toContain("起動できません");
-    expect(speechErrorText("SPEECH_CORE_UNSUPPORTED")).toContain("この環境");
-    expect(speechErrorText("SPEECH_NO_VOICE")).toContain("声");
-  });
-  it("知らない文面は、そのまま返す", () => {
-    expect(speechErrorText("SPEECH_ENGINE_UNREACHABLE: connect")).toBe("SPEECH_ENGINE_UNREACHABLE: connect");
-    expect(speechErrorText("")).toBe("");
-  });
 });
 
 describe("creditFor", () => {
@@ -62,7 +49,7 @@ describe("installedVoices", () => {
     const i = info();
     i.voices[0].pack = pack({ type: "downloading", downloaded: 1, total: 2 });
     expect(installedVoices(i)).toEqual([]);
-    i.voices[0].pack = pack({ type: "failed", reason: "x" });
+    i.voices[0].pack = pack({ type: "failed", reason: { code: "downloadNetwork" } });
     expect(installedVoices(i)).toEqual([]);
   });
 });

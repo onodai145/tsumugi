@@ -1,6 +1,7 @@
 //! MCPサーバーの設定コマンド(Issue #557)。設定は即時反映し、サーバーを起動・停止する。
 //! デスクトップ以外では「未対応」を返す(型とコマンドは全プラットフォームで登録し、バインディングを揃える)。
 
+use crate::domain::UiMessage;
 use crate::state::AppState;
 use serde::Serialize;
 use specta::Type;
@@ -12,7 +13,7 @@ use tauri::State;
 pub enum McpRunState {
     Stopped,
     Running,
-    Error { message: String },
+    Error { message: UiMessage },
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -23,9 +24,6 @@ pub struct McpStatus {
     pub state: McpRunState,
     pub exposed_account_ids: Vec<String>,
 }
-
-#[cfg(not(desktop))]
-const UNSUPPORTED: &str = "MCPサーバーはこのプラットフォームでは使えません";
 
 #[cfg(desktop)]
 fn run_state(s: &AppState) -> McpRunState {
@@ -54,7 +52,7 @@ pub(crate) fn status(s: &AppState) -> McpStatus {
 
 /// 存在するアカウントだけ、公開の可否を切り替えられる。
 #[cfg(any(desktop, test))]
-pub(crate) fn set_exposed(s: &AppState, account_id: &str, exposed: bool) -> Result<(), String> {
+pub(crate) fn set_exposed(s: &AppState, account_id: &str, exposed: bool) -> Result<(), UiMessage> {
     if !s
         .accounts
         .lock()
@@ -63,7 +61,7 @@ pub(crate) fn set_exposed(s: &AppState, account_id: &str, exposed: bool) -> Resu
         .iter()
         .any(|a| a.id == account_id)
     {
-        return Err("アカウントが見つかりません".into());
+        return Err(UiMessage::McpAccountNotFound);
     }
     s.settings
         .update_mcp(|m| {
@@ -73,36 +71,37 @@ pub(crate) fn set_exposed(s: &AppState, account_id: &str, exposed: bool) -> Resu
             }
         })
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| UiMessage::from(&e))
 }
 
 #[cfg(any(desktop, test))]
-pub(crate) fn set_port_setting(s: &AppState, port: u16) -> Result<(), String> {
+pub(crate) fn set_port_setting(s: &AppState, port: u16) -> Result<(), UiMessage> {
     crate::mcp::settings::validate_port(port)?;
     s.settings
         .update_mcp(|m| m.port = port)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| UiMessage::from(&e))
 }
 
 /// 設定画面に見せるトークン。無ければ作る。実行中のサーバーが読む共有値も揃える。
 #[cfg(desktop)]
-pub(crate) fn token_for_display(s: &AppState) -> Result<String, String> {
-    let t = crate::mcp::token::load_or_create(s.secrets.as_ref()).map_err(|e| e.to_string())?;
+pub(crate) fn token_for_display(s: &AppState) -> Result<String, UiMessage> {
+    let t =
+        crate::mcp::token::load_or_create(s.secrets.as_ref()).map_err(|e| UiMessage::from(&e))?;
     s.mcp.token.set(t.clone());
     Ok(t)
 }
 
 #[cfg(desktop)]
-pub(crate) fn regenerate(s: &AppState) -> Result<String, String> {
-    let t = crate::mcp::token::regenerate(s.secrets.as_ref()).map_err(|e| e.to_string())?;
+pub(crate) fn regenerate(s: &AppState) -> Result<String, UiMessage> {
+    let t = crate::mcp::token::regenerate(s.secrets.as_ref()).map_err(|e| UiMessage::from(&e))?;
     s.mcp.token.set(t.clone());
     Ok(t)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn get_mcp_status(state: State<'_, AppState>) -> Result<McpStatus, String> {
+pub async fn get_mcp_status(state: State<'_, AppState>) -> Result<McpStatus, UiMessage> {
     Ok(status(&state))
 }
 
@@ -112,13 +111,13 @@ pub async fn set_mcp_enabled(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
-) -> Result<McpStatus, String> {
+) -> Result<McpStatus, UiMessage> {
     #[cfg(desktop)]
     {
         state
             .settings
             .update_mcp(|m| m.enabled = enabled)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| UiMessage::from(&e))?;
         if let Err(e) = crate::mcp::server::reconcile(&app).await {
             // keyring が使えない等。オンのままにせず、停止状態に戻してエラーを返す。
             let _ = state.settings.update_mcp(|m| m.enabled = false);
@@ -130,7 +129,7 @@ pub async fn set_mcp_enabled(
     #[cfg(not(desktop))]
     {
         let _ = (&app, &state, enabled);
-        Err(UNSUPPORTED.into())
+        Err(UiMessage::McpUnsupported)
     }
 }
 
@@ -140,7 +139,7 @@ pub async fn set_mcp_port(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     port: u16,
-) -> Result<McpStatus, String> {
+) -> Result<McpStatus, UiMessage> {
     #[cfg(desktop)]
     {
         set_port_setting(&state, port)?;
@@ -150,7 +149,7 @@ pub async fn set_mcp_port(
     #[cfg(not(desktop))]
     {
         let _ = (&app, &state, port);
-        Err(UNSUPPORTED.into())
+        Err(UiMessage::McpUnsupported)
     }
 }
 
@@ -160,7 +159,7 @@ pub async fn set_mcp_account_exposed(
     state: State<'_, AppState>,
     account_id: String,
     exposed: bool,
-) -> Result<McpStatus, String> {
+) -> Result<McpStatus, UiMessage> {
     #[cfg(desktop)]
     {
         set_exposed(&state, &account_id, exposed)?;
@@ -169,13 +168,13 @@ pub async fn set_mcp_account_exposed(
     #[cfg(not(desktop))]
     {
         let _ = (&state, &account_id, exposed);
-        Err(UNSUPPORTED.into())
+        Err(UiMessage::McpUnsupported)
     }
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn get_mcp_token(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn get_mcp_token(state: State<'_, AppState>) -> Result<String, UiMessage> {
     #[cfg(desktop)]
     {
         token_for_display(&state)
@@ -183,13 +182,13 @@ pub async fn get_mcp_token(state: State<'_, AppState>) -> Result<String, String>
     #[cfg(not(desktop))]
     {
         let _ = &state;
-        Err(UNSUPPORTED.into())
+        Err(UiMessage::McpUnsupported)
     }
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn regenerate_mcp_token(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn regenerate_mcp_token(state: State<'_, AppState>) -> Result<String, UiMessage> {
     #[cfg(desktop)]
     {
         regenerate(&state)
@@ -197,7 +196,7 @@ pub async fn regenerate_mcp_token(state: State<'_, AppState>) -> Result<String, 
     #[cfg(not(desktop))]
     {
         let _ = &state;
-        Err(UNSUPPORTED.into())
+        Err(UiMessage::McpUnsupported)
     }
 }
 

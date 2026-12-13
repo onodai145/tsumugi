@@ -1,11 +1,12 @@
 //! ローカル翻訳のモデルの取得・状態・削除のコマンド（Issue #603）。
 
-use crate::error::{Error, Result};
+use crate::domain::UiMessage;
+use crate::error::Result;
 use crate::events::LocalModelStatusChanged;
 use crate::state::AppState;
 use crate::translate::local_models::Notify;
 use crate::translate::model_store::{LocalModelStatus, LICENSE_URL, LICENSE_VERSION};
-use crate::translate::{invalid, is_supported, lang, ERR_UNSUPPORTED};
+use crate::translate::{is_supported, lang};
 use serde::Serialize;
 use specta::Type;
 use std::sync::Arc;
@@ -51,12 +52,10 @@ pub(crate) async fn start_core(
     notify: Notify,
 ) -> Result<()> {
     if accepted_license_version != LICENSE_VERSION {
-        return Err(Error::Invalid(
-            "ライセンスへの同意が必要です（版が一致しません）".into(),
-        ));
+        return Err(UiMessage::LicenseConsentRequired.into());
     }
     if !is_supported() {
-        return Err(invalid(ERR_UNSUPPORTED));
+        return Err(UiMessage::TranslateUnsupported.into());
     }
     s.local_models.start(notify)?;
     // 取得はもう始まっている。同意の保存に失敗しても、取得は止めずに成功として返す(次回の取得の前に、また確認が出るだけ)。
@@ -122,6 +121,7 @@ pub async fn is_translate_lang_supported(lang: String) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use crate::store::SettingsStore;
     use crate::translate::download::ModelSpec;
     use crate::translate::local_models::LocalModels;
@@ -143,7 +143,7 @@ mod tests {
         let s = state();
         let r = start_core(&s, "1999-01-01", noop_notify()).await;
         assert!(
-            matches!(r, Err(Error::Invalid(ref m)) if m.contains("ライセンス")),
+            matches!(r, Err(Error::Localized(UiMessage::LicenseConsentRequired))),
             "{r:?}"
         );
         assert_eq!(s.settings.local_model_license_version(), None);
@@ -154,7 +154,7 @@ mod tests {
         let s = state();
         assert!(matches!(
             start_core(&s, "", noop_notify()).await,
-            Err(Error::Invalid(_))
+            Err(Error::Localized(UiMessage::LicenseConsentRequired))
         ));
         assert_eq!(s.settings.local_model_license_version(), None);
     }
@@ -164,7 +164,7 @@ mod tests {
         let s = state();
         let r = start_core(&s, LICENSE_VERSION, noop_notify()).await;
         assert!(
-            matches!(r, Err(Error::Invalid(ref m)) if m == ERR_UNSUPPORTED),
+            matches!(r, Err(Error::Localized(UiMessage::TranslateUnsupported))),
             "{r:?}"
         );
         assert_eq!(

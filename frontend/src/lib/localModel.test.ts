@@ -27,7 +27,7 @@ describe("statusText", () => {
     expect(statusText({ type: "downloading", downloaded: 286_563_424, total: 573_126_848 })).toBe(
       "ダウンロード中 286.6 / 573.1 MB（50%）",
     );
-    expect(statusText({ type: "failed", reason: "通信が途切れました" })).toBe("失敗: 通信が途切れました");
+    expect(statusText({ type: "failed", reason: { code: "detail", detail: "通信が途切れました" } })).toBe("失敗: 通信が途切れました");
   });
 });
 

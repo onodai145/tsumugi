@@ -2,6 +2,7 @@
 //! リクエストごとに guard(Host / Origin / bearer)を通す。
 //! rmcp 側にも同じ Host / Origin の検証を入れておく(二重の防御)。
 
+use crate::domain::UiMessage;
 use crate::mcp::guard::{self, Verdict};
 use crate::mcp::token::SharedToken;
 use crate::mcp::tools::McpTools;
@@ -23,11 +24,11 @@ use tokio_util::sync::CancellationToken;
 /// POST ボディの上限。ツールの引数は小さい(rmcp の既定は 4MiB)。
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RunState {
     Stopped,
     Running { port: u16 },
-    Error(String),
+    Error(UiMessage),
 }
 
 struct Running {
@@ -87,23 +88,35 @@ impl McpRuntime {
     /// すでに動いていれば先に止める。失敗したら状態を `Error` にして `Err` を返す。
     // 本体は `reconcile`(ロックを持って `*_locked` を呼ぶ)だけが使う。ロック付きの公開版はテスト用。
     #[cfg(test)]
-    pub async fn start<R: Runtime>(&self, app: AppHandle<R>, port: u16) -> Result<u16, String> {
+    pub async fn start<R: Runtime>(&self, app: AppHandle<R>, port: u16) -> Result<u16, UiMessage> {
         let _lifecycle = self.lifecycle.lock().await;
         self.start_locked(app, port).await
     }
 
     /// `lifecycle` のロックを持っている呼び出し元用の `start`。
-    async fn start_locked<R: Runtime>(&self, app: AppHandle<R>, port: u16) -> Result<u16, String> {
+    async fn start_locked<R: Runtime>(
+        &self,
+        app: AppHandle<R>,
+        port: u16,
+    ) -> Result<u16, UiMessage> {
         self.stop_locked().await;
         let listener = match TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => l,
             Err(e) => {
-                let msg = format!("127.0.0.1:{port} で待ち受けできません: {e}");
+                let msg = UiMessage::McpListenFailed {
+                    port,
+                    detail: e.to_string(),
+                };
                 self.set_state(RunState::Error(msg.clone()));
                 return Err(msg);
             }
         };
-        let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let bound = listener
+            .local_addr()
+            .map_err(|e| UiMessage::Detail {
+                detail: e.to_string(),
+            })?
+            .port();
         let shutdown = CancellationToken::new();
 
         let config = StreamableHttpServerConfig::default()
@@ -159,11 +172,13 @@ impl McpRuntime {
 /// 設定(`enabled` / `port`)に合わせて、サーバーを止めて、必要なら起動し直す。
 /// keyring が使えない(トークンを作れない)ときだけ `Err`。バインド失敗は `RunState::Error` として
 /// 状態に残し、`Ok` を返す(設定はオンのままで、ポートを直して再試行できる)。
-pub async fn reconcile<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+pub async fn reconcile<R: Runtime>(app: &AppHandle<R>) -> Result<(), UiMessage> {
     use tauri::Manager;
     let state = app
         .try_state::<crate::state::AppState>()
-        .ok_or("app state is not available")?;
+        .ok_or_else(|| UiMessage::Detail {
+            detail: "app state is not available".into(),
+        })?;
     // 他の起動・停止と直列にする。設定は、ロックを取ったあとに読む(待っている間の変更を反映するため)。
     let _lifecycle = state.mcp.lifecycle.lock().await;
     let settings = state.settings.load_mcp();
@@ -175,7 +190,9 @@ pub async fn reconcile<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         Ok(t) => t,
         Err(e) => {
             // 起動しない理由を状態に残す(設定画面を開き直しても分かるように)。
-            let msg = format!("トークンを用意できません: {e}");
+            let msg = UiMessage::McpTokenFailed {
+                detail: e.to_string(),
+            };
             state.mcp.set_state(RunState::Error(msg.clone()));
             return Err(msg);
         }
@@ -502,7 +519,9 @@ mod tests {
         assert!(reconcile(app.handle()).await.is_err());
         // 平文などへフォールバックせず、起動しない。理由は状態に残す(設定画面を開き直しても分かるように)。
         match app.state::<AppState>().mcp.status() {
-            RunState::Error(msg) => assert!(msg.contains("no keyring"), "{msg}"),
+            RunState::Error(UiMessage::McpTokenFailed { detail }) => {
+                assert!(detail.contains("no keyring"), "{detail}")
+            }
             other => panic!("expected Error, got {other:?}"),
         }
     }

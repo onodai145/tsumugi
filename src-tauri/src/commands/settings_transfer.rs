@@ -2,7 +2,8 @@
 //! ファイルの読み書きはコマンドだけが行い、中身の処理は `*_bytes` 関数に分けてテストする。
 
 use crate::commands::mute::{apply_mute_config, read_file_bytes, write_file_bytes};
-use crate::error::{Error, Result};
+use crate::domain::UiMessage;
+use crate::error::Result;
 use crate::file_grants::GrantedFile;
 use crate::session::AccountManager;
 use crate::state::AppState;
@@ -39,7 +40,7 @@ pub(crate) fn export_settings_bytes(state: &AppState) -> Result<Vec<u8>> {
 fn has_token_or_reject(state: &AppState, account_id: &str) -> Result<bool> {
     state.has_token(account_id).map_err(|e| {
         log::warn!("failed to read a token from the secret store while importing settings: {e}");
-        Error::Secret("キーリングを読み取れないため取り込めません".into())
+        UiMessage::KeyringUnreadableForImport.into()
     })
 }
 
@@ -52,9 +53,7 @@ fn plan_checked(state: &AppState, current: &SettingsData, file: ExportFile) -> R
     let mut plan = plan_import(current, file)?;
     for id in &plan.accounts_needing_login {
         if has_token_or_reject(state, id)? {
-            return Err(Error::Invalid(
-                "アカウントのIDがこの端末の保存済みトークンと衝突しています".into(),
-            ));
+            return Err(UiMessage::ImportAccountIdTokenConflict.into());
         }
     }
     // 取り込み後にトークンを持たないアカウント全体。ファイルにだけあって新しく追加されるものに加え、
@@ -206,6 +205,7 @@ pub async fn accounts_without_token(state: State<'_, AppState>) -> Result<Vec<St
 mod tests {
     use super::*;
     use crate::domain::{Account, Column, ColumnGroup, ColumnKind, FilterQuery};
+    use crate::error::Error;
     use crate::store::settings_transfer::{
         parse_export, ExportData, ExportFile, EXPORT_FORMAT, EXPORT_VERSION,
     };
@@ -417,13 +417,22 @@ mod tests {
 
         let err = import_settings_bytes(&state, &bytes)
             .await
-            .expect_err("拒否されるはず")
-            .to_string();
-        assert!(err.contains("保存済みトークンと衝突"), "{err}");
-        let err = inspect_settings_bytes(&state, &bytes)
-            .expect_err("プレビューも同じ結果")
-            .to_string();
-        assert!(err.contains("保存済みトークンと衝突"), "{err}");
+            .expect_err("拒否されるはず");
+        assert!(
+            matches!(
+                err,
+                Error::Localized(UiMessage::ImportAccountIdTokenConflict)
+            ),
+            "{err}"
+        );
+        let err = inspect_settings_bytes(&state, &bytes).expect_err("プレビューも同じ結果");
+        assert!(
+            matches!(
+                err,
+                Error::Localized(UiMessage::ImportAccountIdTokenConflict)
+            ),
+            "{err}"
+        );
 
         assert_eq!(state.settings.load_columns().unwrap()[0].id, "old-c");
         assert_eq!(state.settings.snapshot().accounts.len(), 1);
@@ -471,13 +480,15 @@ mod tests {
         let err = import_settings_bytes(&state, &bytes)
             .await
             .expect_err("拒否されるはず");
-        assert!(matches!(err, Error::Secret(_)), "{err}");
         assert!(
-            err.to_string().contains("キーリングを読み取れない"),
+            matches!(err, Error::Localized(UiMessage::KeyringUnreadableForImport)),
             "{err}"
         );
         let err = inspect_settings_bytes(&state, &bytes).expect_err("プレビューも同じ結果");
-        assert!(matches!(err, Error::Secret(_)), "{err}");
+        assert!(
+            matches!(err, Error::Localized(UiMessage::KeyringUnreadableForImport)),
+            "{err}"
+        );
 
         assert_eq!(state.settings.load_columns().unwrap()[0].id, "old-c");
         assert_eq!(state.settings.snapshot().accounts.len(), 1);

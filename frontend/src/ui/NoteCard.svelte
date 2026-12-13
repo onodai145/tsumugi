@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AppError } from "../lib/ipc";
   import { t } from "../lib/i18n";
   import { onDestroy, untrack } from "svelte";
   import type { Note } from "../bindings/tauri.gen";
@@ -314,15 +315,19 @@
     | { status: "empty" }
     | { status: "error"; kind: TranslateErrorKind };
 
-  // Rust は専用のエラー型を持たず、Error::Invalid / Error::Api の文言で区別している(#440、#603)。
+  // ローカル翻訳(#603)は Rust のコードで、サーバー翻訳(#440)は Error::Api の文言で区別する。
   function translateErrorKind(e: unknown): TranslateErrorKind {
-    const m = String(e);
-    if (m.includes("LOCAL_MODEL_NOT_READY")) return "modelNotReady";
-    if (m.includes("LOCAL_TEXT_TOO_LONG")) return "tooLong";
-    if (m.includes("LOCAL_LANG_UNSUPPORTED")) return "langUnsupported";
-    if (m.includes("LOCAL_UNSUPPORTED")) return "localUnsupported";
-    if (m.includes("UNAVAILABLE")) return "unavailable";
-    return "other";
+    switch (e instanceof AppError ? e.code : undefined) {
+      case "translateModelNotReady":
+        return "modelNotReady";
+      case "translateTextTooLong":
+        return "tooLong";
+      case "translateLangUnsupported":
+        return "langUnsupported";
+      case "translateUnsupported":
+        return "localUnsupported";
+    }
+    return String(e).includes("UNAVAILABLE") ? "unavailable" : "other";
   }
   const TRANSLATE_ERROR_TEXT: Record<TranslateErrorKind, () => string> = {
     unavailable: () => t("note_translate_unavailable"),

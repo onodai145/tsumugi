@@ -1,8 +1,11 @@
 //! NG（ミュート）・通知設定の取得・更新。
 
 use crate::api::mutes::{self as mutes_api, fetch_muted_and_blocked, fetch_muted_words};
+use crate::commands::app::current_ui_locale;
+use crate::domain::UiMessage;
 use crate::domain::{BackgroundKind, MuteConfig, MutePeriod, NotifyConfig, UiPrefs};
 use crate::error::{Error, Result};
+use crate::native_text::native_text;
 use crate::state::AppState;
 use crate::store::settings::ServerMuteSnapshot;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -72,15 +75,17 @@ pub struct BackgroundMedia {
 pub async fn pick_background_media(
     window: tauri::Window,
     app: AppHandle,
+    state: State<'_, AppState>,
 ) -> Result<Option<BackgroundMedia>> {
     use crate::file_dialogs::{pick_one, Filter};
+    let text = native_text(current_ui_locale(&state));
     let filters = [
         Filter {
-            name: "画像",
+            name: text.filter_image,
             extensions: &["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"],
         },
         Filter {
-            name: "動画",
+            name: text.filter_video,
             extensions: &["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv"],
         },
     ];
@@ -100,7 +105,7 @@ async fn import_background_media_from(app: &AppHandle, path: &str) -> Result<Bac
         None => {
             let header = peek_file_header(app, path).await?;
             classify_by_magic_bytes(&header)
-                .ok_or_else(|| Error::Invalid("対応していないファイル形式です".into()))?
+                .ok_or_else(|| Error::from(UiMessage::UnsupportedFileType))?
         }
     };
 
@@ -323,10 +328,15 @@ pub async fn trust_summaly_proxy(state: State<'_, AppState>, expected_url: Strin
 /// キャンセルなら `None`。
 #[tauri::command]
 #[specta::specta]
-pub async fn pick_notify_sound(window: tauri::Window, app: AppHandle) -> Result<Option<String>> {
+pub async fn pick_notify_sound(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>> {
     use crate::file_dialogs::{pick_one, Filter};
+    let text = native_text(current_ui_locale(&state));
     let filters = [Filter {
-        name: "音声",
+        name: text.filter_audio,
         extensions: &["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"],
     }];
     let Some(picked) = pick_one(&window, &filters) else {
@@ -414,11 +424,10 @@ pub(crate) async fn read_file_as_data_url(
 ) -> Result<String> {
     let bytes = read_file_bytes(app, path).await?;
     if bytes.len() > max_bytes {
-        return Err(Error::Invalid(format!(
-            "ファイルが大きすぎます（{}MB超）。{}MB以下のファイルを選んでください",
-            max_bytes / 1024 / 1024,
-            max_bytes / 1024 / 1024
-        )));
+        return Err(UiMessage::FileTooLargeChooseSmaller {
+            max_mb: u32::try_from(max_bytes / 1024 / 1024).unwrap_or(u32::MAX),
+        }
+        .into());
     }
     let mime = guess_mime(path);
     let b64 = STANDARD.encode(&bytes);

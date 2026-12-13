@@ -4,16 +4,23 @@
 use super::catalog::{catalog, EngineAssets};
 use super::ffi::{CoreBackend, CoreError, RenderedChunk, FRAME_RATE};
 use super::store::Store;
-use crate::error::Result;
+use crate::domain::{SpeechBadResponse, UiMessage};
+use crate::error::{Error, Result};
 use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
-use crate::tts::{
-    invalid, ERR_BAD_RESPONSE, ERR_ENGINE_LOAD, ERR_NOT_READY, ERR_NO_VOICE, ERR_UNSUPPORTED,
-};
+use crate::tts::invalid;
 use async_trait::async_trait;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// CORE の応答(クエリの JSON)が想定外。
+fn bad_response() -> Error {
+    invalid(UiMessage::SpeechBadResponse {
+        reason: SpeechBadResponse::Other,
+        detail: String::new(),
+    })
+}
 
 /// 使われなくなってから、ロード済みのモデルを解放するまで(翻訳モデルと同じ)。
 /// Android は、合成のピークが約 500 MB(Pixel 8 Pro の実測)でメモリが厳しいので短くする。
@@ -27,16 +34,13 @@ pub const CHUNK_FRAMES: usize = 94;
 
 /// AudioQuery が指定する PCM の周波数とチャンネル数。
 fn pcm_format(query_json: &str) -> Result<(u32, u16)> {
-    let q: serde_json::Value =
-        serde_json::from_str(query_json).map_err(|_| invalid(ERR_BAD_RESPONSE))?;
+    let q: serde_json::Value = serde_json::from_str(query_json).map_err(|_| bad_response())?;
     let rate = q["outputSamplingRate"]
         .as_u64()
         .and_then(|r| u32::try_from(r).ok())
         .filter(|r| *r > 0)
-        .ok_or_else(|| invalid(ERR_BAD_RESPONSE))?;
-    let stereo = q["outputStereo"]
-        .as_bool()
-        .ok_or_else(|| invalid(ERR_BAD_RESPONSE))?;
+        .ok_or_else(bad_response)?;
+    let stereo = q["outputStereo"].as_bool().ok_or_else(bad_response)?;
     Ok((rate, if stereo { 2 } else { 1 }))
 }
 
@@ -100,7 +104,7 @@ impl Inner {
             // ログには失敗の種類だけを出す(ライブラリ・CORE のメッセージには、ホームディレクトリを含むパスが入りうる)。
             let _ = e;
             log::warn!("voicevox core could not be loaded");
-            invalid(ERR_ENGINE_LOAD)
+            invalid(UiMessage::SpeechCoreLoadFailed)
         })?;
         *slot = Some(b.clone());
         Ok(b)
@@ -127,7 +131,7 @@ impl CoreEngine {
         }
     }
 
-    /// 削除の間だけ `true` にする。`true` の間の合成は `ERR_NOT_READY` で、バックエンドも作らない。
+    /// 削除の間だけ `true` にする。`true` の間の合成は `SpeechCoreNotReady` で、バックエンドも作らない。
     pub fn set_paused(&self, paused: bool) {
         self.inner.paused.store(paused, Ordering::SeqCst);
     }
@@ -140,20 +144,23 @@ impl CoreEngine {
     /// 声と取得状態を確かめて、スタイル ID と VVM のパスを返す。
     fn prepare(&self, voice_id: &str) -> Result<(u32, std::path::PathBuf)> {
         // 声の ID は、スタイル ID の数値。空・数値でない・カタログにない ID は、ロードより前に弾く。
-        let style: u32 = voice_id.trim().parse().map_err(|_| invalid(ERR_NO_VOICE))?;
+        let style: u32 = voice_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid(UiMessage::SpeechNoVoice))?;
         let (vvm, _, _) = catalog()
             .voice(style)
-            .ok_or_else(|| invalid(ERR_NO_VOICE))?;
+            .ok_or_else(|| invalid(UiMessage::SpeechNoVoice))?;
         let assets = self
             .inner
             .assets
             .as_ref()
-            .ok_or_else(|| invalid(ERR_UNSUPPORTED))?;
+            .ok_or_else(|| invalid(UiMessage::SpeechCoreUnsupported))?;
         if self.inner.paused.load(Ordering::SeqCst)
             || !self.inner.store.engine_ready(assets)
             || !self.inner.store.vvm_ready(vvm)
         {
-            return Err(invalid(ERR_NOT_READY));
+            return Err(invalid(UiMessage::SpeechCoreNotReady));
         }
         Ok((style, self.inner.store.vvm_path(&vvm.id)))
     }
@@ -171,11 +178,11 @@ impl CoreEngine {
             // 待つ側は打ち切られていることがある(停止)ので、合成のスレッドの中で受けて、バックエンドを外す。
             std::panic::catch_unwind(AssertUnwindSafe(|| f(&inner))).unwrap_or_else(|_| {
                 inner.discard_backend();
-                Err(invalid(ERR_ENGINE_LOAD))
+                Err(invalid(UiMessage::SpeechCoreLoadFailed))
             })
         })
         .await;
-        joined.unwrap_or_else(|_| Err(invalid(ERR_ENGINE_LOAD)))
+        joined.unwrap_or_else(|_| Err(invalid(UiMessage::SpeechCoreLoadFailed)))
     }
 
     /// ロード済みのモデルを解放する。ファイルを消す前に呼ぶ(Windows は使用中のファイルを消せない)。
@@ -214,23 +221,22 @@ fn core_err(e: CoreError) -> crate::error::Error {
     match e {
         CoreError::Load(_) => {
             log::warn!("voicevox core load error");
-            invalid(ERR_ENGINE_LOAD)
+            invalid(UiMessage::SpeechCoreLoadFailed)
         }
         CoreError::Synthesis(_) => {
             log::warn!("voicevox core synthesis error");
-            invalid(ERR_BAD_RESPONSE)
+            bad_response()
         }
     }
 }
 
 /// AudioQuery に、話速と音量を設定する。
 fn apply_params(query_json: &str, p: &SynthParams) -> Result<String> {
-    let mut q: serde_json::Value =
-        serde_json::from_str(query_json).map_err(|_| invalid(ERR_BAD_RESPONSE))?;
-    let obj = q.as_object_mut().ok_or_else(|| invalid(ERR_BAD_RESPONSE))?;
+    let mut q: serde_json::Value = serde_json::from_str(query_json).map_err(|_| bad_response())?;
+    let obj = q.as_object_mut().ok_or_else(bad_response)?;
     obj.insert("speedScale".into(), serde_json::json!(p.speed_scale));
     obj.insert("volumeScale".into(), serde_json::json!(p.volume));
-    serde_json::to_string(&q).map_err(|_| invalid(ERR_BAD_RESPONSE))
+    serde_json::to_string(&q).map_err(|_| bad_response())
 }
 
 #[async_trait]
@@ -444,10 +450,10 @@ mod tests {
         }
     }
 
-    fn code(r: Result<Vec<u8>>) -> String {
+    fn code(r: Result<Vec<u8>>) -> UiMessage {
         match r {
-            Err(Error::Invalid(m)) => m,
-            other => panic!("expected Invalid, got {other:?}"),
+            Err(Error::Localized(m)) => m,
+            other => panic!("expected Localized, got {other:?}"),
         }
     }
 
@@ -479,7 +485,7 @@ mod tests {
         for id in ["", "  ", "abc", "-1", "3.5", "99999999999", "99999"] {
             assert_eq!(
                 code(s.engine.synthesize("a", id, &params()).await),
-                crate::tts::ERR_NO_VOICE,
+                UiMessage::SpeechNoVoice,
                 "{id:?}"
             );
         }
@@ -491,13 +497,13 @@ mod tests {
         let s = setup(false);
         assert_eq!(
             code(s.engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_NOT_READY
+            UiMessage::SpeechCoreNotReady
         );
         // エンジン一式だけ取得済みで、その声の VVM がない。
         install_fake_engine(&s.store, &engine_assets_for("linux", "x86_64").unwrap());
         assert_eq!(
             code(s.engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_NOT_READY
+            UiMessage::SpeechCoreNotReady
         );
         assert_eq!(s.factory_calls.load(Ordering::SeqCst), 0);
     }
@@ -509,7 +515,7 @@ mod tests {
         let engine = CoreEngine::new(store, None, factory);
         assert_eq!(
             code(engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_UNSUPPORTED
+            UiMessage::SpeechCoreUnsupported
         );
         assert!(engine.voices().await.unwrap().is_empty());
     }
@@ -534,7 +540,7 @@ mod tests {
         let engine = CoreEngine::new(store, assets, factory);
         assert_eq!(
             code(engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_ENGINE_LOAD
+            UiMessage::SpeechCoreLoadFailed
         );
         assert!(
             engine.synthesize("a", "3", &params()).await.is_ok(),
@@ -549,13 +555,16 @@ mod tests {
         s.fake.fail_synthesis.store(true, Ordering::SeqCst);
         assert_eq!(
             code(s.engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_BAD_RESPONSE
+            UiMessage::SpeechBadResponse {
+                reason: SpeechBadResponse::Other,
+                detail: String::new()
+            }
         );
         s.fake.fail_synthesis.store(false, Ordering::SeqCst);
         s.fake.panic_in_synthesis.store(true, Ordering::SeqCst);
         assert_eq!(
             code(s.engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_ENGINE_LOAD,
+            UiMessage::SpeechCoreLoadFailed,
             "ネイティブ側の panic は Err にする"
         );
         s.fake.panic_in_synthesis.store(false, Ordering::SeqCst);
@@ -591,7 +600,7 @@ mod tests {
         s.engine.set_paused(true);
         assert_eq!(
             code(s.engine.synthesize("a", "3", &params()).await),
-            crate::tts::ERR_NOT_READY
+            UiMessage::SpeechCoreNotReady
         );
         assert_eq!(s.factory_calls.load(Ordering::SeqCst), 0);
         s.engine.set_paused(false);
@@ -808,14 +817,20 @@ mod tests {
         let s = setup(true);
         s.fake.fail_synthesis.store(true, Ordering::SeqCst);
         let (r, chunks) = collect(&s.engine, "3").await;
-        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_BAD_RESPONSE));
+        assert!(matches!(
+            r,
+            Err(Error::Localized(UiMessage::SpeechBadResponse { .. }))
+        ));
         assert!(chunks.is_empty());
         s.fake.fail_synthesis.store(false, Ordering::SeqCst);
         s.fake.panic_in_synthesis.store(true, Ordering::SeqCst);
         let (r, _) = collect(&s.engine, "3").await;
-        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_ENGINE_LOAD));
+        assert!(matches!(
+            r,
+            Err(Error::Localized(UiMessage::SpeechCoreLoadFailed))
+        ));
         let (r, _) = collect(&s.engine, "abc").await;
-        assert!(matches!(r, Err(Error::Invalid(m)) if m == crate::tts::ERR_NO_VOICE));
+        assert!(matches!(r, Err(Error::Localized(UiMessage::SpeechNoVoice))));
     }
 
     #[cfg(target_os = "android")]

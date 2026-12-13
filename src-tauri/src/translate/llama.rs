@@ -2,7 +2,8 @@
 //! cfg `llama_target`（`local-translate` が有効な Linux / macOS / Windows / Android。`build.rs` が出す）のビルドだけでコンパイルされる。
 
 use super::engine::LocalTranslator;
-use super::{invalid, prompt, ERR_TEXT_TOO_LONG};
+use super::prompt;
+use crate::domain::UiMessage;
 use crate::error::{Error, Result};
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
@@ -18,7 +19,7 @@ use std::sync::OnceLock;
 
 /// 文脈の長さ。プロンプトは `MAX_PROMPT_TOKENS` まで、残りが出力の上限。
 pub const N_CTX: u32 = 4096;
-/// これを超えるプロンプトは `LOCAL_TEXT_TOO_LONG` で拒否する（`n_batch` の既定値と同じ）。
+/// これを超えるプロンプトは `TranslateTextTooLong` で拒否する（`n_batch` の既定値と同じ）。
 pub const MAX_PROMPT_TOKENS: usize = 2048;
 
 pub struct LlamaTranslator {
@@ -79,7 +80,7 @@ impl LocalTranslator for LlamaTranslator {
         let backend = backend()?;
         let tokens = self.prompt_tokens(text, plamo_lang);
         if tokens.len() > MAX_PROMPT_TOKENS {
-            return Err(invalid(ERR_TEXT_TOO_LONG));
+            return Err(UiMessage::TranslateTextTooLong.into());
         }
 
         // 翻訳ごとに新しい context を作る（作るコストは小さく、前の翻訳の KV キャッシュを引きずらない）。
@@ -232,8 +233,8 @@ mod tests {
             "前提: 上限を超えるトークン数"
         );
         match tl.translate(&long, "en") {
-            Err(Error::Invalid(m)) => assert_eq!(m, ERR_TEXT_TOO_LONG),
-            other => panic!("expected LOCAL_TEXT_TOO_LONG, got {other:?}"),
+            Err(Error::Localized(UiMessage::TranslateTextTooLong)) => {}
+            other => panic!("expected TranslateTextTooLong, got {other:?}"),
         }
     }
 

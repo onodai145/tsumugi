@@ -6,10 +6,11 @@ use super::archive::{extract_tgz, extract_zip, ExtractError, Limits, Select};
 use super::catalog::{catalog, terms_version, vvm_url, Asset, EngineAssets};
 use super::engine::CoreEngine;
 use super::store::Store;
-use crate::error::{Error, Result};
+use crate::domain::UiMessage;
+use crate::error::Result;
 use crate::translate::download::{download, DownloadError, ModelSpec, Phase};
 use crate::translate::model_store::{available_space, LocalModelStatus};
-use crate::tts::{invalid, ERR_UNSUPPORTED};
+use crate::tts::invalid;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
@@ -75,7 +76,7 @@ impl PackKey {
         } else if catalog().vvm(s).is_some() {
             Ok(Self::Voice(s.to_string()))
         } else {
-            Err(Error::Invalid("不明な取得対象です".into()))
+            Err(UiMessage::UnknownPackTarget.into())
         }
     }
 }
@@ -136,7 +137,7 @@ enum PackError {
 }
 
 impl PackError {
-    fn reason(&self) -> String {
+    fn reason(&self) -> UiMessage {
         match self {
             Self::Download(e) => e.reason(),
             Self::Extract(e) => e.reason(),
@@ -311,15 +312,15 @@ impl Packs {
     /// 取得を始める。同時に走るのは 1 つだけ。取得済みは拒否する。進捗は `notify` で知らせる。
     pub fn start(self: &Arc<Self>, key: PackKey, notify: Notify) -> Result<()> {
         if key == PackKey::Engine && self.assets.is_none() {
-            return Err(invalid(ERR_UNSUPPORTED));
+            return Err(invalid(UiMessage::SpeechCoreUnsupported));
         }
         if let PackKey::Voice(id) = &key {
             // 非対応の環境では、使えない声を取得させない(UI にはボタンが出ないが、IPC からは呼べる)。
             if self.assets.is_none() {
-                return Err(invalid(ERR_UNSUPPORTED));
+                return Err(invalid(UiMessage::SpeechCoreUnsupported));
             }
             if !self.vvm_specs.contains_key(id) {
-                return Err(Error::Invalid("不明な取得対象です".into()));
+                return Err(UiMessage::UnknownPackTarget.into());
             }
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -327,15 +328,13 @@ impl Packs {
         {
             let mut g = self.inner.lock().unwrap();
             if g.running.is_some() {
-                return Err(Error::Invalid("すでにダウンロード中です".into()));
+                return Err(UiMessage::AlreadyDownloading.into());
             }
             if g.deleting {
-                return Err(Error::Invalid(
-                    "削除中です。完了してからやり直してください".into(),
-                ));
+                return Err(UiMessage::DeleteInProgress.into());
             }
             if self.is_ready(&key) {
-                return Err(Error::Invalid("取得済みです".into()));
+                return Err(UiMessage::AlreadyInstalled.into());
             }
             g.running = Some(cancel.clone());
             g.transient.insert(
@@ -611,12 +610,10 @@ impl Packs {
         {
             let mut g = self.inner.lock().unwrap();
             if g.running.is_some() {
-                return Err(Error::Invalid("ダウンロード中は削除できません".into()));
+                return Err(UiMessage::CannotDeleteWhileDownloading.into());
             }
             if g.deleting {
-                return Err(Error::Invalid(
-                    "削除中です。完了してからやり直してください".into(),
-                ));
+                return Err(UiMessage::DeleteInProgress.into());
             }
             g.deleting = true;
         }
@@ -627,7 +624,7 @@ impl Packs {
         let (store, k) = (self.store.clone(), key.clone());
         let r = tokio::task::spawn_blocking(move || Self::delete_files(&store, &k))
             .await
-            .unwrap_or_else(|_| Err(Error::Invalid("ファイルを削除できませんでした。アプリを再起動してから、もう一度お試しください".into())));
+            .unwrap_or_else(|_| Err(UiMessage::PackDeleteFailed.into()));
         self.engine.set_paused(false);
         let mut g = self.inner.lock().unwrap();
         g.deleting = false;
@@ -655,10 +652,7 @@ impl Packs {
         }
         let fail = |kind: std::io::ErrorKind| {
             log::warn!("speech core files could not be deleted: {kind:?}");
-            Error::Invalid(
-                "ファイルを削除できませんでした。アプリを再起動してから、もう一度お試しください"
-                    .into(),
-            )
+            UiMessage::PackDeleteFailed.into()
         };
         for d in dirs {
             match std::fs::remove_dir_all(&d) {
@@ -681,6 +675,7 @@ impl Packs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use crate::tts::voicevox::catalog::{engine_assets_for, Asset};
     use crate::tts::voicevox::ffi::CoreError;
     use crate::tts::voicevox::test_util::{
@@ -883,7 +878,12 @@ mod tests {
             .unwrap();
         wait_idle(&t.packs).await;
         assert!(
-            matches!(voice_status(&t, "0"), LocalModelStatus::Failed { ref reason } if reason.contains("500")),
+            matches!(
+                voice_status(&t, "0"),
+                LocalModelStatus::Failed {
+                    reason: UiMessage::DownloadHttp { status: 500 }
+                }
+            ),
             "{:?}",
             voice_status(&t, "0")
         );
@@ -1029,7 +1029,7 @@ mod tests {
         t.packs.start(PackKey::Engine, t.notify.clone()).unwrap();
         wait_idle(&t.packs).await;
         match engine_status(&t) {
-            LocalModelStatus::Failed { reason } => assert!(reason.contains("安全"), "{reason}"),
+            LocalModelStatus::Failed { reason } => assert_eq!(reason, UiMessage::ArchiveUnsafe),
             other => panic!("{other:?}"),
         }
         assert!(!t.store.engine_tmp_dir().exists() && !t.store.engine_dir().exists());
@@ -1056,7 +1056,7 @@ mod tests {
     async fn a_voice_pack_is_rejected_where_the_engine_is_unsupported() {
         let t = build(None, None);
         match t.packs.start(PackKey::Voice("0".into()), t.notify.clone()) {
-            Err(Error::Invalid(m)) => assert_eq!(m, ERR_UNSUPPORTED),
+            Err(Error::Localized(UiMessage::SpeechCoreUnsupported)) => {}
             other => panic!("{other:?}"),
         }
         assert!(t.store.part_files("0.vvm").is_empty() && !t.store.vvm_dir().exists());
@@ -1128,7 +1128,7 @@ mod tests {
         assert!(!snap.supported);
         assert_eq!(snap.engine.status, LocalModelStatus::NotInstalled);
         match t.packs.start(PackKey::Engine, t.notify.clone()) {
-            Err(Error::Invalid(m)) => assert_eq!(m, ERR_UNSUPPORTED),
+            Err(Error::Localized(UiMessage::SpeechCoreUnsupported)) => {}
             other => panic!("{other:?}"),
         }
     }

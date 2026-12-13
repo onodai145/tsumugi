@@ -1,7 +1,7 @@
 //! モデルの遅延ロード、アイドル時のアンロード、翻訳要求の直列化（Issue #603）。
 
 use super::engine::LocalTranslator;
-use super::{invalid, ERR_UNSUPPORTED};
+use crate::domain::UiMessage;
 use crate::error::{Error, Result};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ impl LocalTranslate {
 
     /// ローカル翻訳に対応していない構成（`local-translate` が無効、対象外のターゲット、モデルの置き場が未設定）。
     pub fn unconfigured() -> Self {
-        Self::new(Arc::new(|| Err(invalid(ERR_UNSUPPORTED))))
+        Self::new(Arc::new(|| Err(UiMessage::TranslateUnsupported.into())))
     }
 
     /// モデルの置き場（`app_data_dir/models`）を指定して作る。cfg `llama_target` が立たないビルド
@@ -42,10 +42,10 @@ impl LocalTranslate {
                 let path = super::model_store::model_path(&models_dir);
                 super::model_store::check_ready(&path)?;
                 // サイズが合っても読み込めないファイル（破損、別の量子化）は、利用者には「モデルを取り直す」
-                // ことを伝えたいので、未取得と同じ LOCAL_MODEL_NOT_READY にする。詳細（本文は含まない）はログに残す。
+                // ことを伝えたいので、未取得と同じ `TranslateModelNotReady` にする。詳細（本文は含まない）はログに残す。
                 let translator = super::llama::LlamaTranslator::load(&path).map_err(|e| {
                     log::warn!("local translate model could not be loaded: {e}");
-                    invalid(super::ERR_MODEL_NOT_READY)
+                    Error::from(UiMessage::TranslateModelNotReady)
                 })?;
                 Ok(Arc::new(translator) as Arc<dyn LocalTranslator>)
             }))
@@ -133,7 +133,7 @@ mod tests {
     struct Fake {
         active: AtomicUsize,
         max_active: Arc<AtomicUsize>,
-        fail_with: Option<&'static str>,
+        fail_with: Option<UiMessage>,
     }
 
     impl LocalTranslator for Fake {
@@ -143,7 +143,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             self.active.fetch_sub(1, Ordering::SeqCst);
             match self.fail_with {
-                Some(code) => Err(invalid(code)),
+                Some(ref code) => Err(code.clone().into()),
                 None => Ok(format!("{plamo_lang}:{text}")),
             }
         }
@@ -160,10 +160,10 @@ mod tests {
         })
     }
 
-    fn assert_invalid(r: Result<String>, code: &str) {
+    fn assert_refused(r: Result<String>, code: UiMessage) {
         match r {
-            Err(Error::Invalid(m)) => assert_eq!(m, code),
-            other => panic!("expected Invalid({code}), got {other:?}"),
+            Err(Error::Localized(m)) => assert_eq!(m, code),
+            other => panic!("expected {code:?}, got {other:?}"),
         }
     }
 
@@ -205,7 +205,7 @@ mod tests {
         let a = attempts.clone();
         let loader: Loader = Arc::new(move || {
             if a.fetch_add(1, Ordering::SeqCst) == 0 {
-                Err(invalid(super::super::ERR_MODEL_NOT_READY))
+                Err(UiMessage::TranslateModelNotReady.into())
             } else {
                 Ok(Arc::new(Fake {
                     active: AtomicUsize::new(0),
@@ -216,7 +216,10 @@ mod tests {
         });
         let lt = LocalTranslate::new(loader);
 
-        assert_invalid(lt.translate("a", "en").await, "LOCAL_MODEL_NOT_READY");
+        assert_refused(
+            lt.translate("a", "en").await,
+            UiMessage::TranslateModelNotReady,
+        );
         assert!(!lt.is_loaded().await);
         assert_eq!(lt.translate("a", "en").await.unwrap(), "en:a");
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
@@ -228,11 +231,14 @@ mod tests {
             Ok(Arc::new(Fake {
                 active: AtomicUsize::new(0),
                 max_active: Arc::new(AtomicUsize::new(0)),
-                fail_with: Some("LOCAL_TEXT_TOO_LONG"),
+                fail_with: Some(UiMessage::TranslateTextTooLong),
             }) as Arc<dyn LocalTranslator>)
         });
         let lt = LocalTranslate::new(loader);
-        assert_invalid(lt.translate("long", "en").await, "LOCAL_TEXT_TOO_LONG");
+        assert_refused(
+            lt.translate("long", "en").await,
+            UiMessage::TranslateTextTooLong,
+        );
         assert!(lt.is_loaded().await, "入力が長すぎるだけでモデルを捨てない");
     }
 
@@ -298,18 +304,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tsumugi_test_{}", uuid::Uuid::new_v4()));
         let lt = LocalTranslate::with_models_dir(dir);
         let expected = if super::super::is_supported() {
-            "LOCAL_MODEL_NOT_READY"
+            UiMessage::TranslateModelNotReady
         } else {
-            "LOCAL_UNSUPPORTED"
+            UiMessage::TranslateUnsupported
         };
-        assert_invalid(lt.translate("a", "en").await, expected);
+        assert_refused(lt.translate("a", "en").await, expected);
     }
 
     #[tokio::test]
     async fn with_models_dir_reports_not_ready_when_the_file_has_the_right_size_but_cannot_be_loaded(
     ) {
         // 破損や別の量子化のファイルは、サイズが合っても読み込めない。利用者には「モデルを取り直す」ことを
-        // 伝えるため、一般的な失敗ではなく LOCAL_MODEL_NOT_READY にする。
+        // 伝えるため、一般的な失敗ではなく `TranslateModelNotReady` にする。
         let dir = std::env::temp_dir().join(format!("tsumugi_test_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = std::fs::File::create(super::super::model_store::model_path(&dir)).unwrap();
@@ -320,18 +326,21 @@ mod tests {
 
         let lt = LocalTranslate::with_models_dir(dir);
         let expected = if super::super::is_supported() {
-            "LOCAL_MODEL_NOT_READY"
+            UiMessage::TranslateModelNotReady
         } else {
-            "LOCAL_UNSUPPORTED"
+            UiMessage::TranslateUnsupported
         };
-        assert_invalid(lt.translate("a", "en").await, expected);
+        assert_refused(lt.translate("a", "en").await, expected);
         assert!(!lt.is_loaded().await);
     }
 
     #[tokio::test]
     async fn unconfigured_reports_unsupported() {
         let lt = LocalTranslate::unconfigured();
-        assert_invalid(lt.translate("a", "en").await, "LOCAL_UNSUPPORTED");
+        assert_refused(
+            lt.translate("a", "en").await,
+            UiMessage::TranslateUnsupported,
+        );
         assert!(!lt.is_loaded().await);
     }
 }

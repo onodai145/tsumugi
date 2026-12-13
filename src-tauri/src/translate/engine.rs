@@ -6,6 +6,6 @@ use crate::error::Result;
 /// 1つの文を翻訳する。ブロッキングで時間がかかるので、呼び出し側は `spawn_blocking` で呼ぶ。
 pub trait LocalTranslator: Send + Sync + 'static {
     /// `plamo_lang` は `lang::to_plamo_lang` が返す PLaMo の言語コード。
-    /// 入力が長すぎるときは `LOCAL_TEXT_TOO_LONG` の `Error::Invalid` を返す。
+    /// 入力が長すぎるときは `UiMessage::TranslateTextTooLong` のエラーを返す。
     fn translate(&self, text: &str, plamo_lang: &str) -> Result<String>;
 }

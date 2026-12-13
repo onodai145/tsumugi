@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { uiMessageText } from "../lib/uiMessage";
   import { t } from "../lib/i18n";
   import { untrack } from "svelte";
   import { Button } from "$lib/components/ui/button";
@@ -46,7 +47,12 @@
     [
       ...serverItems.map((note): ScheduledListItem => ({ origin: "server", note })),
       ...localItems.map(
-        (l): ScheduledListItem => ({ origin: "local", note: l.note, status: l.status, error: l.error }),
+        (l): ScheduledListItem => ({
+          origin: "local",
+          note: l.note,
+          status: l.status,
+          error: l.errorMessage ? uiMessageText(l.errorMessage) : l.error,
+        }),
       ),
     ].sort((a, b) => a.note.scheduledAt - b.note.scheduledAt),
   );

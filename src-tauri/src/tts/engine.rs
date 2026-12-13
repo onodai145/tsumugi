@@ -139,9 +139,11 @@ mod tests {
             Ok(vec![])
         }
         async fn synthesize(&self, _t: &str, _v: &str, _p: &SynthParams) -> Result<Vec<u8>> {
-            self.0
-                .clone()
-                .map_err(|_| crate::tts::invalid(crate::tts::ERR_UNREACHABLE))
+            self.0.clone().map_err(|_| {
+                crate::tts::invalid(crate::domain::UiMessage::SpeechUnreachable {
+                    detail: String::new(),
+                })
+            })
         }
     }
 

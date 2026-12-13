@@ -1,7 +1,7 @@
 //! ローカル翻訳のモデルファイル（Issue #603）。固定値（URL・リビジョン・SHA-256・ライセンス版）、
 //! 状態の型、置かれたファイルの検査、空き容量の判定を持つ。ダウンロード自体は `download.rs`。
 
-use super::{invalid, ERR_MODEL_NOT_READY};
+use crate::domain::UiMessage;
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -73,7 +73,7 @@ pub enum LocalModelStatus {
     Verifying,
     Ready,
     Failed {
-        reason: String,
+        reason: UiMessage,
     },
 }
 
@@ -104,7 +104,7 @@ pub fn check_ready(path: &Path) -> Result<()> {
 pub(crate) fn check_ready_with(path: &Path, expected_size: u64) -> Result<()> {
     match std::fs::metadata(path) {
         Ok(m) if m.is_file() && m.len() == expected_size => Ok(()),
-        _ => Err(invalid(ERR_MODEL_NOT_READY)),
+        _ => Err(UiMessage::TranslateModelNotReady.into()),
     }
 }
 
@@ -121,8 +121,8 @@ mod tests {
 
     fn assert_not_ready(r: Result<()>) {
         match r {
-            Err(Error::Invalid(m)) => assert_eq!(m, ERR_MODEL_NOT_READY),
-            other => panic!("expected LOCAL_MODEL_NOT_READY, got {other:?}"),
+            Err(Error::Localized(UiMessage::TranslateModelNotReady)) => {}
+            other => panic!("expected TranslateModelNotReady, got {other:?}"),
         }
     }
 

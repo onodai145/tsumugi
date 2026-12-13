@@ -2,6 +2,7 @@
 //! 本文は扱わない。エラーの理由（`reason`）は URL・パスを含めない。
 
 use super::model_store::{has_enough_space, MODEL_SHA256, MODEL_SIZE_BYTES, MODEL_URL};
+use crate::domain::UiMessage;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::future::Future;
@@ -53,28 +54,16 @@ pub enum DownloadError {
 
 impl DownloadError {
     /// 利用者向けの理由。詳細（URL・パス）は含めない。
-    pub fn reason(&self) -> String {
+    pub fn reason(&self) -> UiMessage {
         match self {
-            Self::Cancelled => "キャンセルしました".into(),
-            Self::Http(s) => {
-                format!("サーバーがエラーを返しました（HTTP {s}）。時間をおいて再度お試しください")
-            }
-            Self::Network(_) => {
-                "通信が途切れました。再度ダウンロードすると途中から再開します".into()
-            }
-            Self::HashMismatch => {
-                "ダウンロードしたファイルの検証に失敗しました。もう一度お試しください".into()
-            }
-            Self::SizeMismatch => {
-                "ダウンロードしたファイルのサイズが想定と違います。もう一度お試しください".into()
-            }
-            Self::NoSpace => "ディスクの空き容量が足りません".into(),
-            Self::BadResponse => {
-                "サーバーの応答が想定と違います。時間をおいて再度お試しください".into()
-            }
-            Self::Io(_) => {
-                "ファイルの書き込みに失敗しました（ディスクの空き容量を確認してください）".into()
-            }
+            Self::Cancelled => UiMessage::DownloadCancelled,
+            Self::Http(s) => UiMessage::DownloadHttp { status: *s },
+            Self::Network(_) => UiMessage::DownloadNetwork,
+            Self::HashMismatch => UiMessage::DownloadHashMismatch,
+            Self::SizeMismatch => UiMessage::DownloadSizeMismatch,
+            Self::NoSpace => UiMessage::DownloadNoSpace,
+            Self::BadResponse => UiMessage::DownloadBadResponse,
+            Self::Io(_) => UiMessage::DownloadIo,
         }
     }
 }
@@ -810,8 +799,9 @@ mod tests {
         )
         .await;
         assert_eq!(r, Err(DownloadError::BadResponse));
-        assert!(
-            DownloadError::BadResponse.reason().contains("応答"),
+        assert_eq!(
+            DownloadError::BadResponse.reason(),
+            UiMessage::DownloadBadResponse,
             "HTTP 206 のような番号を見せない"
         );
     }
@@ -834,26 +824,35 @@ mod tests {
             "io"
         );
     }
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use super::*;
 
     #[test]
-    fn failure_reasons_are_japanese_and_leak_nothing() {
-        for e in [
-            DownloadError::Cancelled,
-            DownloadError::Http(503),
-            DownloadError::Network("connection reset https://secret.example/x?token=1".into()),
-            DownloadError::HashMismatch,
-            DownloadError::SizeMismatch,
-            DownloadError::NoSpace,
-            DownloadError::BadResponse,
-            DownloadError::Io("/home/me/.local/share/x: disk full".into()),
-        ] {
-            let r = e.reason();
-            assert!(!r.is_empty());
-            assert!(
-                !r.contains("secret.example") && !r.contains("/home/"),
-                "{r}"
-            );
+    fn each_failure_has_its_own_code_without_the_detail() {
+        let cases = [
+            (DownloadError::Cancelled, UiMessage::DownloadCancelled),
+            (
+                DownloadError::Http(503),
+                UiMessage::DownloadHttp { status: 503 },
+            ),
+            (
+                DownloadError::Network("timeout".into()),
+                UiMessage::DownloadNetwork,
+            ),
+            (DownloadError::HashMismatch, UiMessage::DownloadHashMismatch),
+            (DownloadError::SizeMismatch, UiMessage::DownloadSizeMismatch),
+            (DownloadError::NoSpace, UiMessage::DownloadNoSpace),
+            (DownloadError::BadResponse, UiMessage::DownloadBadResponse),
+            (
+                DownloadError::Io("/home/x/secret".into()),
+                UiMessage::DownloadIo,
+            ),
+        ];
+        for (e, code) in cases {
+            assert_eq!(e.reason(), code);
         }
-        assert!(DownloadError::Http(503).reason().contains("503"));
     }
 }

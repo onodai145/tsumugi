@@ -206,7 +206,7 @@ mod real_tests {
         );
         assert!(!core.engine.voices().await.unwrap().is_empty());
 
-        // 取得していない声は、エンジンが動いていても、`ERR_NOT_READY`。
+        // 取得していない声は、エンジンが動いていても、`SpeechCoreNotReady`。
         let r = core
             .engine
             .synthesize(
@@ -219,7 +219,12 @@ mod real_tests {
             )
             .await;
         assert!(
-            matches!(r, Err(crate::error::Error::Invalid(ref m)) if m == crate::tts::ERR_NOT_READY),
+            matches!(
+                r,
+                Err(crate::error::Error::Localized(
+                    crate::domain::UiMessage::SpeechCoreNotReady
+                ))
+            ),
             "{r:?}"
         );
     }

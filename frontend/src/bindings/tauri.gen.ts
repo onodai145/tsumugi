@@ -252,8 +252,8 @@ export const commands = {
 	 *  ノートを `UiPrefs.translate_target_lang` へ翻訳する（Issue #440、#603）。結果なしは `None`。
 	 *  翻訳エンジン（`UiPrefs.translate_engine`）が server なら Misskey サーバーの `notes/translate`（`text` は使わない。
 	 *  未設定のサーバーは `Error::Api` の `UNAVAILABLE`）、local なら `text` を端末内のモデルで翻訳する
-	 *  （失敗は `Error::Invalid` の `LOCAL_MODEL_NOT_READY` / `LOCAL_TEXT_TOO_LONG` / `LOCAL_LANG_UNSUPPORTED` /
-	 *  `LOCAL_UNSUPPORTED`）。詳細は `translate_note_core`。
+	 *  （失敗は `UiMessage` の `TranslateModelNotReady` / `TranslateTextTooLong` / `TranslateLangUnsupported` /
+	 *  `TranslateUnsupported`）。詳細は `translate_note_core`。
 	 */
 	translateNote: (accountId: string, noteId: string, text: string) => typedError<{
 	sourceLang: string | null,
@@ -298,8 +298,8 @@ export const commands = {
 	uploadBytes: (accountId: string, filename: string, bytes: number[]) => typedError<DriveFile, Error>(__TAURI_INVOKE("upload_bytes", { accountId, filename, bytes })),
 	/**
 	 *  クリップボードの画像を読み、PNGへエンコードして返す(アップロードはしない)。
-	 *  クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `Error::Invalid` を返す
-	 *  (このコマンド内では Invalid を「実質画像が無い/内部処理異常」を表す専用シグナルとして扱う)。
+	 *  クリップボードに画像が無い場合や PNG エンコードに失敗した場合は `UiMessage`(`ClipboardNoImage` / `Png*`)のエラーを返す
+	 *  (画面は、このコマンドのコードつきエラーを「実質画像が無い/内部処理異常」として扱う)。
 	 */
 	readClipboardImage: () => typedError<ClipboardImage, Error>(__TAURI_INVOKE("read_clipboard_image")),
 	/**
@@ -309,7 +309,7 @@ export const commands = {
 	 *  このアプリ自身が書いたファイル参照(画面の JavaScript が書いたものなど)は、拒否して空を返す。
 	 *  持ち主を、読む前と読んだあとの 2 回確認する(`clipboard_owner::judge`)。macOS は持ち主を調べられない
 	 *  ので、確認ダイアログを出す。ファイル参照が無い・読み取りに失敗した・モバイルの場合も空を返す
-	 *  (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` の `Error::Invalid` のような
+	 *  (「ファイルが無い」は通常の分岐であり、`read_clipboard_image` のコードつきエラーのような
 	 *  エラーシグナルにはしない)。
 	 */
 	readClipboardFiles: () => typedError<GrantedFile[], Error>(__TAURI_INVOKE("read_clipboard_files")),
@@ -537,12 +537,12 @@ export const commands = {
 	removeUserFromList: (accountId: string, listId: string, userId: string) => typedError<null, Error>(__TAURI_INVOKE("remove_user_from_list", { accountId, listId, userId })),
 	getCacheBackend: () => typedError<CacheBackendConfig, string>(__TAURI_INVOKE("get_cache_backend")),
 	setCacheBackend: (config: CacheBackendConfig, password: string | null) => typedError<null, string>(__TAURI_INVOKE("set_cache_backend", { config, password })),
-	getMcpStatus: () => typedError<McpStatus, string>(__TAURI_INVOKE("get_mcp_status")),
-	setMcpEnabled: (enabled: boolean) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_enabled", { enabled })),
-	setMcpPort: (port: number) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_port", { port })),
-	setMcpAccountExposed: (accountId: string, exposed: boolean) => typedError<McpStatus, string>(__TAURI_INVOKE("set_mcp_account_exposed", { accountId, exposed })),
-	getMcpToken: () => typedError<string, string>(__TAURI_INVOKE("get_mcp_token")),
-	regenerateMcpToken: () => typedError<string, string>(__TAURI_INVOKE("regenerate_mcp_token")),
+	getMcpStatus: () => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("get_mcp_status")),
+	setMcpEnabled: (enabled: boolean) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_enabled", { enabled })),
+	setMcpPort: (port: number) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_port", { port })),
+	setMcpAccountExposed: (accountId: string, exposed: boolean) => typedError<McpStatus, UiMessage>(__TAURI_INVOKE("set_mcp_account_exposed", { accountId, exposed })),
+	getMcpToken: () => typedError<string, UiMessage>(__TAURI_INVOKE("get_mcp_token")),
+	regenerateMcpToken: () => typedError<string, UiMessage>(__TAURI_INVOKE("regenerate_mcp_token")),
 	getSpeechSettings: () => typedError<SpeechSettings, Error>(__TAURI_INVOKE("get_speech_settings")),
 	setSpeechSettings: (settings: SpeechSettings) => typedError<SpeechSettings, Error>(__TAURI_INVOKE("set_speech_settings", { settings })),
 	setColumnSpeech: (columnId: string, speech: ColumnSpeech) => typedError<ColumnSpeech, Error>(__TAURI_INVOKE("set_column_speech", { columnId, speech })),
@@ -926,7 +926,9 @@ export type Error =
 /**  ローカル DB（SQLite）の失敗 */
 { kind: "db"; message: string } | 
 /**  入力・状態の不整合（未知の session_id、未登録アカウント等） */
-{ kind: "invalid"; message: string };
+{ kind: "invalid"; message: string } | 
+/**  画面の言語で表示する文章(Issue #782)。`Display` はログ用。 */
+{ kind: "localized"; message: UiMessage };
 
 /**  MVP=Keywords のみ。Phase 4 で Tql を有効化（filter/ast.rs の Query を保持）。 */
 export type FilterQuery = 
@@ -989,6 +991,8 @@ export type ImportResult = {
 	accountsNeedingLogin: string[],
 };
 
+export type ImportTarget = "account" | "group" | "column";
+
 /**
  *  投稿元インスタンスの表示情報（Instance Ticker用、Issue #103）。
  *  リモートユーザーは Misskey の `UserLite.instance` から、ローカルユーザーは
@@ -1021,7 +1025,7 @@ export type LocalModelInfo = {
 };
 
 /**  モデルの状態。ダウンロード中・検証中・失敗は `LocalModels` が持ち、ディスクから分かるのは `Ready` と `NotInstalled`。 */
-export type LocalModelStatus = { type: "notInstalled" } | { type: "downloading"; downloaded: number; total: number } | { type: "verifying" } | { type: "ready" } | { type: "failed"; reason: string };
+export type LocalModelStatus = { type: "notInstalled" } | { type: "downloading"; downloaded: number; total: number } | { type: "verifying" } | { type: "ready" } | { type: "failed"; reason: UiMessage };
 
 /**  ローカル翻訳のモデルの状態が変わった（ダウンロードの進捗・検証・完了・失敗）。約 250ms に間引く（Issue #603）。 */
 export type LocalModelStatusChanged = {
@@ -1036,7 +1040,7 @@ export type LocalScheduleStatus =
 "posting" | 
 /**  アプリが起動していない間に予約時刻を過ぎた(猶予超過)。自動では投稿しない。 */
 "expired" | 
-/**  投稿に失敗した。理由は `error`。 */
+/**  投稿に失敗した。理由は `error_message`(古い版の記録は `error`)。 */
 "failed";
 
 /**
@@ -1047,9 +1051,11 @@ export type LocalScheduledNote = {
 	note: ScheduledNote,
 	status: LocalScheduleStatus,
 	error: string | null,
+	/**  失敗の理由(Issue #782)。`error` は、古い版が書いた文章が残っているときだけ。 */
+	errorMessage: UiMessage | null,
 };
 
-export type McpRunState = { type: "stopped" } | { type: "running" } | { type: "error"; message: string };
+export type McpRunState = { type: "stopped" } | { type: "running" } | { type: "error"; message: UiMessage };
 
 export type McpStatus = {
 	enabled: boolean,
@@ -1337,7 +1343,7 @@ export type ScheduledNote = {
 export type ScheduledPostFailed = {
 	accountId: string,
 	id: string,
-	message: string,
+	message: UiMessage,
 };
 
 /**  クライアント側の予約投稿が投稿された(Issue #60 B)。 */
@@ -1376,6 +1382,8 @@ export type SourceItem = {
 	id: string,
 	name: string,
 };
+
+export type SpeechBadResponse = "other" | "notJsonObject" | "notWav" | "tooLarge";
 
 /**  設定画面に出す、内蔵エンジンの状態の全体。 */
 export type SpeechCoreInfo = {
@@ -1431,7 +1439,7 @@ export type SpeechStatus =
 /**  直近の合成が成功した。 */
 { type: "ok" } | 
 /**  連続して合成に失敗している。 */
-{ type: "error"; message: string };
+{ type: "error"; message: UiMessage };
 
 /**  読み上げの状態が変わった(Issue #625)。状態が変わったときだけ送る(連続失敗でエラー、回復で Ok)。 */
 export type SpeechStatusChanged = {
@@ -1521,6 +1529,36 @@ export type Translation = {
 export type Transport = "wifi" | "ethernet" | "cellular" | "other" | "unknown";
 
 export type UiLocale = "ja";
+
+export type UiMessage = 
+/**  「このソースはまだ未対応です」 */
+{ code: "columnSourceUnsupported" } | 
+/**  「TQLカラムには from 節を含むクエリが必要です」 */
+{ code: "columnTqlNeedsFrom" } | 
+/**  「from 節に1つ以上ソースが必要です」 */
+{ code: "columnNeedsSource" } | 
+/**  「mentions ソースは現在未対応です」 */
+{ code: "columnMentionsUnsupported" } | 
+/**  「有効なソースがありません」 */
+{ code: "columnNoValidSource" } | 
+/**  「通報の内容を入力してください」 */
+{ code: "reportEmpty" } | 
+/**  「通報の内容は{max}文字以内にしてください」 */
+{ code: "reportTooLong"; max: number } | 
+/**  モデルが未取得か、読み込めない */
+{ code: "translateModelNotReady" } | { code: "translateTextTooLong" } | { code: "translateLangUnsupported" } | 
+/**  このビルド・プラットフォームはローカル翻訳に対応していない */
+{ code: "translateUnsupported" } | { code: "speechNotConfigured" } | { code: "speechUnreachable"; detail: string } | { code: "speechBadResponse"; reason: SpeechBadResponse; detail: string } | { code: "speechNoVoice" } | { code: "speechTextTooLong" } | 
+/**  エンジン一式、または選んだ声が未取得 */
+{ code: "speechCoreNotReady" } | 
+/**  ロードの失敗の詳細はパスを含むことがあるので、画面には渡さない */
+{ code: "speechCoreLoadFailed" } | { code: "speechCoreUnsupported" } | { code: "speechHttpClientFailed"; detail: string } | { code: "licenseConsentRequired" } | { code: "termsConsentRequired" } | { code: "downloadCancelled" } | { code: "downloadHttp"; status: number } | { code: "downloadNetwork" } | { code: "downloadHashMismatch" } | { code: "downloadSizeMismatch" } | { code: "downloadNoSpace" } | { code: "downloadBadResponse" } | { code: "downloadIo" } | { code: "archiveUnsafe" } | { code: "archiveTooLarge" } | { code: "archiveMissingFile" } | { code: "archiveBadFormat" } | { code: "archiveIo" } | { code: "alreadyDownloading" } | { code: "deleteInProgress" } | { code: "modelAlreadyInstalled" } | { code: "alreadyInstalled" } | { code: "unknownPackTarget" } | { code: "cannotDeleteWhileDownloading" } | { code: "modelDeleteFailed" } | { code: "packDeleteFailed" } | 
+/**  外部サービスの URL。`field` があれば、項目名を前に付ける */
+{ code: "externalUrl"; field: UrlField | null; problem: UrlProblem } | 
+/**  信頼しようとした URL プレビューの取得先が、保存されている値と違う */
+{ code: "proxyUrlChanged" } | { code: "speechUrlEmpty" } | { code: "speechUrlInvalid" } | { code: "speechUrlScheme" } | { code: "speechUrlNoHost" } | { code: "speechUrlCredentials" } | { code: "speechUrlQueryFragment" } | { code: "speechSpeedRange"; min: number; max: number } | { code: "speechVolumeRange"; min: number; max: number } | { code: "speechVoiceIdTooLong" } | { code: "importFileTooLarge" } | { code: "importNotJson"; detail: string } | { code: "importNotSettingsFile" } | { code: "importNewerVersion"; version: number } | { code: "importUnsupportedVersion"; version: number } | { code: "importInvalidContent"; detail: string } | { code: "importDuplicateId"; target: ImportTarget } | { code: "importInvalidTql"; detail: string } | { code: "importInvalidHost"; host: string } | { code: "importDuplicateAccount" } | { code: "importAccountIdConflict" } | { code: "importAccountIdTokenConflict" } | { code: "importColumnUnknownAccount" } | { code: "importColumnUnknownGroup" } | { code: "importPaneUnknownGroup" } | { code: "keyringUnreadableForImport" } | { code: "mcpUnsupported" } | { code: "mcpAccountNotFound" } | { code: "mcpListenFailed"; port: number; detail: string } | { code: "mcpTokenFailed"; detail: string } | { code: "mcpPortTooLow"; min: number } | { code: "scheduledExpired" } | { code: "scheduledUnknownResult" } | { code: "scheduledRetryFailed"; detail: string } | { code: "scheduledTimeout" } | { code: "scheduledNetworkUnknown" } | { code: "scheduledPosting" } | { code: "scheduledNotYetDue" } | { code: "scheduledInPast" } | { code: "scheduledCancelWhilePosting" } | { code: "fetchDestinationBlocked" } | { code: "fetchDestinationBlockedByImportedProxy" } | { code: "fileTooLarge"; maxMb: number } | { code: "fileTooLargeChooseSmaller"; maxMb: number } | { code: "unsupportedFileType" } | { code: "clipboardNoImage"; detail: string } | { code: "clipboardReadFailed"; detail: string } | { code: "pngHeaderFailed"; detail: string } | { code: "pngEncodeFailed"; detail: string } | { code: "pngFinishFailed"; detail: string } | 
+/**  ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す */
+{ code: "detail"; detail: string };
 
 /**  表示まわりのグローバル設定。テーマ・新規カラムの既定幅・キーバインド上書き・フォント・背景。 */
 export type UiPrefs = {
@@ -1704,6 +1742,8 @@ export type UiPrefs = {
 	lowBandwidth?: boolean,
 };
 
+export type UrlField = "searchEngine" | "summalyProxy";
+
 /**  動画/音声プレイヤー埋め込み情報（YouTube等のoEmbed player）。 */
 export type UrlPlayer = {
 	url: string,
@@ -1724,6 +1764,8 @@ export type UrlPreview = {
 	sensitive?: boolean,
 	player: UrlPlayer | null,
 };
+
+export type UrlProblem = "tooLong" | "whitespace" | "invalid" | "scheme" | "noHost" | "credentials" | "needsQuery" | "queryInHost";
 
 /**  docs/design/filter-dsl-design.md §7。`host` が None ならローカルユーザ。 */
 export type User = {

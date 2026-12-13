@@ -1,6 +1,7 @@
 //! 取得物(zip・tgz)の安全な展開(Issue #625 段階2)。必要なファイルだけを取り出し、
 //! パスの脱出(`..`・絶対パス)・シンボリックリンク・展開後の巨大なファイルを許さない。
 
+use crate::domain::UiMessage;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -19,17 +20,13 @@ pub enum ExtractError {
 
 impl ExtractError {
     /// 利用者向けの理由。パスは含めない。
-    pub fn reason(&self) -> String {
+    pub fn reason(&self) -> UiMessage {
         match self {
-            Self::Unsafe => {
-                "ダウンロードしたファイルの内容が安全でないため、展開をやめました".into()
-            }
-            Self::TooLarge => "ダウンロードしたファイルの展開後のサイズが想定を超えています".into(),
-            Self::Missing(_) => "ダウンロードしたファイルに必要なファイルが含まれていません".into(),
-            Self::Format => "ダウンロードしたファイルを展開できませんでした".into(),
-            Self::Io(_) => {
-                "ファイルの書き込みに失敗しました(ディスクの空き容量を確認してください)".into()
-            }
+            Self::Unsafe => UiMessage::ArchiveUnsafe,
+            Self::TooLarge => UiMessage::ArchiveTooLarge,
+            Self::Missing(_) => UiMessage::ArchiveMissingFile,
+            Self::Format => UiMessage::ArchiveBadFormat,
+            Self::Io(_) => UiMessage::ArchiveIo,
         }
     }
 
@@ -481,8 +478,32 @@ mod tests {
             ExtractError::Format,
             ExtractError::Io("/secret/y".into()),
         ] {
-            assert!(!e.reason().contains("secret"), "{e:?}");
             assert!(!e.log_tag().contains("secret"), "{e:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use super::*;
+
+    #[test]
+    fn each_failure_has_its_own_code_without_the_path() {
+        let cases = [
+            (ExtractError::Unsafe, UiMessage::ArchiveUnsafe),
+            (ExtractError::TooLarge, UiMessage::ArchiveTooLarge),
+            (
+                ExtractError::Missing("a/b".into()),
+                UiMessage::ArchiveMissingFile,
+            ),
+            (ExtractError::Format, UiMessage::ArchiveBadFormat),
+            (
+                ExtractError::Io("/home/x/secret".into()),
+                UiMessage::ArchiveIo,
+            ),
+        ];
+        for (e, code) in cases {
+            assert_eq!(e.reason(), code);
         }
     }
 }

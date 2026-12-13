@@ -7,8 +7,8 @@ use super::model_store::{
     available_space, model_path, part_files, part_path, partial_bytes, status_on_disk,
     LocalModelStatus,
 };
-use super::{invalid, ERR_UNSUPPORTED};
-use crate::error::{Error, Result};
+use crate::domain::UiMessage;
+use crate::error::Result;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -110,21 +110,19 @@ impl LocalModels {
     /// ダウンロードを始める。同時に走るのは1つだけ。取得済みなら拒否する。
     pub fn start(self: &Arc<Self>, notify: Notify) -> Result<()> {
         let Some(dir) = self.models_dir.clone() else {
-            return Err(invalid(ERR_UNSUPPORTED));
+            return Err(UiMessage::TranslateUnsupported.into());
         };
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut g = self.inner.lock().unwrap();
             if g.running.is_some() {
-                return Err(Error::Invalid("すでにダウンロード中です".into()));
+                return Err(UiMessage::AlreadyDownloading.into());
             }
             if g.deleting {
-                return Err(Error::Invalid(
-                    "削除中です。完了してからやり直してください".into(),
-                ));
+                return Err(UiMessage::DeleteInProgress.into());
             }
             if status_on_disk(&dir, self.spec.size) == LocalModelStatus::Ready {
-                return Err(Error::Invalid("モデルは取得済みです".into()));
+                return Err(UiMessage::ModelAlreadyInstalled.into());
             }
             g.running = Some(cancel.clone());
             g.transient = Some(LocalModelStatus::Downloading {
@@ -228,12 +226,10 @@ impl LocalModels {
         {
             let mut g = self.inner.lock().unwrap();
             if g.running.is_some() {
-                return Err(Error::Invalid("ダウンロード中は削除できません".into()));
+                return Err(UiMessage::CannotDeleteWhileDownloading.into());
             }
             if g.deleting {
-                return Err(Error::Invalid(
-                    "削除中です。完了してからやり直してください".into(),
-                ));
+                return Err(UiMessage::DeleteInProgress.into());
             }
             g.deleting = true;
         }
@@ -256,9 +252,7 @@ impl LocalModels {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
                     log::warn!("local model could not be deleted: {:?}", e.kind());
-                    return Err(Error::Invalid(
-                        "モデルのファイルを削除できませんでした。他のアプリが使っていないか確認してください".into(),
-                    ));
+                    return Err(UiMessage::ModelDeleteFailed.into());
                 }
             }
         }
@@ -271,7 +265,6 @@ mod tests {
     use super::super::download::DownloadError;
     use super::super::engine::LocalTranslator;
     use super::super::model_store::{model_path, part_path};
-    use super::super::ERR_UNSUPPORTED;
     use super::*;
     use crate::error::Error;
     use sha2::{Digest, Sha256};
@@ -400,10 +393,10 @@ mod tests {
         .expect("ダウンロードが終わらない");
     }
 
-    fn assert_invalid(r: Result<()>, text: &str) {
+    fn assert_refused(r: Result<()>, code: UiMessage) {
         match r {
-            Err(Error::Invalid(m)) => assert!(m.contains(text), "{m}"),
-            other => panic!("expected Invalid containing {text:?}, got {other:?}"),
+            Err(Error::Localized(m)) => assert_eq!(m, code),
+            other => panic!("expected {code:?}, got {other:?}"),
         }
     }
 
@@ -446,7 +439,10 @@ mod tests {
             f.models.status(),
             LocalModelStatus::Downloading { .. }
         ));
-        assert_invalid(f.models.start(f.notify.clone()), "すでにダウンロード中です");
+        assert_refused(
+            f.models.start(f.notify.clone()),
+            UiMessage::AlreadyDownloading,
+        );
         wait_idle(&f.models).await;
         assert_eq!(f.models.status(), LocalModelStatus::Ready);
         assert_eq!(
@@ -461,7 +457,10 @@ mod tests {
         let f = fx(None, false, plain()).await;
         std::fs::write(model_path(&f.dir), &f.data).unwrap();
         assert_eq!(f.models.status(), LocalModelStatus::Ready);
-        assert_invalid(f.models.start(f.notify.clone()), "取得済み");
+        assert_refused(
+            f.models.start(f.notify.clone()),
+            UiMessage::ModelAlreadyInstalled,
+        );
         assert_eq!(f.hits.load(Ordering::SeqCst), 0);
         assert!(f.events.lock().unwrap().is_empty());
     }
@@ -556,7 +555,10 @@ mod tests {
     async fn delete_is_rejected_while_downloading_and_the_download_continues() {
         let f = fx(Some(Duration::from_millis(300)), false, plain()).await;
         f.models.start(f.notify.clone()).unwrap();
-        assert_invalid(f.models.delete().await, "ダウンロード中");
+        assert_refused(
+            f.models.delete().await,
+            UiMessage::CannotDeleteWhileDownloading,
+        );
         wait_idle(&f.models).await;
         assert_eq!(f.models.status(), LocalModelStatus::Ready);
     }
@@ -566,7 +568,7 @@ mod tests {
         let m = Arc::new(LocalModels::unconfigured());
         let notify: Notify = Arc::new(|_| {});
         match m.start(notify) {
-            Err(Error::Invalid(msg)) => assert_eq!(msg, ERR_UNSUPPORTED),
+            Err(Error::Localized(UiMessage::TranslateUnsupported)) => {}
             other => panic!("{other:?}"),
         }
         assert_eq!(m.status(), LocalModelStatus::NotInstalled);
@@ -596,8 +598,11 @@ mod tests {
         let del = tokio::spawn(async move { m.delete().await });
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        assert_invalid(f.models.start(f.notify.clone()), "削除中");
-        assert_invalid(f.models.delete().await, "削除中");
+        assert_refused(
+            f.models.start(f.notify.clone()),
+            UiMessage::DeleteInProgress,
+        );
+        assert_refused(f.models.delete().await, UiMessage::DeleteInProgress);
         assert_eq!(
             f.hits.load(Ordering::SeqCst),
             0,
@@ -613,22 +618,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_delete_that_fails_says_so_in_japanese_and_does_not_stay_busy() {
+    async fn a_delete_that_fails_returns_only_a_code_and_does_not_stay_busy() {
         let f = fx(None, false, plain()).await;
         // model_path がディレクトリ（中身あり）だと、ファイルの削除は失敗する。
         std::fs::create_dir_all(model_path(&f.dir)).unwrap();
         std::fs::write(model_path(&f.dir).join("x"), b"x").unwrap();
         for _ in 0..2 {
             match f.models.delete().await {
-                Err(Error::Invalid(m)) => {
-                    assert!(m.contains("削除できませんでした"), "{m}");
-                    assert!(
-                        !m.contains("IsADirectory")
-                            && !m.contains("PermissionDenied")
-                            && !m.contains("kind"),
-                        "{m}"
-                    );
-                }
+                Err(Error::Localized(UiMessage::ModelDeleteFailed)) => {}
                 other => panic!("{other:?}"),
             }
         }

@@ -1,5 +1,6 @@
 import type { LocalModelStatus, NetworkStatus } from "./ipc";
 import { t } from "./i18n";
+import { uiMessageText } from "./uiMessage";
 
 /// MB（1MB = 1,000,000 バイト）で小数1桁。モデルのサイズ表示用。
 export function formatBytes(n: number): string {
@@ -23,7 +24,7 @@ export function statusText(s: LocalModelStatus): string {
     case "downloading":
       return t("lib_model_downloading", { done: (s.downloaded / 1_000_000).toFixed(1), total: formatBytes(s.total), percent: progressPercent(s.downloaded, s.total) });
     case "failed":
-      return t("lib_model_failed", { reason: s.reason });
+      return t("lib_model_failed", { reason: uiMessageText(s.reason) });
   }
 }
 

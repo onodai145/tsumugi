@@ -32,6 +32,53 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
     ("store/db.rs", Allowed::SqlComments, "SQL の中のコメント"),
     (
+        "native_text.rs",
+        Allowed::Literals(&[
+            "ファイルの貼り付け",
+            "次のファイルを添付しますか?",
+            "添付する",
+            "やめる",
+            "画像",
+            "動画",
+            "音声",
+        ]),
+        "`ja` の対応表。Rust が自分で表示する文言",
+    ),
+    (
+        "store/scheduled_post_legacy.rs",
+        Allowed::Literals(&[
+            "投稿結果が不明です。投稿されたか確認してください",
+            "通信がタイムアウトしました。投稿されたか確認してください",
+            "通信エラーのため投稿結果が不明です。投稿されたか確認してください",
+        ]),
+        "古い版が予約投稿のファイルに書いた固定文。読み込み時にコードへ変換する",
+    ),
+    (
+        "sound.rs",
+        Allowed::Literals(&[
+            "チャンネル数が 0 です",
+            "周波数が 0 です",
+            "デコードに失敗: {e}",
+            "デコード処理がパニックしました",
+            "デコード処理が中断しました",
+            "出力デバイスを開き直したため読み上げを中断しました",
+            "再生スレッドが終了しているため再生できません",
+            "再生スレッドが終了しました",
+            "断片の形式が途中で変わりました",
+        ]),
+        "SpeakOutcome::Failed の理由。ログ(tts/manager.rs)にだけ出て、画面には出ない",
+    ),
+    (
+        "tts/external.rs",
+        Allowed::Literals(&["{name}（{}）"]),
+        "声の表示名。エンジンが返すキャラクター名とスタイル名(データ)を組む",
+    ),
+    (
+        "tts/voicevox/engine.rs",
+        Allowed::Literals(&["{}（{}）"]),
+        "声の表示名。同梱カタログのキャラクター名とスタイル名(データ)を組む",
+    ),
+    (
         "tls.rs",
         Allowed::Literals(&[
             "プラットフォームの証明書検証器が初期化されていない",
@@ -41,33 +88,7 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
     ),
 ];
 /// まだ文言を移していないファイル。移したら消す。
-const PENDING: &[&str] = &[
-    "api/url_preview.rs",
-    "commands/column.rs",
-    "commands/local_model.rs",
-    "commands/mcp.rs",
-    "commands/mute.rs",
-    "commands/note.rs",
-    "commands/settings_transfer.rs",
-    "commands/speech_core.rs",
-    "commands/user.rs",
-    "domain/speech.rs",
-    "domain/ui.rs",
-    "mcp/server.rs",
-    "mcp/settings.rs",
-    "mml.rs",
-    "scheduler.rs",
-    "sound.rs",
-    "store/scheduled_post.rs",
-    "store/settings.rs",
-    "store/settings_transfer.rs",
-    "translate/download.rs",
-    "translate/local_models.rs",
-    "tts/external.rs",
-    "tts/voicevox/archive.rs",
-    "tts/voicevox/engine.rs",
-    "tts/voicevox/packs.rs",
-];
+const PENDING: &[&str] = &["mml.rs"];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {
