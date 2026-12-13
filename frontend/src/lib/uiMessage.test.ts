@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { UiMessage } from "../bindings/tauri.gen";
+import type { MmlReason, UiMessage } from "../bindings/tauri.gen";
 import { formatError } from "./ipc";
+import { mmlReasonText } from "./uiMessage";
 
 describe("formatError", () => {
   // 移行前に Rust が返していた文面のまま(Issue #782)。
@@ -143,5 +144,91 @@ describe("formatError", () => {
 
   it("ほかの種類は今までどおり", () => {
     expect(formatError({ kind: "api", message: "boom" })).toBe("boom");
+  });
+});
+
+describe("MML の理由の文言(Task 15)", () => {
+  // 移行前に Rust が返していた文面のまま(Issue #782)。
+  it.each<[MmlReason, string]>([
+    [{ code: "tooManyNotes", max: 3000 }, "音符は 3000 個までです"],
+    [{ code: "tieNeedsNote" }, "`&` の後に音符が必要です"],
+    [{ code: "tempoOnce" }, "`t=` は 1 回だけ書けます"],
+    [{ code: "unclosedComment" }, "`/*` が閉じていません"],
+    [{ code: "macroRedefined", name: "a" }, "マクロ `$a` は既に定義されています"],
+    [{ code: "macroSemicolon" }, "マクロの中には `;` を書けません"],
+    [{ code: "macroNestedDefinition" }, "マクロの中には定義を書けません"],
+    [{ code: "macroUnclosedBody" }, "マクロの本体の `{` が閉じていません"],
+    [{ code: "macroNameRequired" }, "`$` の後にマクロの名前が必要です"],
+    [{ code: "macroUndefinedPrefix", name: "ab", known: "a" }, "未定義のマクロ `$ab` です(`$a` を使うなら、後ろの `b` を空白で区切ってください)"],
+    [{ code: "macroUndefined", name: "a" }, "未定義のマクロ `$a` です(定義は `$名前={…}` の形で書きます)"],
+    [{ code: "macroRecursion", name: "a" }, "マクロ `$a` が自分自身を呼んでいます"],
+    [{ code: "macroTooManyExpansions", max: 100000 }, "マクロの展開が 100000 回を超えました"],
+    [{ code: "macroExpandedTooLong", max: 100000 }, "マクロを展開した文字数が 100000 を超えました"],
+    [{ code: "textTooLong", max: 5000 }, "MML は 5000 文字以下にしてください"],
+    [{ code: "tooManyTracks" }, "トラックは 4 つまでです"],
+    [{ code: "noNotes" }, "音符がありません"],
+    [{ code: "numberRequired", command: "y" }, "`y` の後に数値が必要です"],
+    [{ code: "invalidLength" }, "長さは 1, 2, 4, 8, 16, 32, 64 のいずれかです"],
+    [{ code: "tooManyDots" }, "付点は 2 個までです"],
+    [{ code: "tooManyRepeatedOps", max: 500000 }, "繰り返しを展開した命令が 500000 個を超えました"],
+    [{ code: "octaveRange" }, "オクターブは 1〜8 です"],
+    [{ code: "tempoInsideRepeat" }, "`t=` は繰り返し・連符の外に書いてください"],
+    [{ code: "tempoAfterNote" }, "`t=` はトラックの最初の音符・休符・和音より前に書いてください"],
+    [{ code: "tempoNumberRequired" }, "`t=` の後に数値が必要です"],
+    [{ code: "tempoRange" }, "テンポは 32〜255 です"],
+    [{ code: "relativeVolumeRange" }, "相対音量は 1〜15 です"],
+    [{ code: "volumeRange" }, "音量は 0〜15 です"],
+    [{ code: "gateRange", max: 100 }, "ゲートタイムは 1〜100 です"],
+    [{ code: "envelopeUsage" }, "`y` は `y0`(解除)か `y a,d,s,r`(4 つの数)です"],
+    [{ code: "attackRange" }, "アタックは 0〜2000 ミリ秒です"],
+    [{ code: "decayRange" }, "ディケイは 0〜2000 ミリ秒です"],
+    [{ code: "sustainRange" }, "サステインは 0〜100 です"],
+    [{ code: "releaseRange" }, "リリースは 0〜600 ミリ秒です"],
+    [{ code: "vibratoUsage" }, "`m` は `m0`(解除)か `m 速さ,深さ`(2 つの数)です"],
+    [{ code: "vibratoSpeedRange" }, "ビブラートの速さは 1〜20 Hz です"],
+    [{ code: "vibratoDepthRange" }, "ビブラートの深さは 1〜100 です"],
+    [{ code: "detuneNumberRequired" }, "`k` の後に数値が必要です"],
+    [{ code: "detuneRange" }, "デチューンは −100〜100 セントです"],
+    [{ code: "portamentoRange", max: 1000 }, "ポルタメントの時間は 1〜1000 ミリ秒です(`p0` で解除)"],
+    [{ code: "reverbUsage" }, "`x` は `x0`(解除)か `x 量,長さ`(2 つの数)です"],
+    [{ code: "reverbAmountRange" }, "リバーブの量は 1〜100 です"],
+    [{ code: "reverbLengthRange" }, "残響の長さは 100〜5000 ミリ秒です"],
+    [{ code: "reverbKinds" }, "1 トラックに書けるリバーブは 4 種類までです(長さが違うものを数えます)"],
+    [{ code: "delayUsage" }, "`z` は `z0`(解除)か `z 量,間隔,繰り返し`(3 つの数)です"],
+    [{ code: "delayAmountRange" }, "ディレイの量は 1〜100 です"],
+    [{ code: "delayIntervalRange" }, "ディレイの間隔は 50〜1000 ミリ秒です"],
+    [{ code: "delayRepeatRange" }, "ディレイの繰り返しは 0〜90 です"],
+    [{ code: "delayKinds" }, "1 トラックに書けるディレイは 4 種類までです(間隔・繰り返しが違うものを数えます)"],
+    [{ code: "timbreRequired" }, "`@` の後に音色の番号か名前が必要です"],
+    [{ code: "timbreRange", max: 14 }, "音色は 0〜14 です"],
+    [{ code: "unknownTimbre" }, "不明な音色です"],
+    [{ code: "unclosedQuote" }, "閉じていない `'` があります"],
+    [{ code: "chordLengthPosition" }, "和音の長さは、閉じの `'` の後ろに書いてください"],
+    [{ code: "chordForbiddenCommand" }, "`y` `m` `k` `p` `x` `z` は和音の中には書けません(和音の前に書いてください)"],
+    [{ code: "chordOnlyNotes" }, "和音の中には音符と `<` `>` だけ書けます"],
+    [{ code: "chordNeedsNote" }, "和音の中に音符が必要です"],
+    [{ code: "colonOnce" }, "`:` は繰り返し 1 つにつき 1 個までです"],
+    [{ code: "colonPosition" }, "`:` は繰り返し `[ ]` の直下にだけ置けます"],
+    [{ code: "unclosedBrace" }, "閉じていない `{` があります"],
+    [{ code: "unmatchedRepeatEnd" }, "対応する `[` がありません"],
+    [{ code: "repeatCountRange" }, "繰り返し回数は 2〜99 です"],
+    [{ code: "nestedTuplet" }, "連符はネストできません"],
+    [{ code: "unclosedBracket" }, "閉じていない `[` があります"],
+    [{ code: "unmatchedTupletEnd" }, "対応する `{` がありません"],
+    [{ code: "emptyTuplet" }, "連符の中に音符か休符が必要です"],
+    [{ code: "unknownCharacter", character: "j" }, "不明な文字 `j` です"],
+    [{ code: "totalDuration", max: 90 }, "再生時間は 90 秒以下にしてください"],
+    [{ code: "tieWithChord" }, "`&` は和音とは組み合わせられません(長くしたいときは `^` を使ってください)"],
+    [{ code: "tieBeforeRequired" }, "`&` の前に音符が必要です"],
+    [{ code: "tieThenCaret" }, "`&` の直後には `^` を置けません"],
+    [{ code: "caretNeedsNote" }, "`^` の前に音符が必要です"],
+    [{ code: "tiePitchMismatch" }, "`&` は同じ高さの音符どうしだけをつなげます"],
+  ])("%o", (reason, text) => {
+    expect(mmlReasonText(reason)).toBe(text);
+  });
+
+  it("保存を拒否するエラーは、位置(1 始まり)と理由を文にする", () => {
+    const message: UiMessage = { code: "mmlInvalid", position: 1, reason: { code: "noNotes" } };
+    expect(formatError({ kind: "localized", message })).toBe("MML が不正です (1 文字目): 音符がありません");
   });
 });

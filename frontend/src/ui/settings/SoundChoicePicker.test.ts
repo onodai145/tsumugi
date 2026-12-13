@@ -55,7 +55,7 @@ describe("SoundChoicePicker の MML モード", () => {
   it("構文エラーは位置(1 始まり)と理由を出し、invalid=true を通知する", async () => {
     vi.spyOn(commands, "parseMml").mockResolvedValue({
       status: "invalid",
-      error: { position: 3, message: "不明な文字 `x` です" },
+      error: { position: 3, reason: { code: "unknownCharacter", character: "x" } },
     });
     const onvalidity = vi.fn();
     const { getByTestId } = render(SoundChoicePicker, { value: "mml:c4 x", onvalidity });
@@ -282,7 +282,7 @@ describe("SoundChoicePicker の音色・サンプルの挿入(Issue #500)", () =
 });
 
 describe("SoundChoicePicker のエラー表示(Issue #500)", () => {
-  const invalid = { status: "invalid", error: { position: 3, message: "不明な文字 `x` です" } } as const;
+  const invalid = { status: "invalid", error: { position: 3, reason: { code: "unknownCharacter", character: "x" } } } as const;
 
   it("エラー位置に下線が付き、aria-invalid になる", async () => {
     vi.spyOn(commands, "parseMml").mockResolvedValue(invalid);
@@ -345,7 +345,7 @@ describe("SoundChoicePicker の使用量(Issue #500)", () => {
   it("構文エラーのときは、音数と再生時間を — にする(文字数とトラック数は出す)", async () => {
     vi.spyOn(commands, "parseMml").mockResolvedValue({
       status: "invalid",
-      error: { position: 3, message: "不明な文字 `x` です" },
+      error: { position: 3, reason: { code: "unknownCharacter", character: "x" } },
     });
     const { getByTestId } = render(SoundChoicePicker, { value: "mml:c4 x" });
     await vi.waitFor(() => expect(getByTestId("mml-status").textContent).toContain("文字目"));

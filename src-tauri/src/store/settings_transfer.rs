@@ -1299,7 +1299,7 @@ mod tests {
         data.notify.sound_choice = "mml:j".into();
         assert!(matches!(
             plan_err(&SettingsData::default(), file_with(data)),
-            UiMessage::Detail { detail } if detail.contains("MML が不正です")
+            UiMessage::MmlInvalid { .. }
         ));
 
         let mut data = empty_data();
@@ -1310,7 +1310,7 @@ mod tests {
         data.columns = vec![c];
         assert!(matches!(
             plan_err(&SettingsData::default(), file_with(data)),
-            UiMessage::Detail { detail } if detail.contains("MML が不正です")
+            UiMessage::MmlInvalid { .. }
         ));
     }
 

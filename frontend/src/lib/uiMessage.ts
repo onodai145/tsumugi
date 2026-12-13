@@ -1,6 +1,167 @@
 // Rust が渡すコードと引数を、画面の言語の文にする(Issue #782)。
-import type { ImportTarget, SpeechBadResponse, UiMessage, UrlField, UrlProblem } from "../bindings/tauri.gen";
+import type { ImportTarget, MmlReason, SpeechBadResponse, UiMessage, UrlField, UrlProblem } from "../bindings/tauri.gen";
 import { t } from "./i18n";
+
+/// MML が不正な理由の文。
+export function mmlReasonText(reason: MmlReason): string {
+  switch (reason.code) {
+    case "tooManyNotes":
+      return t("error_mml_too_many_notes", { max: reason.max });
+    case "tieNeedsNote":
+      return t("error_mml_tie_needs_note");
+    case "tempoOnce":
+      return t("error_mml_tempo_once");
+    case "unclosedComment":
+      return t("error_mml_unclosed_comment");
+    case "macroRedefined":
+      return t("error_mml_macro_redefined", { name: reason.name });
+    case "macroSemicolon":
+      return t("error_mml_macro_semicolon");
+    case "macroNestedDefinition":
+      return t("error_mml_macro_nested_definition");
+    case "macroUnclosedBody":
+      return t("error_mml_macro_unclosed_body");
+    case "macroNameRequired":
+      return t("error_mml_macro_name_required");
+    case "macroUndefinedPrefix":
+      return t("error_mml_macro_undefined_prefix", {
+        name: reason.name,
+        known: reason.known,
+        // 定義済みの名前を除いた残り(`$ab` なら `b`)
+        rest: reason.name.slice(reason.known.length),
+      });
+    case "macroUndefined":
+      return t("error_mml_macro_undefined", { name: reason.name });
+    case "macroRecursion":
+      return t("error_mml_macro_recursion", { name: reason.name });
+    case "macroTooManyExpansions":
+      return t("error_mml_macro_too_many_expansions", { max: reason.max });
+    case "macroExpandedTooLong":
+      return t("error_mml_macro_expanded_too_long", { max: reason.max });
+    case "textTooLong":
+      return t("error_mml_text_too_long", { max: reason.max });
+    case "tooManyTracks":
+      return t("error_mml_too_many_tracks");
+    case "noNotes":
+      return t("error_mml_no_notes");
+    case "numberRequired":
+      return t("error_mml_number_required", { command: reason.command });
+    case "invalidLength":
+      return t("error_mml_invalid_length");
+    case "tooManyDots":
+      return t("error_mml_too_many_dots");
+    case "tooManyRepeatedOps":
+      return t("error_mml_too_many_repeated_ops", { max: reason.max });
+    case "octaveRange":
+      return t("error_mml_octave_range");
+    case "tempoInsideRepeat":
+      return t("error_mml_tempo_inside_repeat");
+    case "tempoAfterNote":
+      return t("error_mml_tempo_after_note");
+    case "tempoNumberRequired":
+      return t("error_mml_tempo_number_required");
+    case "tempoRange":
+      return t("error_mml_tempo_range");
+    case "relativeVolumeRange":
+      return t("error_mml_relative_volume_range");
+    case "volumeRange":
+      return t("error_mml_volume_range");
+    case "gateRange":
+      return t("error_mml_gate_range", { max: reason.max });
+    case "envelopeUsage":
+      return t("error_mml_envelope_usage");
+    case "attackRange":
+      return t("error_mml_attack_range");
+    case "decayRange":
+      return t("error_mml_decay_range");
+    case "sustainRange":
+      return t("error_mml_sustain_range");
+    case "releaseRange":
+      return t("error_mml_release_range");
+    case "vibratoUsage":
+      return t("error_mml_vibrato_usage");
+    case "vibratoSpeedRange":
+      return t("error_mml_vibrato_speed_range");
+    case "vibratoDepthRange":
+      return t("error_mml_vibrato_depth_range");
+    case "detuneNumberRequired":
+      return t("error_mml_detune_number_required");
+    case "detuneRange":
+      return t("error_mml_detune_range");
+    case "portamentoRange":
+      return t("error_mml_portamento_range", { max: reason.max });
+    case "reverbUsage":
+      return t("error_mml_reverb_usage");
+    case "reverbAmountRange":
+      return t("error_mml_reverb_amount_range");
+    case "reverbLengthRange":
+      return t("error_mml_reverb_length_range");
+    case "reverbKinds":
+      return t("error_mml_reverb_kinds");
+    case "delayUsage":
+      return t("error_mml_delay_usage");
+    case "delayAmountRange":
+      return t("error_mml_delay_amount_range");
+    case "delayIntervalRange":
+      return t("error_mml_delay_interval_range");
+    case "delayRepeatRange":
+      return t("error_mml_delay_repeat_range");
+    case "delayKinds":
+      return t("error_mml_delay_kinds");
+    case "timbreRequired":
+      return t("error_mml_timbre_required");
+    case "timbreRange":
+      return t("error_mml_timbre_range", { max: reason.max });
+    case "unknownTimbre":
+      return t("error_mml_unknown_timbre");
+    case "unclosedQuote":
+      return t("error_mml_unclosed_quote");
+    case "chordLengthPosition":
+      return t("error_mml_chord_length_position");
+    case "chordForbiddenCommand":
+      return t("error_mml_chord_forbidden_command");
+    case "chordOnlyNotes":
+      return t("error_mml_chord_only_notes");
+    case "chordNeedsNote":
+      return t("error_mml_chord_needs_note");
+    case "colonOnce":
+      return t("error_mml_colon_once");
+    case "colonPosition":
+      return t("error_mml_colon_position");
+    case "unclosedBrace":
+      return t("error_mml_unclosed_brace");
+    case "unmatchedRepeatEnd":
+      return t("error_mml_unmatched_repeat_end");
+    case "repeatCountRange":
+      return t("error_mml_repeat_count_range");
+    case "nestedTuplet":
+      return t("error_mml_nested_tuplet");
+    case "unclosedBracket":
+      return t("error_mml_unclosed_bracket");
+    case "unmatchedTupletEnd":
+      return t("error_mml_unmatched_tuplet_end");
+    case "emptyTuplet":
+      return t("error_mml_empty_tuplet");
+    case "unknownCharacter":
+      return t("error_mml_unknown_character", { character: reason.character });
+    case "totalDuration":
+      return t("error_mml_total_duration", { max: reason.max });
+    case "tieWithChord":
+      return t("error_mml_tie_with_chord");
+    case "tieBeforeRequired":
+      return t("error_mml_tie_before_required");
+    case "tieThenCaret":
+      return t("error_mml_tie_then_caret");
+    case "caretNeedsNote":
+      return t("error_mml_caret_needs_note");
+    case "tiePitchMismatch":
+      return t("error_mml_tie_pitch_mismatch");
+    default: {
+      const never: never = reason;
+      return JSON.stringify(never);
+    }
+  }
+}
 
 function speechBadResponseText(reason: SpeechBadResponse, detail: string): string {
   switch (reason) {
@@ -244,6 +405,8 @@ export function uiMessageText(msg: UiMessage): string {
       return t("error_png_encode_failed", { detail: msg.detail });
     case "pngFinishFailed":
       return t("error_png_finish_failed", { detail: msg.detail });
+    case "mmlInvalid":
+      return t("error_mml_invalid", { position: msg.position, reason: mmlReasonText(msg.reason) });
     case "detail":
       return msg.detail;
     default: {

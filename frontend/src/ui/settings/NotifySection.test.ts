@@ -19,7 +19,7 @@ const { default: NotifySection } = await import("./NotifySection.svelte");
 beforeEach(() => {
   vi.spyOn(commands, "parseMml").mockResolvedValue({
     status: "invalid",
-    error: { position: 3, message: "不明な文字 `x` です" },
+    error: { position: 3, reason: { code: "unknownCharacter", character: "x" } },
   });
 });
 
