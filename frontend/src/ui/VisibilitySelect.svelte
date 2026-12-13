@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { VisibilityInput } from "../bindings/tauri.gen";
   import type { Component } from "svelte";
   import { Globe, House, Lock, Mail } from "@lucide/svelte";
@@ -10,12 +11,12 @@
     disabled = false,
   }: { value: VisibilityInput; disabled?: boolean } = $props();
 
-  const OPTIONS: { v: VisibilityInput; label: string; icon: Component; desc: string }[] = [
-    { v: "public", label: "公開", icon: Globe, desc: "誰でも見られます" },
-    { v: "home", label: "ホーム", icon: House, desc: "ホーム TL とプロフィールのみ" },
-    { v: "followers", label: "フォロワー", icon: Lock, desc: "フォロワーのみ" },
-    { v: "specified", label: "ダイレクト", icon: Mail, desc: "指定した相手のみ" },
-  ];
+  const OPTIONS = $derived<{ v: VisibilityInput; label: string; icon: Component; desc: string }[]>([
+    { v: "public", label: t("common_visibility_public"), icon: Globe, desc: t("compose_visibility_public_desc") },
+    { v: "home", label: t("common_visibility_home"), icon: House, desc: t("compose_visibility_home_desc") },
+    { v: "followers", label: t("common_visibility_followers"), icon: Lock, desc: t("compose_visibility_followers_desc") },
+    { v: "specified", label: t("common_visibility_specified"), icon: Mail, desc: t("compose_visibility_specified_desc") },
+  ]);
 
   // disabled中(チャンネル投稿選択中など)はサーバー側で強制される "公開" を表示する。
   // value 自体は上書きしない(disabled解除で元の選択に戻すため)。
@@ -55,7 +56,7 @@
   variant="outline"
   size="sm"
   onclick={toggle}
-  title={`公開範囲: ${current.label}`}
+  title={t("compose_visibility_title", { label: current.label })}
   bind:ref={trigger}
   disabled={disabled}
 ><!-- text-[0.7rem]はスタイルガイド(docs/design/style-guide.md §5)の対象外。小さめのシェブロンのため例外的に即値を維持。 --><span class="inline-flex flex-none"><current.icon size={16} /></span><span class="whitespace-nowrap">{current.label}</span><span class="flex-none text-[0.7rem] text-muted-foreground">▾</span></Button>

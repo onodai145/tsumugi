@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // ユーザー通報ダイアログ(Issue #546)。ConfirmDialog と同じ portal + z の作法。送信の成否の扱いは
   // 呼び出し側の onsubmit(成功=resolve で呼び出し側が閉じる、失敗=reject でここにエラーを出して開いたまま)。
   import { Button } from "$lib/components/ui/button";
@@ -82,10 +83,10 @@
     aria-modal="true"
     tabindex="-1"
   >
-    <header class="mb-2.5 font-semibold">ユーザーを通報</header>
-    <p class="mb-2.5 mt-0 text-sm text-foreground">{acct} を、サーバーの管理者に通報します。</p>
+    <header class="mb-2.5 font-semibold">{t("profile_report_title")}</header>
+    <p class="mb-2.5 mt-0 text-sm text-foreground">{t("profile_report_body", { acct })}</p>
     <label class="mb-2.5 flex flex-col gap-1 text-sm">
-      <span class="text-muted-foreground">通報の内容</span>
+      <span class="text-muted-foreground">{t("profile_report_comment")}</span>
       <textarea
         class="resize-y rounded-md border border-border bg-muted px-[9px] py-[7px] font-[inherit] text-foreground"
         rows="4"
@@ -96,8 +97,8 @@
     </label>
     {#if err}<p class="mb-2.5 mt-0 text-sm text-destructive">{err}</p>{/if}
     <div class="flex justify-end gap-2">
-      <Button variant="secondary" size="sm" disabled={busy} onclick={cancel}>キャンセル</Button>
-      <Button variant="destructive" size="sm" disabled={!canSend} onclick={send}>通報する</Button>
+      <Button variant="secondary" size="sm" disabled={busy} onclick={cancel}>{t("common_cancel")}</Button>
+      <Button variant="destructive" size="sm" disabled={!canSend} onclick={send}>{t("profile_report_submit")}</Button>
     </div>
   </div>
 </div>

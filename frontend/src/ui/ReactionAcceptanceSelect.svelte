@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { ReactionAcceptanceInput } from "../bindings/tauri.gen";
   import { Button } from "$lib/components/ui/button";
   import { SmilePlus } from "@lucide/svelte";
@@ -9,13 +10,13 @@
   }: { value: ReactionAcceptanceInput } = $props();
 
   // ラベルは Misskey 本家 (ja-JP.yml) の文言に揃える。
-  const OPTIONS: { v: ReactionAcceptanceInput; label: string }[] = [
-    { v: "all", label: "全て" },
-    { v: "likeOnly", label: "いいねのみ" },
-    { v: "likeOnlyForRemote", label: "全て (リモートはいいねのみ)" },
-    { v: "nonSensitiveOnly", label: "非センシティブのみ" },
-    { v: "nonSensitiveOnlyForLocalLikeOnlyForRemote", label: "非センシティブのみ (リモートはいいねのみ)" },
-  ];
+  const OPTIONS = $derived<{ v: ReactionAcceptanceInput; label: string }[]>([
+    { v: "all", label: t("compose_reaction_acceptance_all") },
+    { v: "likeOnly", label: t("compose_reaction_acceptance_like_only") },
+    { v: "likeOnlyForRemote", label: t("compose_reaction_acceptance_like_only_remote") },
+    { v: "nonSensitiveOnly", label: t("compose_reaction_acceptance_non_sensitive") },
+    { v: "nonSensitiveOnlyForLocalLikeOnlyForRemote", label: t("compose_reaction_acceptance_non_sensitive_like_only_remote") },
+  ]);
 
   const current = $derived(OPTIONS.find((o) => o.v === value) ?? OPTIONS[0]);
 
@@ -52,7 +53,7 @@
   size="sm"
   class={value !== "all" ? "border-primary text-primary" : ""}
   onclick={toggle}
-  title={`リアクション受け入れ: ${current.label}`}
+  title={t("compose_reaction_acceptance_title", { label: current.label })}
   bind:ref={trigger}
 ><span class="inline-flex flex-none"><SmilePlus size={16} /></span><span class="whitespace-nowrap">{current.label}</span><span class="flex-none text-[0.7rem] text-muted-foreground">▾</span></Button>
 

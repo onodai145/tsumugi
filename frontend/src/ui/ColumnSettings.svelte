@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { app } from "../lib/store.svelte";
   import Modal from "./Modal.svelte";
 
@@ -48,11 +49,11 @@
   }
 </script>
 
-<Modal title="カラム設定" {onclose} width="360px">
+<Modal title={t("column_settings")} {onclose} width="360px">
   {#if group}
     {#if rowSlot?.isLeaf}
       <div class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">幅</span>
+        <span class="text-muted-foreground">{t("column_settings_width")}</span>
         <label class="flex items-center gap-1.5 text-sm">
           <input
             type="radio"
@@ -60,7 +61,7 @@
             class="accent-primary"
             checked={!group.auto}
             onchange={() => setAuto(false)}
-          /> 固定（ドラッグで調整）
+          /> {t("column_settings_width_fixed_drag")}
         </label>
         <label class="flex items-center gap-1.5 text-sm">
           <input
@@ -69,13 +70,13 @@
             class="accent-primary"
             checked={group.auto}
             onchange={() => setAuto(true)}
-          /> 自動調整（ウィンドウ幅に合わせて均等割付）
+          /> {t("column_settings_width_auto")}
         </label>
       </div>
 
       {#if !group.auto}
         <label class="mt-2.5 flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">幅（px、220〜720）</span>
+          <span class="text-muted-foreground">{t("column_settings_width_px")}</span>
           <input
             class="w-[100px] rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
             type="number"
@@ -88,7 +89,7 @@
       {/if}
     {:else if rowSlot}
       <div class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">分割ブロック全体の幅</span>
+        <span class="text-muted-foreground">{t("column_settings_block_width")}</span>
         <label class="flex items-center gap-1.5 text-sm">
           <input
             type="radio"
@@ -96,7 +97,7 @@
             class="accent-primary"
             checked={!rowSlot.auto}
             onchange={() => setBlockAuto(false)}
-          /> 固定
+          /> {t("column_settings_fixed")}
         </label>
         <label class="flex items-center gap-1.5 text-sm">
           <input
@@ -105,13 +106,13 @@
             class="accent-primary"
             checked={rowSlot.auto}
             onchange={() => setBlockAuto(true)}
-          /> 自動調整（ウィンドウ幅に合わせて均等割付）
+          /> {t("column_settings_width_auto")}
         </label>
       </div>
 
       {#if !rowSlot.auto}
         <label class="mt-2.5 flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">幅（px、220〜720）</span>
+          <span class="text-muted-foreground">{t("column_settings_width_px")}</span>
           <input
             class="w-[100px] rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
             type="number"
@@ -126,7 +127,7 @@
 
     {#if paneCtx}
       <div class="flex flex-col gap-1 text-sm">
-        <span class="text-muted-foreground">高さ</span>
+        <span class="text-muted-foreground">{t("column_settings_height")}</span>
         <label class="flex items-center gap-1.5 text-sm">
           <input
             type="radio"
@@ -134,7 +135,7 @@
             class="accent-primary"
             checked={!paneCtx.auto}
             onchange={() => setHeightAuto(false)}
-          /> 固定
+          /> {t("column_settings_fixed")}
         </label>
         <label class="flex items-center gap-1.5 text-sm">
           <input
@@ -143,13 +144,13 @@
             class="accent-primary"
             checked={paneCtx.auto}
             onchange={() => setHeightAuto(true)}
-          /> 自動調整（残りを均等割り）
+          /> {t("column_settings_height_auto")}
         </label>
       </div>
 
       {#if !paneCtx.auto}
         <label class="mt-2.5 flex flex-col gap-1 text-sm">
-          <span class="text-muted-foreground">高さ（%、5〜95）</span>
+          <span class="text-muted-foreground">{t("column_settings_height_percent")}</span>
           <input
             class="w-[100px] rounded-lg border border-border bg-muted px-2.5 py-2 font-[inherit] text-foreground"
             type="number"

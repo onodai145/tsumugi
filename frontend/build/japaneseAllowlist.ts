@@ -6,9 +6,7 @@ export const PERMANENT: Record<string, string> = {
 
 /// まだ文言を移していないファイル。移したら消す。空になったら移行完了。
 export const PENDING: string[] = [
-  "input/ReactionPicker.svelte",
   "lib/backgroundFitMode.ts",
-  "lib/composePlaceholder.ts",
   "lib/dbTls.ts",
   "lib/externalUrl.ts",
   "lib/ipc.ts",
@@ -29,14 +27,4 @@ export const PENDING: string[] = [
   "lib/store.svelte.ts",
   "lib/translateLang.ts",
   "lib/uiScale.ts",
-  "ui/AddAccount.svelte",
-  "ui/AddColumnModal.svelte",
-  "ui/ColumnSettings.svelte",
-  "ui/ComposeBar.svelte",
-  "ui/DrivePicker.svelte",
-  "ui/ReactionAcceptanceSelect.svelte",
-  "ui/ReportUserDialog.svelte",
-  "ui/ScheduledModal.svelte",
-  "ui/SearchModal.svelte",
-  "ui/VisibilitySelect.svelte",
 ];

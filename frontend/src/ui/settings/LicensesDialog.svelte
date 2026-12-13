@@ -55,7 +55,7 @@
   });
 </script>
 
-<Modal title={t("settings_licenses_title")} {onclose} width="640px" maxHeight="80vh">
+<Modal title={t("common_oss_licenses")} {onclose} width="640px" maxHeight="80vh">
   <div class="min-h-0 flex-1 overflow-y-auto" data-testid="licenses-scroll" bind:this={scroller}>
     {#if err}
       <p class="m-0 text-sm text-destructive">{err}</p>
