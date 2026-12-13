@@ -27,6 +27,7 @@ const PENDING: &[&str] = &[
     "domain/speech.rs",
     "domain/ui.rs",
     "mcp/server.rs",
+    "mcp/settings.rs",
     "mml.rs",
     "scheduler.rs",
     "sound.rs",
@@ -37,12 +38,27 @@ const PENDING: &[&str] = &[
     "translate/local_models.rs",
     "tts/external.rs",
     "tts/voicevox/archive.rs",
+    "tts/voicevox/engine.rs",
     "tts/voicevox/packs.rs",
 ];
 
+/// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {
-    s.chars()
-        .any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{4e00}'..='\u{9fff}'))
+    s.chars().any(|c| {
+        matches!(c,
+            '\u{3000}'..='\u{30ff}'
+            | '\u{3400}'..='\u{4dbf}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{ff00}'..='\u{ffef}')
+    })
+}
+
+/// テストのときだけコンパイルされる条件か。`any(…, test)` は製品にも入るので飛ばさない。
+fn is_test_only(attr: &str) -> bool {
+    attr == "cfg(test)"
+        || attr
+            .strip_prefix("cfg(all(")
+            .is_some_and(|rest| rest.trim_end_matches(')').split(',').any(|p| p == "test"))
 }
 
 /// `#[cfg(test)]` の付いた項目を飛ばす(最初の `{}` か `;` まで)。
@@ -76,10 +92,7 @@ fn collect(stream: TokenStream, out: &mut Vec<String>) {
                     if g.delimiter() == Delimiter::Bracket {
                         // 飛ばすのは doc コメントと `cfg(test)` だけ。`#[error("…")]` などの中の文言は数える。
                         let attr = g.stream().to_string().replace(' ', "");
-                        if attr.starts_with("cfg(")
-                            && attr.contains("test")
-                            && !attr.contains("not(test")
-                        {
+                        if is_test_only(&attr) {
                             i = skip_item(&t, j + 1);
                             continue;
                         }
@@ -172,6 +185,30 @@ fn japanese_literals_skip_comments_tests_and_logs() {
         japanese_literals(src),
         vec!["\"本番\"".to_string(), "\"属性の文言\"".to_string()]
     );
+}
+
+#[test]
+fn only_test_only_items_are_skipped() {
+    let src = r#"
+        #[cfg(any(desktop, test))]
+        fn a() -> &'static str { "製品" }
+        #[cfg(all(test, unix))]
+        fn b() -> &'static str { "試験" }
+        #[cfg(not(test))]
+        fn c() -> &'static str { "本体" }
+    "#;
+    assert_eq!(
+        japanese_literals(src),
+        vec!["\"製品\"".to_string(), "\"本体\"".to_string()]
+    );
+}
+
+#[test]
+fn japanese_punctuation_and_fullwidth_forms_count() {
+    for s in ["、", "。", "（", "）", "：", "！", "〜", "㐂"] {
+        assert!(is_japanese(s), "{s}");
+    }
+    assert!(!is_japanese("a, b (c) … —"));
 }
 
 #[test]

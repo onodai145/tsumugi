@@ -14,7 +14,7 @@ void i18n.init({
   keySeparator: false,
   nsSeparator: false,
   resources: { ja: { translation: ja } },
-  // 表示するときに Svelte がエスケープするので、ここでは変換しない(結果を {@html} に渡さないこと)。
+  // 表示するときに Svelte がエスケープするので、ここでは変換しない(結果を HTML として差し込まないこと)。
   interpolation: { escapeValue: false },
 });
 

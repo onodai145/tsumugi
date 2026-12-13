@@ -19,6 +19,7 @@ export const PENDING: string[] = [
   "lib/mediaViewer.svelte.ts",
   "lib/mmlKeys.ts",
   "lib/mmlRender.ts",
+  "lib/mmlSampleData.json",
   "lib/mmlUsage.ts",
   "lib/reauthMessage.ts",
   "lib/replyPreview.ts",
