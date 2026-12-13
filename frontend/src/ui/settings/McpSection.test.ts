@@ -69,6 +69,14 @@ describe("McpSection", () => {
     expect(toggle.checked).toBe(false);
   });
 
+  it("IPC 自体の失敗(コードの無い拒否)でも、理由を出す", async () => {
+    // 生成された typedError は、Error でない reject をそのまま error に入れる(Tauri の引数の不一致などは文字列)。
+    vi.spyOn(commands, "setMcpEnabled").mockResolvedValue({ status: "error", error: "command set_mcp_enabled not found" as never });
+    const { findByTestId, getByTestId } = render(McpSection);
+    await fireEvent.click(await findByTestId("mcp-enabled"));
+    await vi.waitFor(() => expect(getByTestId("mcp-error").textContent).toContain("command set_mcp_enabled not found"));
+  });
+
   it("バインド失敗(状態がError)なら理由を出し、トグルはオンのまま", async () => {
     vi.mocked(commands.getMcpStatus).mockResolvedValue(
       ok(status({ enabled: true, state: { type: "error", message: { code: "mcpListenFailed", port: 49731, detail: "port in use" } } })),

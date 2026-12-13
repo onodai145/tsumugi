@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "svelte/compiler";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { PENDING, PERMANENT } from "./japaneseAllowlist.ts";
+import { PERMANENT } from "./japaneseAllowlist.ts";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
@@ -85,7 +85,7 @@ describe("日本語の直書き", () => {
     .filter(hasJapanese)
     .map((p) => relative(SRC, p).split(sep).join("/"))
     .sort();
-  const allowed = [...Object.keys(PERMANENT), ...PENDING];
+  const allowed = Object.keys(PERMANENT);
 
   it("許可リストにないファイルには日本語がない", () => {
     expect(found.filter((f) => !allowed.includes(f))).toEqual([]);

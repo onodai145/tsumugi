@@ -142,7 +142,7 @@ describe("SettingsTransfer: インポート", () => {
   it("検証に落ちたらエラーを表示し、確認ダイアログは出さない", async () => {
     vi.spyOn(commands, "pickSettingsImport").mockResolvedValue({
       status: "error",
-      error: { kind: "invalid", message: "tsumugiの設定ファイルではありません" },
+      error: { kind: "localized", message: { code: "importNotSettingsFile" } },
     } as never);
     render(SettingsTransfer, { props: { reload } });
 

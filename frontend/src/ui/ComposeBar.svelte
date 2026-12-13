@@ -8,7 +8,7 @@
   import Dropdown from "./Dropdown.svelte";
   import DrivePicker from "./DrivePicker.svelte";
   import Modal from "./Modal.svelte";
-  import { commands, unwrap, unwrapAcc, formatError, vibrate, fileErrorMessage } from "../lib/ipc";
+  import { commands, unwrap, unwrapAcc, formatError, vibrate, fileErrorMessage, type UiMessage } from "../lib/ipc";
   import { isMobilePlatform } from "../lib/platform";
   import type { GrantedFile } from "../bindings/tauri.gen";
   import { CalendarClock, FileText, ImagePlus, ListChecks, SmilePlus, X } from "@lucide/svelte";
@@ -108,6 +108,14 @@
   type ComposeContextNote = { id: string; text: string | null; user: { username: string } };
 
   const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+  // `read_clipboard_image` が「画像が取れなかった」ときに返すコード。
+  const CLIPBOARD_IMAGE_CODES: UiMessage["code"][] = [
+    "clipboardNoImage",
+    "clipboardReadFailed",
+    "pngHeaderFailed",
+    "pngEncodeFailed",
+    "pngFinishFailed",
+  ];
 
   function extLower(name: string): string {
     const i = name.lastIndexOf(".");
@@ -612,8 +620,11 @@
       ];
       return;
     }
-    // invalid / localized は「画像が取れなかった」(理由はコードで届く)。
-    if (r.error.kind !== "invalid" && r.error.kind !== "localized") {
+    // invalid と画像の読み取り・変換の失敗は「画像が取れなかった」。それ以外は表示する。
+    const noImage =
+      r.error.kind === "invalid" ||
+      (r.error.kind === "localized" && CLIPBOARD_IMAGE_CODES.includes(r.error.message.code));
+    if (!noImage) {
       err = formatError(r.error);
       return;
     }

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { t } from "../../lib/i18n";
-  import { formatNumber } from "../../lib/format";
   import { SPEECH_TRY_TEXT } from "../../lib/speechText";
   import { onMount } from "svelte";
   import SaveBar from "./SaveBar.svelte";
@@ -78,7 +77,7 @@
     connecting = true;
     try {
       voices = await unwrap(commands.listSpeechVoices(externalUrl.trim()));
-      connectResult = t("settings_speech_connected_voices", { count: voices.length, shown: formatNumber(voices.length) });
+      connectResult = t("settings_speech_connected_voices", { count: voices.length });
       if (!voices.some((v) => v.id === defaultVoiceId)) defaultVoiceId = voices[0]?.id ?? "";
     } catch (e) {
       voices = [];

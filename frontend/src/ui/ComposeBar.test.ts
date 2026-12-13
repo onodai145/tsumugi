@@ -482,6 +482,20 @@ describe("ComposeBar 貼り付け(Issue #117)", () => {
     expect(screen.queryAllByTitle("削除")).toHaveLength(0);
   });
 
+  it("画像の読み取りと無関係なエラーは、「画像なし」にせず表示する", async () => {
+    mockClipboard({ text: "復元される文" });
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, args?: unknown) =>
+      cmd === "read_clipboard_image"
+        ? Promise.reject({ kind: "localized", message: { code: "fetchDestinationBlocked" } })
+        : base(cmd, args),
+    );
+    const { getByTestId, findByText } = render(ComposeBar);
+    await paste(getByTestId("compose-textarea"), ["text/uri-list"]);
+    expect(await findByText(/取得先が許可されていません/)).toBeTruthy();
+    expect(clipboardCalls()).not.toContain("read_clipboard_text");
+  });
+
   it("read_clipboard_files の IPC が失敗してもエラー表示せず画像・テキストへ進む", async () => {
     mockClipboard({ files: { kind: "network", message: "boom" }, text: "" });
     const { getByTestId } = render(ComposeBar);

@@ -46,8 +46,8 @@ pub enum Error {
     #[error("invalid: {0}")]
     Invalid(String),
 
-    /// 画面の言語で表示する文章(Issue #782)。`Display` はログ用。
-    #[error("localized: {0:?}")]
+    /// 画面の言語で表示する文章(Issue #782)。`Display` はログ用で、画面と同じコードを出す。
+    #[error("localized: {0}")]
     Localized(UiMessage),
 }
 
@@ -144,5 +144,19 @@ mod db_connect_tests {
         let other = Error::from_db_connect(sqlx::Error::PoolTimedOut);
         assert!(!other.to_string().contains("TLS error:"), "{other}");
         assert!(other.to_string().contains("database error:"), "{other}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn localized_display_uses_the_same_codes_as_the_frontend() {
+        let e = Error::from(UiMessage::McpPortTooLow { min: 1024 });
+        assert_eq!(
+            e.to_string(),
+            r#"localized: {"code":"mcpPortTooLow","min":1024}"#
+        );
     }
 }

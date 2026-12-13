@@ -216,6 +216,8 @@ function importTargetText(target: ImportTarget): string {
 }
 
 export function uiMessageText(msg: UiMessage): string {
+  // IPC 自体の失敗は、型が UiMessage でも実体は文字列などで届く(生成された typedError はそのまま渡す)。
+  if (typeof msg !== "object" || msg === null) return String(msg);
   switch (msg.code) {
     case "columnSourceUnsupported":
       return t("error_column_source_unsupported");

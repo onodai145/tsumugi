@@ -5,7 +5,7 @@ import flatpickr from "flatpickr";
 import "flatpickr/dist/flatpickr.min.css";
 import "./flatpickrTheme.css"; // flatpickr.min.css より後に読み込む(同じ詳細度のルールを上書きするため)
 import { Japanese } from "flatpickr/dist/l10n/ja.js";
-import { localeState } from "./locale.svelte";
+import { localeState, onLocaleChange } from "./locale.svelte";
 import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
 
 export type DatePickerOptions = {
@@ -21,13 +21,14 @@ export type DatePickerOptions = {
   onCreate: (fp: FlatpickrInstance) => void;
 };
 
+const flatpickrLocale = () => (localeState.current === "ja" ? Japanese : "default");
+
 export function datePicker(node: HTMLInputElement, opts: DatePickerOptions) {
   const fp: FlatpickrInstance = flatpickr(node, {
     enableTime: true,
     time_24hr: true,
     dateFormat: "Y-m-d H:i",
-    // カレンダーは開くときに作られるので、作った時点の言語でよい。
-    ...(localeState.current === "ja" ? { locale: Japanese } : {}),
+    locale: flatpickrLocale(),
     defaultHour: opts.defaultHour,
     defaultMinute: opts.defaultMinute ?? (opts.defaultHour === 0 ? 0 : 59),
     onChange: (dates) => opts.onChange(dates[0] ?? null),
@@ -46,9 +47,14 @@ export function datePicker(node: HTMLInputElement, opts: DatePickerOptions) {
       }
     },
   });
+  // カレンダーは作成時に組み立てられるので、言語を切り替えたら差し替える(モバイルはカレンダー DOM が無い)。
+  const stopLocale = onLocaleChange(() => {
+    if (!fp.isMobile) fp.set("locale", flatpickrLocale());
+  });
   opts.onCreate(fp);
   return {
     destroy() {
+      stopLocale();
       fp.destroy();
     },
   };

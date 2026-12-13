@@ -259,6 +259,16 @@ impl From<&Error> for UiMessage {
     }
 }
 
+/// ログ用。画面の文言ではなく、フロントと同じコードと引数を出す。
+impl std::fmt::Display for UiMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match serde_json::to_string(self) {
+            Ok(json) => f.write_str(&json),
+            Err(_) => write!(f, "{self:?}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

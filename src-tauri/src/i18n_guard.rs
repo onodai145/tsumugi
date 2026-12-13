@@ -87,8 +87,6 @@ const PERMANENT: &[(&str, Allowed, &str)] = &[
         "起動前チェックと、ログにだけ出る TLS の初期化失敗",
     ),
 ];
-/// まだ文言を移していないファイル。移したら消す。
-const PENDING: &[&str] = &[];
 
 /// かな、漢字に加えて、句読点・括弧などの記号と全角の英数も数える。
 fn is_japanese(s: &str) -> bool {
@@ -296,11 +294,7 @@ fn no_japanese_outside_the_allowlist() {
     let mut found = Vec::new();
     files_with_japanese(&root, &root, &mut found);
     found.sort();
-    let allowed: Vec<&str> = PERMANENT
-        .iter()
-        .map(|(f, _, _)| *f)
-        .chain(PENDING.iter().copied())
-        .collect();
+    let allowed: Vec<&str> = PERMANENT.iter().map(|(f, _, _)| *f).collect();
     let unexpected: Vec<&String> = found
         .iter()
         .filter(|f| !allowed.contains(&f.as_str()))
