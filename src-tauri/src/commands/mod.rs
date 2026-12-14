@@ -10,6 +10,7 @@ pub mod haptics;
 pub mod local_model;
 pub mod mute;
 pub mod note;
+pub mod plugin;
 pub mod scheduled;
 pub mod settings_transfer;
 pub mod sound;

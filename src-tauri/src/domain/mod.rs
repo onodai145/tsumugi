@@ -56,6 +56,8 @@ pub use search::{parse_misskey_version, search_capabilities, SearchCapabilities}
 pub use share::{ShareReceived, SharedContent};
 pub use speech::{ColumnSpeech, SpeechEngineKind, SpeechSettings};
 pub use ui::{BackgroundKind, UiPrefs};
-pub use ui_message::{ImportTarget, SpeechBadResponse, UiMessage, UrlField, UrlProblem};
+pub use ui_message::{
+    ImportTarget, PluginLimit, SpeechBadResponse, UiMessage, UrlField, UrlProblem,
+};
 pub use url_preview::{UrlPlayer, UrlPreview};
 pub use user::{InstanceInfo, User};

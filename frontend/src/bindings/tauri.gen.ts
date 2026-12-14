@@ -569,6 +569,20 @@ export const commands = {
 	deleteSpeechCorePack: (pack: string) => typedError<null, Error>(__TAURI_INVOKE("delete_speech_core_pack", { pack })),
 	/**  取得済みの声(設定画面・カラムの声の選択肢)。 */
 	listSpeechCoreVoices: () => typedError<Voice[], Error>(__TAURI_INVOKE("list_speech_core_voices")),
+	getPlugins: () => typedError<PluginList, Error>(__TAURI_INVOKE("get_plugins")),
+	setPluginsEnabled: (enabled: boolean) => typedError<PluginList, Error>(__TAURI_INVOKE("set_plugins_enabled", { enabled })),
+	addPluginFromFile: () => typedError<{
+	enabled: boolean,
+	plugins: PluginInfo[],
+} | null, Error>(__TAURI_INVOKE("add_plugin_from_file")),
+	savePlugin: (originalId: string | null, source: string) => typedError<{
+	enabled: boolean,
+	plugins: PluginInfo[],
+} | null, Error>(__TAURI_INVOKE("save_plugin", { originalId, source })),
+	getPluginSource: (id: string) => typedError<string, Error>(__TAURI_INVOKE("get_plugin_source", { id })),
+	removePlugin: (id: string) => typedError<PluginList, Error>(__TAURI_INVOKE("remove_plugin", { id })),
+	setPluginEnabled: (id: string, enabled: boolean) => typedError<PluginList, Error>(__TAURI_INVOKE("set_plugin_enabled", { id, enabled })),
+	runPluginAction: (accountId: string, pluginId: string, actionId: string, target: PluginTarget) => typedError<PluginRunResult, Error>(__TAURI_INVOKE("run_plugin_action", { accountId, pluginId, actionId, target })),
 };
 
 /** Events */
@@ -612,6 +626,8 @@ export type Account = {
 	/**  アバター画像のBlurHash文字列(猫耳の色抽出用)。 */
 	avatarBlurhash?: string | null,
 };
+
+export type ActionTarget = "note" | "user" | "compose";
 
 /**  背景メディアの種類。ファイル拡張子から判定して保持する。 */
 export type BackgroundKind = "image" | "video";
@@ -759,6 +775,12 @@ export type ColumnSpeech = {
 	queueLimit?: number,
 	/**  このカラムの声。空ならグローバルの既定の声を継承する。 */
 	voiceId?: string,
+};
+
+/**  投稿欄の置き換え。無い項目は変えない。`cw` の空文字は CW を外す。 */
+export type ComposeText = {
+	text: string | null,
+	cw: string | null,
 };
 
 export type ConnectionState = "connecting" | "connected" | "reconnecting" | "error";
@@ -965,6 +987,13 @@ export type GrantedFile = {
  *  (投稿失敗フィードバック、破壊的操作の確認など)を見越した先行定義（Issue #26設計参照）。
  */
 export type HapticPattern = "light" | "medium" | "success" | "warning" | "error";
+
+/**  ヘッダーを受け付けない理由。画面が文にする。 */
+export type HeaderProblem = { code: "tooLarge" } | 
+/**  `/* @tsumugi ... *\/` が先頭に無い */
+{ code: "missing" } | { code: "json"; detail: string } | { code: "apiVersion" } | { code: "id" } | 
+/**  文字列の項目が空、長すぎる、制御文字を含む */
+{ code: "text"; field: string } | { code: "permission"; name: string } | { code: "tooManyApi"; max: number } | { code: "api"; name: string } | { code: "tooManyActions"; max: number } | { code: "action" };
 
 /**  インポート前に利用者へ見せる概要。 */
 export type ImportPreview = {
@@ -1253,6 +1282,8 @@ export type OpenedColumn = {
 	notifications: Notification[],
 };
 
+export type OutputProblem = { code: "invalid" } | { code: "permission"; field: string } | { code: "tooLong"; field: string } | { code: "url" } | { code: "notCompose" };
+
 export type PackInfo = {
 	status: LocalModelStatus,
 	sizeBytes: number,
@@ -1267,6 +1298,44 @@ export type PaneChild = {
 };
 
 export type PaneNode = { type: "leaf"; id: string; groupId: string } | { type: "split"; id: string; direction: SplitDirection; children: PaneChild[] };
+
+export type PluginAction = {
+	id: string,
+	on: ActionTarget,
+	label: string,
+};
+
+export type PluginInfo = {
+	id: string,
+	name: string,
+	version: string,
+	author: string,
+	description: string,
+	enabled: boolean,
+	permissions: PluginPermission[],
+	apiRead: string[],
+	apiWrite: string[],
+	actions: PluginAction[],
+	/**  読めない、ヘッダーが今は通らない、などの理由。あるときは実行できない。 */
+	problem: UiMessage | null,
+};
+
+export type PluginLimit = "scriptTime" | "totalTime" | "memory" | "apiCalls";
+
+export type PluginList = {
+	enabled: boolean,
+	plugins: PluginInfo[],
+};
+
+/**  端末側の権限。 */
+export type PluginPermission = "clipboard:write" | "url:open";
+
+export type PluginRunResult = {
+	message: string | null,
+	compose: ComposeText | null,
+};
+
+export type PluginTarget = { type: "note"; noteId: string } | { type: "user"; userId: string } | { type: "compose"; text: string; cw: string };
 
 export type Poll = {
 	choices: PollChoice[],
@@ -1561,7 +1630,13 @@ export type UiMessage =
 /**  信頼しようとした URL プレビューの取得先が、保存されている値と違う */
 { code: "proxyUrlChanged" } | { code: "speechUrlEmpty" } | { code: "speechUrlInvalid" } | { code: "speechUrlScheme" } | { code: "speechUrlNoHost" } | { code: "speechUrlCredentials" } | { code: "speechUrlQueryFragment" } | { code: "speechSpeedRange"; min: number; max: number } | { code: "speechVolumeRange"; min: number; max: number } | { code: "speechVoiceIdTooLong" } | { code: "importFileTooLarge" } | { code: "importNotJson"; detail: string } | { code: "importNotSettingsFile" } | { code: "importNewerVersion"; version: number } | { code: "importUnsupportedVersion"; version: number } | { code: "importInvalidContent"; detail: string } | { code: "importDuplicateId"; target: ImportTarget } | { code: "importInvalidTql"; detail: string } | { code: "importInvalidHost"; host: string } | { code: "importDuplicateAccount" } | { code: "importAccountIdConflict" } | { code: "importAccountIdTokenConflict" } | { code: "importColumnUnknownAccount" } | { code: "importColumnUnknownGroup" } | { code: "importPaneUnknownGroup" } | { code: "keyringUnreadableForImport" } | { code: "mcpUnsupported" } | { code: "mcpAccountNotFound" } | { code: "mcpListenFailed"; port: number; detail: string } | { code: "mcpTokenFailed"; detail: string } | { code: "mcpPortTooLow"; min: number } | { code: "scheduledExpired" } | { code: "scheduledUnknownResult" } | { code: "scheduledRetryFailed"; detail: string } | { code: "scheduledTimeout" } | { code: "scheduledNetworkUnknown" } | { code: "scheduledPosting" } | { code: "scheduledNotYetDue" } | { code: "scheduledInPast" } | { code: "scheduledCancelWhilePosting" } | { code: "fetchDestinationBlocked" } | { code: "fetchDestinationBlockedByImportedProxy" } | { code: "fileTooLarge"; maxMb: number } | { code: "fileTooLargeChooseSmaller"; maxMb: number } | { code: "unsupportedFileType" } | { code: "clipboardNoImage"; detail: string } | { code: "clipboardReadFailed"; detail: string } | { code: "pngHeaderFailed"; detail: string } | { code: "pngEncodeFailed"; detail: string } | { code: "pngFinishFailed"; detail: string } | { code: "mmlInvalid"; position: number; reason: MmlReason } | 
 /**  ほかのエラー(通信や OS の英語のメッセージ)をそのまま出す */
-{ code: "detail"; detail: string };
+{ code: "detail"; detail: string } | { code: "pluginHeader"; problem: HeaderProblem } | 
+/**  ファイルを読めない、書けない、UTF-8 でない */
+{ code: "pluginFile" } | 
+/**  全体スイッチかプラグインが無効、または操作が無い */
+{ code: "pluginDisabled" } | { code: "pluginBusy" } | { code: "pluginCancelled" } | { code: "pluginPanicked"; name: string } | 
+/**  構文エラーや例外。`detail` はスクリプト由来なので、画面では文章としてだけ出す。 */
+{ code: "pluginScript"; name: string; detail: string } | { code: "pluginLimit"; name: string; limit: PluginLimit } | { code: "pluginResult"; name: string; problem: OutputProblem };
 
 /**  表示まわりのグローバル設定。テーマ・新規カラムの既定幅・キーバインド上書き・フォント・背景。 */
 export type UiPrefs = {

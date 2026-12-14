@@ -215,6 +215,14 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::speech_core::cancel_speech_core_download,
             commands::speech_core::delete_speech_core_pack,
             commands::speech_core::list_speech_core_voices,
+            commands::plugin::get_plugins,
+            commands::plugin::set_plugins_enabled,
+            commands::plugin::add_plugin_from_file,
+            commands::plugin::save_plugin,
+            commands::plugin::get_plugin_source,
+            commands::plugin::remove_plugin,
+            commands::plugin::set_plugin_enabled,
+            commands::plugin::run_plugin_action,
         ])
         .events(collect_events![
             events::ColumnNote,
@@ -516,7 +524,10 @@ pub fn run() {
                     .with_scheduled_posts(scheduled_posts)
                     .with_local_translate(local_translate)
                     .with_local_models(local_models)
-                    .with_speech_core(speech_core),
+                    .with_speech_core(speech_core)
+                    .with_plugins_dir(
+                        app.path().app_data_dir().expect("no app data dir").join("plugins"),
+                    ),
             );
             scheduler::spawn(app.handle().clone());
             // 読み上げのワーカー(Issue #625)。キューが空の間は待つだけで、設定がオフなら何もしない。

@@ -1,6 +1,72 @@
 // Rust が渡すコードと引数を、画面の言語の文にする(Issue #782)。
-import type { ImportTarget, MmlReason, SpeechBadResponse, UiMessage, UrlField, UrlProblem } from "../bindings/tauri.gen";
+import type {
+  HeaderProblem,
+  ImportTarget,
+  MmlReason,
+  OutputProblem,
+  PluginLimit,
+  SpeechBadResponse,
+  UiMessage,
+  UrlField,
+  UrlProblem,
+} from "../bindings/tauri.gen";
 import { t } from "./i18n";
+
+/// プラグインのヘッダーを受け付けない理由の文。
+export function pluginHeaderText(problem: HeaderProblem): string {
+  switch (problem.code) {
+    case "tooLarge":
+      return t("error_plugin_header_too_large");
+    case "missing":
+      return t("error_plugin_header_missing");
+    case "json":
+      return t("error_plugin_header_json", { detail: problem.detail });
+    case "apiVersion":
+      return t("error_plugin_header_api_version");
+    case "id":
+      return t("error_plugin_header_id");
+    case "text":
+      return t("error_plugin_header_text", { field: problem.field });
+    case "permission":
+      return t("error_plugin_header_permission", { name: problem.name });
+    case "tooManyApi":
+      return t("error_plugin_header_too_many_api", { max: problem.max });
+    case "api":
+      return t("error_plugin_header_api", { name: problem.name });
+    case "tooManyActions":
+      return t("error_plugin_header_too_many_actions", { max: problem.max });
+    case "action":
+      return t("error_plugin_header_action");
+  }
+}
+
+function pluginLimitText(name: string, limit: PluginLimit): string {
+  switch (limit) {
+    case "scriptTime":
+      return t("error_plugin_limit_script_time", { name });
+    case "totalTime":
+      return t("error_plugin_limit_total_time", { name });
+    case "memory":
+      return t("error_plugin_limit_memory", { name });
+    case "apiCalls":
+      return t("error_plugin_limit_api_calls", { name });
+  }
+}
+
+function pluginResultText(name: string, problem: OutputProblem): string {
+  switch (problem.code) {
+    case "invalid":
+      return t("error_plugin_result_invalid", { name });
+    case "permission":
+      return t("error_plugin_result_permission", { name, field: problem.field });
+    case "tooLong":
+      return t("error_plugin_result_too_long", { name, field: problem.field });
+    case "url":
+      return t("error_plugin_result_url", { name });
+    case "notCompose":
+      return t("error_plugin_result_not_compose", { name });
+  }
+}
 
 /// MML が不正な理由の文。
 export function mmlReasonText(reason: MmlReason): string {
@@ -409,6 +475,24 @@ export function uiMessageText(msg: UiMessage): string {
       return t("error_png_finish_failed", { detail: msg.detail });
     case "mmlInvalid":
       return t("error_mml_invalid", { position: msg.position, reason: mmlReasonText(msg.reason) });
+    case "pluginHeader":
+      return pluginHeaderText(msg.problem);
+    case "pluginFile":
+      return t("error_plugin_file");
+    case "pluginDisabled":
+      return t("error_plugin_disabled");
+    case "pluginBusy":
+      return t("error_plugin_busy");
+    case "pluginCancelled":
+      return t("error_plugin_cancelled");
+    case "pluginPanicked":
+      return t("error_plugin_panicked", { name: msg.name });
+    case "pluginScript":
+      return t("error_plugin_script", { name: msg.name, detail: msg.detail });
+    case "pluginLimit":
+      return pluginLimitText(msg.name, msg.limit);
+    case "pluginResult":
+      return pluginResultText(msg.name, msg.problem);
     case "detail":
       return msg.detail;
     default: {

@@ -201,6 +201,9 @@ pub struct AppState {
     /// トークンの読み取り失敗を状態として記録する処理(予約投稿のスケジューラ)は、読みロックを取ってから読む(Issue #694)。
     /// ログインの保存(`persist_login`)も、token を控えてから書き戻すまで読みロックを持つ(Issue #696)。
     pub(crate) token_removal: std::sync::RwLock<()>,
+    /// プラグイン(Issue #559)の実行スレッドと、コード・保存領域の置き場。
+    pub plugin_runtime: Arc<crate::plugin::runtime::PluginRuntime>,
+    pub plugin_files: Arc<crate::plugin::store::PluginFiles>,
 }
 
 impl AppState {
@@ -251,6 +254,12 @@ impl AppState {
         speech_core: std::sync::Arc<crate::tts::voicevox::SpeechCore>,
     ) -> Self {
         self.speech_core = speech_core;
+        self
+    }
+
+    /// プラグインの置き場(app_data_dir/plugins)。
+    pub fn with_plugins_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.plugin_files = Arc::new(crate::plugin::store::PluginFiles::new(dir));
         self
     }
 
@@ -314,6 +323,10 @@ impl AppState {
             file_grants: Default::default(),
             #[cfg(desktop)]
             mcp: Default::default(),
+            plugin_runtime: Default::default(),
+            plugin_files: Arc::new(crate::plugin::store::PluginFiles::new(
+                cache_dir.join("plugins"),
+            )),
             cache,
             cache_dir,
             gap_fill_in_flight: Mutex::new(Default::default()),
