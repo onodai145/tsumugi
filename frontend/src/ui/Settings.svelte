@@ -11,6 +11,7 @@
   import ReactionSection from "./settings/ReactionSection.svelte";
   import ExternalIntegrationSection from "./settings/ExternalIntegrationSection.svelte";
   import McpSection from "./settings/McpSection.svelte";
+  import PluginSection from "./settings/PluginSection.svelte";
   import DataSection from "./settings/DataSection.svelte";
   import CacheBackendSettings from "./settings/CacheBackendSettings.svelte";
   import DeveloperSection from "./settings/DeveloperSection.svelte";
@@ -55,6 +56,7 @@
         "reaction",
         "externalIntegration",
         ...(isMobilePlatform ? [] : (["mcp"] as const)),
+        "plugins",
         "data",
         "notify",
         "speech",
@@ -121,6 +123,8 @@
     <ExternalIntegrationSection />
   {:else if active === "mcp"}
     <McpSection />
+  {:else if active === "plugins"}
+    <PluginSection />
   {:else if active === "data"}
     <!-- 保存バー(sticky)の効く範囲を DataSection の中に限る。包まないと、下の
          CacheBackendSettings までスクロールしても DataSection の保存バーが被さる。 -->

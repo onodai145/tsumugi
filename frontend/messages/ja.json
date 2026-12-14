@@ -1175,5 +1175,22 @@
   "error_plugin_header_too_many_api": "api は {{max}} 個までです",
   "error_plugin_header_api": "呼べない API です: {{name}}",
   "error_plugin_header_too_many_actions": "actions は {{max}} 個までです",
-  "error_plugin_header_action": "actions の id か on が正しくありません"
+  "error_plugin_header_action": "actions の id か on が正しくありません",
+  "settings_section_plugins": "プラグイン(実験的)",
+  "settings_plugins_help": "小さなスクリプトで、ノート、ユーザー、投稿欄の操作を増やせます。",
+  "settings_plugins_warning": "投稿できるプラグインは、フォロワー限定などの内容を公開で投稿できます。URL を開けるプラグインは、URL に内容を入れて外へ送れます。自分で書いたものか、信頼できるものだけを追加してください。",
+  "settings_plugins_enable": "プラグインを有効にする",
+  "settings_plugins_enable_item": "{{name}} を有効にする",
+  "settings_plugins_add_file": "ファイルから追加",
+  "settings_plugins_empty": "追加したプラグインはありません",
+  "settings_plugins_version": "バージョン {{version}}",
+  "settings_plugins_author": "作者 {{author}}",
+  "settings_plugins_permissions": "権限: {{list}}",
+  "settings_plugins_api_read": "参照: {{list}}",
+  "settings_plugins_api_write": "書き込み: {{list}}",
+  "settings_plugins_perm_clipboard": "クリップボードに書き込む",
+  "settings_plugins_perm_url": "URL を開く",
+  "settings_plugins_remove_title": "プラグインの削除",
+  "settings_plugins_remove_confirm": "「{{name}}」を削除します。コードと保存領域が消えます。",
+  "settings_plugins_remove_action": "削除する"
 }
