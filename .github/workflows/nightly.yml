@@ -319,6 +319,11 @@ jobs:
           # 無いと SDK 内で最新の NDK を使う。リンク先(r27c)と別の版でコンパイルすると、端末の起動時にクラッシュする。
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           # llama.cpp は、指定が無いと API 28 でコンパイルされる。アプリの minSdk(26)に揃える。
           ANDROID_PLATFORM: android-26
         run: cargo tauri android build
@@ -328,6 +333,11 @@ jobs:
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           ANDROID_PLATFORM: android-26
         run: cargo tauri android build --split-per-abi
 

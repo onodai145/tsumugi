@@ -416,4 +416,14 @@ mod tests {
         let m = parse(include_str!("../../../frontend/src/lib/pluginTemplate.txt")).unwrap();
         assert_eq!(m.id, "my-plugin");
     }
+
+    /// ユーザーガイドのサンプルは、そのまま追加できる。
+    #[test]
+    fn the_user_guide_sample_is_valid() {
+        let guide = include_str!("../../../docs/guide/user-guide.md");
+        let from = guide.find("/* @tsumugi").unwrap();
+        let len = guide[from..].find("\n```").unwrap();
+        let m = parse(&guide[from..from + len]).unwrap();
+        assert_eq!(m.id, "copy-link");
+    }
 }
