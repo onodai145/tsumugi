@@ -87,6 +87,7 @@ tsumugi.action("add", async ({ note }) => {
 Misskey の API への中継。tsumugi は同じ API を作り直さず、確認してからトークンを付けて送り(`MisskeyClient::post`)、応答の JSON をそのまま返す。
 
 - ヘッダーの `api` に無いエンドポイントは呼べない
+- エンドポイント名は、生成した表との**完全一致**で引く(正規化しない)。`..`、`?`、`#`、`%`、先頭の `/` を含む名前は拒否する。URL は、スクリプトの文字列ではなく、表の項目から組み立てる
 - アカウントは、操作を押したカラム(投稿欄では選択中の投稿アカウント)に固定する。スクリプトは選べない
 - トークンはスクリプトに渡さない。`params` の `i` は捨てる
 - パラメータと応答は解釈しない。例外は `notes/create` で、`visibility` を必須にする(既定値で意図せず公開しない)
@@ -103,15 +104,23 @@ Misskey の API への中継。tsumugi は同じ API を作り直さず、確認
 | 定義上の扱い | 扱い |
 |---|---|
 | tsumugi のトークンが持つ権限が要る | 呼べる。権限が `write:` で始まれば書き込み |
-| 認証が要らない | 手書きの許可リストにある参照系だけ呼べる(`notes/*`、`users/*` など)。トークン付きで送るので、自分に見えるフォロワー限定の内容も返る |
+| 認証が要らない | 下の許可リストにあるものだけ呼べる(参照扱い)。トークン付きで送るので、自分に見えるフォロワー限定の内容も返る |
 | tsumugi に無い権限が要る、認証は要るが権限の指定が無い | 呼べない(サーバー側でも拒否される) |
 | 定義に無い(フォークの独自 API など) | 呼べない |
+
+認証が要らないもののうち、呼べるのは次のとおり(完全な一覧。前方一致やワイルドカードは使わない)。
+
+- **ノート:** `notes`、`notes/show`、`notes/show-partial-bulk`、`notes/children`、`notes/conversation`、`notes/replies`、`notes/renotes`、`notes/reactions`、`notes/clips`、`notes/search`、`notes/search-by-tag`、`notes/featured`、`notes/local-timeline`、`notes/global-timeline`
+- **ユーザー:** `users`、`users/show`、`users/search`、`users/search-by-username-and-host`、`users/notes`、`users/followers`、`users/following`、`users/reactions`、`users/clips`、`users/pages`、`users/flashs`、`users/gallery/posts`、`users/featured-notes`、`users/achievements`、`users/get-frequently-replied-users`、`pinned-users`
+- **チャンネル、ハッシュタグ:** `channels/show`、`channels/search`、`channels/featured`、`channels/timeline`、`hashtags/list`、`hashtags/search`、`hashtags/show`、`hashtags/trend`、`hashtags/users`
+- **その他:** `meta`、`server-info`、`stats`、`emoji`、`emojis`、`announcements`、`announcements/show`、`get-avatar-decorations`、`get-online-users-count`、`roles/show`、`roles/users`、`pages/show`、`pages/featured`、`flash/show`、`flash/search`、`flash/featured`、`gallery/posts`、`gallery/posts/show`、`gallery/featured`、`gallery/popular`、`federation/instances`、`federation/show-instance`、`federation/stats`、`federation/followers`、`federation/following`、`federation/users`
 
 次は、権限があっても呼べないものにする(禁止リスト)。
 
 | エンドポイント | 理由 |
 |---|---|
 | `i/webhooks/*` | プラグインを消した後も、サーバーが外へ通知を送り続ける |
+| `i/registry/*` | 他のクライアント(本家の Web 版の設定など)と共有する保存領域で、読み書きできると他のクライアントに影響する。プラグインには `tsumugi.storage` がある |
 | `notes/drafts/create`、`notes/drafts/update` | `write:account` だけで予約投稿ができ、投稿の権限と `visibility` の確認を回り込める |
 | `ap/show`、`federation/update-remote-user`、`fetch-rss`、`drive/files/upload-from-url` | サーバーに外部への取得をさせられる |
 | `auth/*`、`app/*`、`miauth/*`、`i/revoke-token`、登録、パスワードの再設定、`reset-db`、`test` | プラグインが触る理由が無い |
@@ -198,7 +207,7 @@ Misskey の API への中継。tsumugi は同じ API を作り直さず、確認
 
 ## テスト
 
-- Rust: ヘッダーの検証、権限、対応表(禁止リストが呼べないこと、生成した表が定義と一致すること)、各上限(ループ、`try` で握りつぶすループ、メモリ、API の回数)、全体スイッチがオフのときの拒否、設定のインポートで値が変わらないこと、ホストの API 呼び出し(wiremock)
+- Rust: ヘッダーの検証、権限、対応表(禁止リストが呼べないこと、生成した表が定義と一致すること、紛らわしい名前の拒否)、各上限(ループ、`try` で握りつぶすループ、メモリ、API の回数)、全体スイッチがオフのときの拒否、設定のインポートで値が変わらないこと、ホストの API 呼び出し(wiremock)
 - Vitest: メニューの出し分け、設定の欄、戻り値の適用
 - 手動: デスクトップと Android エミュレーターで、追加から実行まで
 
