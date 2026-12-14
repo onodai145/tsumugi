@@ -69,7 +69,7 @@ tsumugi.action("copy", async ({ note }) => {
 | 戻り値 | 動き | 権限 | 上限 |
 |---|---|---|---|
 | `message` | 画面の通知に出す | 不要 | 500 文字 |
-| `clipboard` | Rust 側でクリップボードに書く | `clipboard:write` | 64 KiB |
+| `clipboard` | Rust 側でクリップボードに書く(`tauri-plugin-clipboard-manager`。Android も対応) | `clipboard:write` | 64 KiB |
 | `openUrl` | URL を見せて確認してから、OS のブラウザで開く。`http` / `https` だけ | `url:open` | 2048 文字 |
 | `compose` | 投稿欄の本文と CW を置き換える(`compose` の操作だけ) | 不要 | 64 KiB |
 
@@ -163,7 +163,7 @@ tsumugi.action("copy", async ({ note }) => {
 ## ビルドとライセンス
 
 - Android は bindgen(libclang と NDK の sysroot)が要る。検証では `BINDGEN_EXTRA_CLANG_ARGS_<target>` を指定した。`cargo tauri android build` で指定が要るかは未確認。`test.yml`、`release.yml`、`nightly.yml` に反映する
-- QuickJS の `LICENSE` は `rquickjs-sys` の `quickjs/` の下にあり、`rquickjs-core` と `rquickjs-sys` の直下には無い。通知の生成が拾えなければ、`licenses/supplement.json` に足す
+- ライセンス通知の追記が必須。生成の処理はパッケージの直下と `LICENSES/` しか読まないが、`rquickjs-core` と `rquickjs-sys` の直下には本文が無いので、そのままではリリースのビルドが失敗する。`licenses/supplement.json` の `rustTextOverrides` に rquickjs のリポジトリを足し、同梱の QuickJS-NG(MIT、本文は `rquickjs-sys` の `quickjs/LICENSE`)を `components` に足す
 - CLAUDE.md に、`plugin/` の説明と Android のビルド手順を足す
 
 ## テスト
