@@ -1,0 +1,21 @@
+# Issue #559 の使い捨て検証。main にはマージしない。
+[package]
+name = "plugin-engine-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+luau = ["dep:mlua"]
+quickjs = ["dep:rquickjs"]
+
+[dependencies]
+mlua = { version = "=0.12.3", features = ["luau", "async", "send"], optional = true }
+rquickjs = { version = "=0.15.0", features = ["futures"], optional = true }
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+
+# Android は同梱バインディングが無いので bindgen(libclang)で生成する。
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "=0.15.0", features = ["futures", "bindgen"], optional = true }

@@ -1,0 +1,64 @@
+# Issue #559 の使い捨て検証。main にはマージしない。
+name: spike-plugin-engine
+
+on:
+  push:
+    branches: [spike/plugin-engine]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        engine: [luau, quickjs]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/plugin-engine
+    env:
+      # tauri.conf.json の minimumSystemVersion と同じ。
+      MACOSX_DEPLOYMENT_TARGET: "10.15"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustc -vV
+      - name: build and run
+        run: cargo run --release --features ${{ matrix.engine }}
+      - name: build x86_64 (universal binary の片側)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release --features ${{ matrix.engine }} --target x86_64-apple-darwin
+
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [luau, quickjs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+      - name: Restore Android NDK symlinks
+        run: |
+          directory="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          find "$directory" -type l | while read -r link; do
+              ln -sf "$directory/$(basename "$(readlink "$link")")" "$link"
+          done
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: build 4 ABIs
+        run: |
+          out=$(spikes/plugin-engine/build-android.sh "${{ steps.setup-ndk.outputs.ndk-path }}" ${{ matrix.engine }} \
+            aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android)
+          echo "$out"
+          ! grep -q '^FAIL' <<<"$out"
