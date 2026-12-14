@@ -80,7 +80,15 @@ fn run_child(engine: &str, check: &str) -> Outcome {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 3 {
-        let (code, text) = match run_child(&args[1], &args[2]) {
+        // アプリでは tokio のワーカー(スタック 2MB)で動かすので、同じ大きさのスレッドで実行する。
+        let (engine, check) = (args[1].clone(), args[2].clone());
+        let result = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || run_child(&engine, &check))
+            .unwrap()
+            .join()
+            .unwrap_or_else(|_| Err("panicked".into()));
+        let (code, text) = match result {
             Ok(t) => (0, t),
             Err(t) => (1, t),
         };
