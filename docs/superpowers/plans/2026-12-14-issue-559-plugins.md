@@ -5257,8 +5257,8 @@ Run: `npx vitest run src/ui/settings/PluginEditor.test.ts` → FAIL
 
 - [ ] **Step 4: テストを通してコミット**
 
-Run: `pnpm check && pnpm lint && pnpm test`
-Expected: PASS。`messageRules` と `noHardcodedJapanese` も PASS。
+Run: `pnpm check && pnpm lint && pnpm test && pnpm build`
+Expected: PASS。`messageRules` と `noHardcodedJapanese` も PASS。npm の依存のライセンス検査は `pnpm build`(Vite の `thirdPartyLicenses`)でしか走らないので、依存を足したこのタスクで必ず実行する。
 
 ```bash
 git add frontend src-tauri/src/plugin/manifest.rs
@@ -5306,7 +5306,10 @@ describe("プラグインの操作(Issue #559)", () => {
   });
 
   it("ノートの ID を渡して実行し、メニューを閉じる", async () => {
-    invokeMock.mockResolvedValue({ message: null, compose: null });
+    // マウント時の翻訳可否の問い合わせには、実行結果を返さない。
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "run_plugin_action" ? { message: null, compose: null } : null),
+    );
     const onclose = vi.fn();
     const { getByText } = render(NoteMenu, { accountId: "acc1", note, onclose });
     await fireEvent.click(getByText("Do it"));
@@ -5756,7 +5759,7 @@ tsumugi.action("copy", async ({ note }) => {
 cd src-tauri && cargo +stable fmt --all --check
 CARGO_BUILD_JOBS=4 systemd-run --user --scope -q -p MemoryMax=10G -p MemoryHigh=8G cargo test
 cargo "+$(cat clippy-toolchain)" clippy --all-targets -- -D warnings
-cd ../frontend && pnpm check && pnpm lint && pnpm test
+cd ../frontend && pnpm check && pnpm lint && pnpm test && pnpm build
 ```
 
 Expected: すべて成功。件数の行だけでなく、終了コードで判定する。
