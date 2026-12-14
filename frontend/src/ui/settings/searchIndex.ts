@@ -69,6 +69,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "mcp", fieldLabel: () => t("settings_mcp_snippet"), anchorId: "field-mcp-snippet" },
   { section: "plugins", fieldLabel: () => t("settings_plugins_enable"), anchorId: "field-plugins-enabled" },
   { section: "plugins", fieldLabel: () => t("settings_plugins_add_file"), anchorId: "field-plugins-add" },
+  { section: "plugins", fieldLabel: () => t("settings_plugins_add_code"), anchorId: "field-plugins-add" },
   { section: "plugins", fieldLabel: () => t("settings_section_plugins"), anchorId: "field-plugins-list" },
   { section: "data", fieldLabel: () => t("settings_search_cache_max_notes"), anchorId: "field-data-cache-max-notes" },
   { section: "data", fieldLabel: () => t("settings_search_cache_max_days"), anchorId: "field-data-cache-max-days" },

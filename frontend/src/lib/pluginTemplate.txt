@@ -1,0 +1,9 @@
+/* @tsumugi
+{ "apiVersion": 1,
+  "id": "my-plugin", "name": "My plugin", "version": "1.0.0",
+  "api": [],
+  "actions": [{ "id": "hello", "on": "note", "label": "Say hello" }] }
+*/
+tsumugi.action("hello", async ({ note }) => {
+  return { message: note.text ?? "" };
+});

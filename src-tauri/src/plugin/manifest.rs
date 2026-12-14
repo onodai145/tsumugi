@@ -409,4 +409,11 @@ mod tests {
             Err(HeaderProblem::TooManyActions { max: 16 })
         );
     }
+
+    /// エディターの雛形は、そのまま追加できる。
+    #[test]
+    fn the_editor_template_is_valid() {
+        let m = parse(include_str!("../../../frontend/src/lib/pluginTemplate.txt")).unwrap();
+        assert_eq!(m.id, "my-plugin");
+    }
 }

@@ -6,10 +6,22 @@
   import { uiMessageText } from "../../lib/uiMessage";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "../ConfirmDialog.svelte";
+  import PluginEditor from "./PluginEditor.svelte";
+  import template from "../../lib/pluginTemplate.txt?raw";
 
   let busy = $state(false);
   let err = $state<string | null>(null);
   let removing = $state<PluginInfo | null>(null);
+  let editing = $state<{ originalId: string | null; initial: string } | null>(null);
+
+  async function edit(p: PluginInfo) {
+    err = null;
+    try {
+      editing = { originalId: p.id, initial: await unwrap(commands.getPluginSource(p.id)) };
+    } catch (e) {
+      err = String(e);
+    }
+  }
 
   onMount(() => void loadPlugins());
 
@@ -84,6 +96,13 @@
     <Button size="sm" variant="outline" disabled={busy} onclick={addFile} data-testid="plugins-add-file">
       {t("settings_plugins_add_file")}
     </Button>
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy}
+      onclick={() => (editing = { originalId: null, initial: template })}
+      data-testid="plugins-add-code">{t("settings_plugins_add_code")}</Button
+    >
   </div>
 
   <div id="field-plugins-list">
@@ -103,6 +122,14 @@
                 onchange={(e) => toggleOne(p, e)}
               />
               <span class="min-w-0 flex-1 break-words font-semibold">{p.name}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="flex-none"
+                disabled={busy}
+                onclick={() => edit(p)}
+                data-testid={`plugin-edit-${p.id}`}>{t("common_edit")}</Button
+              >
               <Button
                 size="sm"
                 variant="ghost"
@@ -147,4 +174,8 @@
     onConfirm={confirmRemove}
     onCancel={() => (removing = null)}
   />
+{/if}
+
+{#if editing}
+  <PluginEditor originalId={editing.originalId} initial={editing.initial} onclose={() => (editing = null)} />
 {/if}

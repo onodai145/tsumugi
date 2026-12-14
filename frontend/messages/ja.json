@@ -1192,5 +1192,11 @@
   "settings_plugins_perm_url": "URL を開く",
   "settings_plugins_remove_title": "プラグインの削除",
   "settings_plugins_remove_confirm": "「{{name}}」を削除します。コードと保存領域が消えます。",
-  "settings_plugins_remove_action": "削除する"
+  "settings_plugins_remove_action": "削除する",
+  "settings_plugins_add_code": "コードを書いて追加",
+  "settings_plugins_editor_new": "プラグインを追加",
+  "settings_plugins_editor_edit": "プラグインを編集",
+  "settings_plugins_editor_label": "プラグインのコード",
+  "settings_plugins_discard_confirm": "保存していない変更を破棄しますか?",
+  "settings_plugins_discard": "破棄する"
 }
