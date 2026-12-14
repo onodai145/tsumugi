@@ -853,6 +853,8 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk CARGO_BUILD_JOBS=4 systemd-run --user --s
 
 成功すれば CI のビルド手順に指定は要らない。bindgen のヘッダーが見つからずに失敗したら「要る」。どちらだったかを、このタスクの下に 1 行で書き足す(Task 15 が読む)。
 
+**結果(2026-12-14):要る。** 指定なしの `cargo tauri android build` は `rquickjs-sys` の bindgen が `__float128 is not supported on this target`(ホストの `/usr/include` を読む)で失敗し、指定ありでは APK まで通った(aarch64、16KB 整列と libc++ の検査も OK)。
+
 - [ ] **Step 6: コミット**
 
 ```bash
