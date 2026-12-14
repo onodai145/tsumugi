@@ -1,0 +1,91 @@
+// プラグイン(Issue #559)の画面側の状態。一覧はメニューの組み立てに使う。
+// 有効かどうかと権限の確認は Rust 側が行うので、ここは表示のためだけに持つ。
+import {
+  commands,
+  unwrap,
+  type PluginInfo,
+  type PluginList,
+  type PluginRunResult,
+  type PluginTarget,
+} from "./ipc";
+
+export interface PluginMenuItem {
+  /// `プラグインID/操作ID`
+  key: string;
+  pluginId: string;
+  actionId: string;
+  label: string;
+  pluginName: string;
+}
+
+export const plugins = $state<{
+  enabled: boolean;
+  list: PluginInfo[];
+  notice: { id: number; text: string; error: boolean } | null;
+  running: string[];
+}>({ enabled: false, list: [], notice: null, running: [] });
+
+let noticeId = 0;
+
+export function applyPluginList(l: PluginList): void {
+  plugins.enabled = l.enabled;
+  plugins.list = l.plugins;
+}
+
+export async function loadPlugins(): Promise<void> {
+  try {
+    applyPluginList(await unwrap(commands.getPlugins()));
+  } catch (e) {
+    console.error("failed to load plugins", e);
+  }
+}
+
+export function actionsFor(on: PluginTarget["type"]): PluginMenuItem[] {
+  if (!plugins.enabled) return [];
+  return plugins.list
+    .filter((p) => p.enabled && !p.problem)
+    .flatMap((p) =>
+      p.actions
+        .filter((a) => a.on === on)
+        .map((a) => ({
+          key: `${p.id}/${a.id}`,
+          pluginId: p.id,
+          actionId: a.id,
+          label: a.label,
+          pluginName: p.name,
+        })),
+    );
+}
+
+export function isRunning(key: string): boolean {
+  return plugins.running.includes(key);
+}
+
+export function notify(text: string, error: boolean): void {
+  plugins.notice = { id: ++noticeId, text, error };
+}
+
+export function dismissNotice(): void {
+  plugins.notice = null;
+}
+
+export async function runPlugin(
+  accountId: string,
+  item: PluginMenuItem,
+  target: PluginTarget,
+): Promise<PluginRunResult | null> {
+  if (isRunning(item.key)) return null;
+  plugins.running.push(item.key);
+  try {
+    const result = await unwrap(
+      commands.runPluginAction(accountId, item.pluginId, item.actionId, target),
+    );
+    if (result.message) notify(result.message, false);
+    return result;
+  } catch (e) {
+    notify(String(e), true);
+    return null;
+  } finally {
+    plugins.running = plugins.running.filter((k) => k !== item.key);
+  }
+}

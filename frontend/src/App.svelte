@@ -22,6 +22,8 @@
   import { Button } from "$lib/components/ui/button";
   import { setupPendingShareListener } from "./lib/pendingShare";
   import { pageOrder } from "./lib/swipeNav";
+  import PluginNotice from "./ui/PluginNotice.svelte";
+  import { loadPlugins } from "./lib/plugins.svelte";
 
   // ユーザのキー上書きを反映した実効キーマップ（設定変更で即反映）
   const keymap = $derived(buildKeymap(app.ui.keymap ?? {}));
@@ -156,6 +158,7 @@
 
   onMount(() => {
     void app.boot();
+    void loadPlugins();
     window.addEventListener("keydown", onGlobalKey);
     const stopPendingShareListener = setupPendingShareListener();
     return () => {
@@ -325,4 +328,6 @@
       </div>
     </Modal>
   {/if}
+
+  <PluginNotice />
 </div>
