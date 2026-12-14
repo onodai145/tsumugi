@@ -94,6 +94,9 @@ pub(crate) struct SettingsData {
     /// **エクスポートには含めない**。インポートでは現在の値を維持する(取り込みで同意済みにならない)。
     #[serde(default)]
     pub(crate) speech_core_terms_version: Option<String>,
+    /// プラグイン(Issue #559)。**エクスポートには含めない**。インポートでは現在の値を維持する。
+    #[serde(default)]
+    pub(crate) plugins: crate::plugin::settings::PluginsSettings,
 }
 
 /// 保存先。テスト用に `Memory`(ディスクI/Oなし)を持つ。
@@ -353,6 +356,38 @@ impl SettingsStore {
 
     pub fn save_cache_backend(&self, cfg: &CacheBackendConfig) -> Result<()> {
         self.update(|data| data.cache_backend = cfg.clone())
+    }
+
+    pub fn load_plugins(&self) -> crate::plugin::settings::PluginsSettings {
+        self.data.lock().unwrap().plugins.clone()
+    }
+
+    pub fn set_plugins_enabled(&self, enabled: bool) -> Result<()> {
+        self.update(|d| d.plugins.enabled = enabled)
+    }
+
+    pub fn put_plugin(
+        &self,
+        id: &str,
+        plugin: crate::plugin::settings::InstalledPlugin,
+    ) -> Result<()> {
+        self.update(|d| {
+            d.plugins.installed.insert(id.to_string(), plugin);
+        })
+    }
+
+    pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        self.update(|d| {
+            if let Some(p) = d.plugins.installed.get_mut(id) {
+                p.enabled = enabled;
+            }
+        })
+    }
+
+    pub fn remove_plugin(&self, id: &str) -> Result<()> {
+        self.update(|d| {
+            d.plugins.installed.remove(id);
+        })
     }
 
     pub fn load_mcp(&self) -> crate::mcp::settings::McpSettings {
@@ -895,6 +930,7 @@ pub fn migrate_from_legacy_sqlite(
             local_model_license_version: None,
             speech: Default::default(),
             speech_core_terms_version: None,
+            plugins: Default::default(),
         }),
     };
     store.save(&store.data.lock().unwrap())?;
@@ -965,6 +1001,32 @@ mod tests {
 
     use crate::domain::{ColumnKind, FilterQuery, PaneChild, SplitDirection};
     use crate::store::testutil::BrokenDisk;
+
+    #[test]
+    fn plugins_default_to_off_and_keep_their_state() {
+        use crate::plugin::settings::InstalledPlugin;
+        let s = store();
+        assert!(!s.load_plugins().enabled);
+        s.set_plugins_enabled(true).unwrap();
+        s.put_plugin(
+            "p",
+            InstalledPlugin {
+                enabled: true,
+                permissions: vec![],
+                api: vec!["notes/show".into()],
+            },
+        )
+        .unwrap();
+        s.set_plugin_enabled("p", false).unwrap();
+        s.set_plugin_enabled("unknown", true).unwrap();
+        let p = s.load_plugins();
+        assert!(p.enabled);
+        assert_eq!(p.installed.len(), 1);
+        assert!(!p.installed["p"].enabled);
+        assert_eq!(p.installed["p"].api, vec!["notes/show".to_string()]);
+        s.remove_plugin("p").unwrap();
+        assert!(s.load_plugins().installed.is_empty());
+    }
 
     fn store() -> SettingsStore {
         SettingsStore::new_in_memory()
@@ -2251,6 +2313,9 @@ mod tests {
         data.pane_layout = Some(PaneNode::new_leaf("g1"));
         data.ui.summaly_proxy_url = "https://a.example/url".into();
         data.summaly_proxy_imported = true;
+        data.plugins
+            .installed
+            .insert("p0".into(), Default::default());
         data
     }
 
@@ -2317,6 +2382,10 @@ mod tests {
             ("set_local_model_license_version", |s| {
                 s.set_local_model_license_version("v1")
             }),
+            ("set_plugins_enabled", |s| s.set_plugins_enabled(true)),
+            ("put_plugin", |s| s.put_plugin("p", Default::default())),
+            ("set_plugin_enabled", |s| s.set_plugin_enabled("p0", true)),
+            ("remove_plugin", |s| s.remove_plugin("p0")),
             ("set_speech_core_terms_version", |s| {
                 s.set_speech_core_terms_version("v1")
             }),
