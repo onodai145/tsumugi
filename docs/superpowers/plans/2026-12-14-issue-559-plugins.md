@@ -1586,4 +1586,2716 @@ git commit -m "feat(plugin): プラグインのヘッダーを検証する (#559
 
 ---
 
+### Task 5: 設定の状態とファイルの保存
+
+**Files:**
+- Create: `src-tauri/src/plugin/settings.rs`, `src-tauri/src/plugin/store.rs`
+- Modify: `src-tauri/src/plugin/mod.rs`
+- Modify: `src-tauri/src/store/settings.rs`(`SettingsData` の定義と struct literal、更新メソッド、`update_ops`)
+- Modify: `src-tauri/src/store/settings_transfer.rs`(`plan_import` の `SettingsData`)
+
+**Interfaces:**
+- Consumes: `manifest::{PluginPermission, valid_id}`、`engine::Cancel`
+- Produces:
+  - `plugin::settings::PluginsSettings { enabled: bool, installed: BTreeMap<String, InstalledPlugin> }`(`Default`)
+  - `plugin::settings::InstalledPlugin { enabled: bool, permissions: Vec<PluginPermission>, api: Vec<String> }`(`permissions` / `api` は承認した範囲)
+  - `SettingsStore::load_plugins(&self) -> PluginsSettings`
+  - `SettingsStore::set_plugins_enabled(&self, enabled: bool) -> Result<()>`
+  - `SettingsStore::put_plugin(&self, id: &str, plugin: InstalledPlugin) -> Result<()>`
+  - `SettingsStore::set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<()>`(無い `id` は何もしない)
+  - `SettingsStore::remove_plugin(&self, id: &str) -> Result<()>`
+  - `plugin::store::PluginFiles::new(dir: PathBuf)`、`read_source(id) -> io::Result<String>`、`write_source(id, source) -> io::Result<()>`、`remove(id) -> io::Result<()>`、`storage_get(id, key) -> Result<serde_json::Value, String>`、`storage_set(id, key, value, &Cancel) -> Result<(), String>`
+
+- [ ] **Step 1: `store.rs` の失敗するテストを書く**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn files() -> PluginFiles {
+        PluginFiles::new(
+            std::env::temp_dir().join(format!("tsumugi-plugin-test-{}", uuid::Uuid::new_v4())),
+        )
+    }
+
+    #[test]
+    fn source_round_trip_and_remove() {
+        let f = files();
+        f.write_source("a", "one").unwrap();
+        f.write_source("a", "two").unwrap();
+        assert_eq!(f.read_source("a").unwrap(), "two");
+        f.storage_set("a", "k", json!(1), &Cancel::default())
+            .unwrap();
+        f.remove("a").unwrap();
+        assert!(f.read_source("a").is_err());
+        assert_eq!(f.storage_get("a", "k").unwrap(), json!(null));
+        f.remove("a").unwrap();
+    }
+
+    #[test]
+    fn storage_keeps_values_per_plugin() {
+        let f = files();
+        let c = Cancel::default();
+        f.storage_set("a", "k", json!({ "n": 1 }), &c).unwrap();
+        f.storage_set("b", "k", json!(2), &c).unwrap();
+        assert_eq!(f.storage_get("a", "k").unwrap(), json!({ "n": 1 }));
+        assert_eq!(f.storage_get("a", "none").unwrap(), json!(null));
+    }
+
+    #[test]
+    fn storage_is_limited_and_keeps_the_old_value_on_failure() {
+        let f = files();
+        let c = Cancel::default();
+        f.storage_set("a", "k", json!("small"), &c).unwrap();
+        assert!(f
+            .storage_set("a", "k", json!("x".repeat(MAX_STORAGE_BYTES)), &c)
+            .is_err());
+        assert_eq!(f.storage_get("a", "k").unwrap(), json!("small"));
+    }
+
+    /// 削除したプラグインの、実行中だった呼び出しがファイルを作り直さない。
+    #[test]
+    fn a_cancelled_run_cannot_write_storage() {
+        let f = files();
+        let c = Cancel::default();
+        c.cancel();
+        assert!(f.storage_set("a", "k", json!(1), &c).is_err());
+        assert_eq!(f.storage_get("a", "k").unwrap(), json!(null));
+    }
+
+    #[test]
+    fn rejects_ids_that_leave_the_directory() {
+        let f = files();
+        for id in ["../a", "a/b", "", ".."] {
+            assert!(f.write_source(id, "x").is_err(), "{id:?}");
+            assert!(f.read_source(id).is_err(), "{id:?}");
+            assert!(f.remove(id).is_err(), "{id:?}");
+        }
+    }
+}
+```
+
+- [ ] **Step 2: `settings.rs` と `store.rs` を実装する**
+
+`settings.rs`:
+
+```rust
+//! プラグインの状態(Issue #559)。`SettingsData.plugins` に置く。
+//! **エクスポートには含めない**。インポートでは現在の値を維持する(取り込みで追加や有効化をしない)。
+
+use super::manifest::PluginPermission;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginsSettings {
+    /// 実験的機能の全体スイッチ。既定はオフ。
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub installed: BTreeMap<String, InstalledPlugin>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledPlugin {
+    #[serde(default)]
+    pub enabled: bool,
+    /// 利用者が承認した端末の権限。
+    #[serde(default)]
+    pub permissions: Vec<PluginPermission>,
+    /// 利用者が承認した API。
+    #[serde(default)]
+    pub api: Vec<String>,
+}
+```
+
+`store.rs`:
+
+```rust
+//! プラグインのコードと保存領域のファイル(Issue #559)。`<dir>/<id>.js` と `<dir>/<id>.storage.json`。
+
+use super::engine::Cancel;
+use super::manifest::valid_id;
+use serde_json::{Map, Value};
+use std::io;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub const MAX_STORAGE_BYTES: usize = 64 * 1024;
+
+pub struct PluginFiles {
+    dir: PathBuf,
+    /// 保存領域の読み書きと削除を直列にする。
+    lock: Mutex<()>,
+}
+
+impl PluginFiles {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn path(&self, id: &str, suffix: &str) -> io::Result<PathBuf> {
+        if !valid_id(id) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad plugin id"));
+        }
+        Ok(self.dir.join(format!("{id}.{suffix}")))
+    }
+
+    /// 途中で切れたファイルが残らないように、別名に書いてから置き換える。
+    fn replace(&self, path: PathBuf, bytes: &[u8]) -> io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    pub fn read_source(&self, id: &str) -> io::Result<String> {
+        std::fs::read_to_string(self.path(id, "js")?)
+    }
+
+    pub fn write_source(&self, id: &str, source: &str) -> io::Result<()> {
+        let path = self.path(id, "js")?;
+        self.replace(path, source.as_bytes())
+    }
+
+    pub fn remove(&self, id: &str) -> io::Result<()> {
+        let paths = [self.path(id, "js")?, self.path(id, "storage.json")?];
+        let _guard = self.lock.lock().unwrap();
+        for path in paths {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn load_storage(&self, id: &str) -> Result<Map<String, Value>, String> {
+        let path = self.path(id, "storage.json").map_err(|e| e.to_string())?;
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn storage_get(&self, id: &str, key: &str) -> Result<Value, String> {
+        let _guard = self.lock.lock().unwrap();
+        Ok(self.load_storage(id)?.remove(key).unwrap_or(Value::Null))
+    }
+
+    pub fn storage_set(
+        &self,
+        id: &str,
+        key: &str,
+        value: Value,
+        cancel: &Cancel,
+    ) -> Result<(), String> {
+        let _guard = self.lock.lock().unwrap();
+        // ロックを取ってから確かめる: 中断(無効化・削除)の後に書いて、消したファイルを作り直さない。
+        if cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let mut map = self.load_storage(id)?;
+        map.insert(key.to_string(), value);
+        let bytes = serde_json::to_vec(&map).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_STORAGE_BYTES {
+            return Err("storage limit exceeded".into());
+        }
+        let path = self.path(id, "storage.json").map_err(|e| e.to_string())?;
+        self.replace(path, &bytes).map_err(|e| e.to_string())
+    }
+}
+```
+
+`mod.rs` に `pub mod settings;` と `pub mod store;` を足す。
+
+Run: `cargo test --lib plugin::store` → PASS
+
+- [ ] **Step 3: `SettingsData` に足すテストを書く**
+
+`src-tauri/src/store/settings.rs` の `mod tests` に足す。
+
+```rust
+    #[test]
+    fn plugins_default_to_off_and_keep_their_state() {
+        use crate::plugin::settings::InstalledPlugin;
+        let s = store();
+        assert!(!s.load_plugins().enabled);
+        s.set_plugins_enabled(true).unwrap();
+        s.put_plugin(
+            "p",
+            InstalledPlugin {
+                enabled: true,
+                permissions: vec![],
+                api: vec!["notes/show".into()],
+            },
+        )
+        .unwrap();
+        s.set_plugin_enabled("p", false).unwrap();
+        s.set_plugin_enabled("unknown", true).unwrap();
+        let p = s.load_plugins();
+        assert!(p.enabled);
+        assert_eq!(p.installed.len(), 1);
+        assert!(!p.installed["p"].enabled);
+        assert_eq!(p.installed["p"].api, vec!["notes/show".to_string()]);
+        s.remove_plugin("p").unwrap();
+        assert!(s.load_plugins().installed.is_empty());
+    }
+```
+
+同じモジュールの `update_ops()` の `vec!` に足す。
+
+```rust
+            ("set_plugins_enabled", |s| s.set_plugins_enabled(true)),
+            ("put_plugin", |s| s.put_plugin("p", Default::default())),
+            ("set_plugin_enabled", |s| s.set_plugin_enabled("p0", true)),
+            ("remove_plugin", |s| s.remove_plugin("p0")),
+```
+
+`update_ops` を使うテストは、初期データに対象があることを前提にしうる。`cargo test --lib store::settings` が落ちた場合は、そのテストの初期データに `p0` を足す(`put_plugin("p0", Default::default())`)。
+
+`src-tauri/src/store/settings_transfer.rs` の `mod tests` に足す。テストで使っている `plan_import` の呼び出し方は、同じファイルの `mcp` を引き継ぐテストと同じにする。
+
+```rust
+    /// 他人の設定ファイルを読み込んでも、プラグインの追加も有効化も起きない。
+    #[test]
+    fn import_keeps_the_current_plugins() {
+        let mut current = settings_data();
+        current.plugins.enabled = true;
+        current
+            .plugins
+            .installed
+            .insert("mine".into(), Default::default());
+        let plan = plan_import(&current, empty_data()).unwrap();
+        assert_eq!(plan.data.plugins, current.plugins);
+        let file = build_export(&current, "1.0.0", "2026-12-14T00:00:00Z");
+        assert!(!serde_json::to_string(&file).unwrap().contains("plugins"));
+    }
+```
+
+`plan_import` の引数の形が違う場合は、実際のシグネチャに合わせる(確かめる内容は変えない)。
+
+- [ ] **Step 4: 実装する**
+
+`SettingsData` に、`speech_core_terms_version` の次の項目として足す。
+
+```rust
+    /// プラグイン(Issue #559)。**エクスポートには含めない**。インポートでは現在の値を維持する。
+    #[serde(default)]
+    pub(crate) plugins: crate::plugin::settings::PluginsSettings,
+```
+
+コンパイラが指摘する `SettingsData { .. }` の literal に `plugins: Default::default(),` を足す。`plan_import` の literal には `plugins: current.plugins.clone(),` を足す。
+
+`SettingsStore` の `load_mcp` の近くに足す。
+
+```rust
+    pub fn load_plugins(&self) -> crate::plugin::settings::PluginsSettings {
+        self.data.lock().unwrap().plugins.clone()
+    }
+
+    pub fn set_plugins_enabled(&self, enabled: bool) -> Result<()> {
+        self.update(|d| d.plugins.enabled = enabled)
+    }
+
+    pub fn put_plugin(
+        &self,
+        id: &str,
+        plugin: crate::plugin::settings::InstalledPlugin,
+    ) -> Result<()> {
+        self.update(|d| {
+            d.plugins.installed.insert(id.to_string(), plugin);
+        })
+    }
+
+    pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        self.update(|d| {
+            if let Some(p) = d.plugins.installed.get_mut(id) {
+                p.enabled = enabled;
+            }
+        })
+    }
+
+    pub fn remove_plugin(&self, id: &str) -> Result<()> {
+        self.update(|d| {
+            d.plugins.installed.remove(id);
+        })
+    }
+```
+
+- [ ] **Step 5: テストを通してコミット**
+
+Run: `cargo test --lib store:: && cargo test --lib plugin::`
+Expected: PASS
+
+```bash
+cd src-tauri && cargo +stable fmt --all && cd ..
+git add src-tauri/src
+git commit -m "feat(plugin): プラグインの状態とファイルを保存する (#559)"
+```
+
+---
+
+### Task 6: API の中継(`PluginHost`)と入力の形
+
+**Files:**
+- Modify: `src-tauri/src/api/client.rs`(`post_limited` を足す)
+- Create: `src-tauri/src/plugin/host.rs`, `src-tauri/src/plugin/dto.rs`
+- Modify: `src-tauri/src/plugin/mod.rs`
+
+**Interfaces:**
+- Consumes: `engine::{Host, HostFuture, Cancel}`、`endpoints::{lookup, Access, Endpoint}`、`store::PluginFiles`、`api::MisskeyClient`
+- Produces:
+  - `MisskeyClient::post_limited(&self, endpoint: &str, body: &serde_json::Value, max: usize) -> Result<serde_json::Value>`
+  - `host::MAX_RESPONSE_BYTES: usize`(1 MiB)
+  - `host::PluginHost::new(client: MisskeyClient, io: tokio::runtime::Handle, files: Arc<PluginFiles>, plugin_id: String, allowed: HashSet<String>, cancel: Cancel) -> Self`(`Host` を実装)
+  - `dto::note_input(raw: Value, host: &str) -> serde_json::Result<Value>`、`dto::user_input(raw: Value, host: &str) -> serde_json::Result<Value>`(それぞれ `PluginNote` / `PluginUser` の JSON)
+
+I/O は `io`(アプリのランタイム)で行う。プラグインのスレッドのランタイムで接続を作ると、接続を駆動するタスクが次の呼び出しまで止まる。
+
+- [ ] **Step 1: `post_limited` の失敗するテストを書く**
+
+`api/client.rs` の `mod tests` に足す。
+
+```rust
+    #[tokio::test]
+    async fn post_limited_returns_raw_json_and_refuses_large_bodies() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/small"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "x": 1 })))
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/large"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!("y".repeat(200))))
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/empty"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&mock)
+            .await;
+
+        let c = MisskeyClient::new_with_api_base(reqwest::Client::new(), mock.uri(), None);
+        let body = json!({});
+        assert_eq!(
+            c.post_limited("small", &body, 100).await.unwrap(),
+            json!({ "x": 1 })
+        );
+        assert_eq!(
+            c.post_limited("empty", &body, 100).await.unwrap(),
+            Value::Null
+        );
+        assert!(matches!(
+            c.post_limited("large", &body, 100).await,
+            Err(Error::Api(m)) if m.contains("too large")
+        ));
+    }
+```
+
+- [ ] **Step 2: `post_limited` を実装する**
+
+`post` の次に足す。
+
+```rust
+    /// `post` と同じだが、応答を `max` バイトまでしか読まず、JSON のまま返す(プラグインの中継、Issue #559)。
+    pub async fn post_limited(&self, endpoint: &str, body: &Value, max: usize) -> Result<Value> {
+        let value = self.build_body(body)?;
+        let url = format!("{}/{}", self.api_base, endpoint.trim_start_matches('/'));
+        let started = std::time::Instant::now();
+        let mut resp = self.http.post(&url).json(&value).send().await?;
+        let status = resp.status();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if bytes.len() + chunk.len() > max {
+                return Err(Error::Api(format!("{endpoint}: response too large")));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        log::debug!(
+            target: "api",
+            "[{}] {endpoint} -> {status} ({} bytes, {}ms)",
+            self.host,
+            bytes.len(),
+            started.elapsed().as_millis()
+        );
+        if status.is_success() {
+            if bytes.is_empty() {
+                return Ok(Value::Null);
+            }
+            return Ok(serde_json::from_slice(&bytes)?);
+        }
+        Err(Self::map_error(
+            endpoint,
+            status,
+            String::from_utf8(bytes).ok(),
+        ))
+    }
+```
+
+Run: `cargo test --lib api::client` → PASS
+
+- [ ] **Step 3: `host.rs` の失敗するテストを書く**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn host(uri: String, allowed: &[&str], cancel: Cancel) -> PluginHost {
+        let files = Arc::new(PluginFiles::new(
+            std::env::temp_dir().join(format!("tsumugi-plugin-test-{}", uuid::Uuid::new_v4())),
+        ));
+        PluginHost::new(
+            MisskeyClient::new_with_api_base(reqwest::Client::new(), uri, Some("secret".into())),
+            tokio::runtime::Handle::current(),
+            files,
+            "p".into(),
+            allowed.iter().map(|s| s.to_string()).collect(),
+            cancel,
+        )
+    }
+
+    async fn call(h: &PluginHost, endpoint: &str, params: Value) -> Value {
+        serde_json::from_str(&h.api(endpoint.into(), params.to_string()).await).unwrap()
+    }
+
+    async fn server() -> MockServer {
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "done": true })))
+            .mount(&mock)
+            .await;
+        mock
+    }
+
+    #[tokio::test]
+    async fn relays_with_the_account_token_and_ignores_a_script_token() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["notes/show"], Cancel::default());
+        let r = call(&h, "notes/show", json!({ "noteId": "n", "i": "other" })).await;
+        assert_eq!(r, json!({ "ok": { "done": true } }));
+        let sent: Value =
+            serde_json::from_slice(&mock.received_requests().await.unwrap()[0].body).unwrap();
+        assert_eq!(sent, json!({ "noteId": "n", "i": "secret" }));
+    }
+
+    #[tokio::test]
+    async fn refuses_what_was_not_declared_or_is_not_an_exact_name() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["notes/show", "i/webhooks/create"], Cancel::default());
+        for name in [
+            "notes/delete",
+            "/notes/show",
+            "notes/../notes/show",
+            "i/webhooks/create",
+        ] {
+            assert!(call(&h, name, json!({})).await.get("err").is_some(), "{name}");
+        }
+        assert!(call(&h, "notes/show", json!([1])).await.get("err").is_some());
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn posting_requires_a_visibility() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["notes/create"], Cancel::default());
+        assert!(call(&h, "notes/create", json!({ "text": "x" }))
+            .await
+            .get("err")
+            .is_some());
+        assert!(mock.received_requests().await.unwrap().is_empty());
+        let ok = call(&h, "notes/create", json!({ "text": "x", "visibility": "home" })).await;
+        assert!(ok.get("ok").is_some());
+    }
+
+    #[tokio::test]
+    async fn counts_calls_and_writes() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["notes/show", "clips/add-note"], Cancel::default());
+        for _ in 0..3 {
+            assert!(call(&h, "clips/add-note", json!({})).await.get("ok").is_some());
+        }
+        assert!(!h.call_limit_hit());
+        assert!(call(&h, "clips/add-note", json!({})).await.get("err").is_some());
+        assert!(h.call_limit_hit());
+
+        let h = host(mock.uri(), &["notes/show"], Cancel::default());
+        for _ in 0..10 {
+            assert!(call(&h, "notes/show", json!({})).await.get("ok").is_some());
+        }
+        assert!(call(&h, "notes/show", json!({})).await.get("err").is_some());
+        assert!(h.call_limit_hit());
+        assert_eq!(mock.received_requests().await.unwrap().len(), 13);
+    }
+
+    #[tokio::test]
+    async fn api_failures_come_back_as_errors_without_the_token() {
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/notes/show"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(
+                json!({ "error": { "code": "NO_SUCH_NOTE", "message": "nope" } }),
+            ))
+            .mount(&mock)
+            .await;
+        let h = host(mock.uri(), &["notes/show"], Cancel::default());
+        let r = call(&h, "notes/show", json!({})).await.to_string();
+        assert!(r.contains("NO_SUCH_NOTE"), "{r}");
+        assert!(!r.contains("secret"), "{r}");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_run_sends_nothing() {
+        let mock = server().await;
+        let cancel = Cancel::default();
+        let h = host(mock.uri(), &["notes/show"], cancel.clone());
+        cancel.cancel();
+        assert!(call(&h, "notes/show", json!({})).await.get("err").is_some());
+        assert!(h.storage_set("k".into(), "1".into()).contains("err"));
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+}
+```
+
+- [ ] **Step 4: `host.rs` を実装する**
+
+```rust
+//! スクリプトの API 呼び出しと保存領域(Issue #559)。権限と回数はここで確かめる。
+//! トークンは `MisskeyClient` の中にあり、スクリプトには渡らない。
+
+use super::endpoints::{self, Access, Endpoint};
+use super::engine::{Cancel, Host, HostFuture};
+use super::store::PluginFiles;
+use crate::api::MisskeyClient;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_CALLS: u32 = 10;
+const MAX_WRITES: u32 = 3;
+
+pub struct PluginHost {
+    client: MisskeyClient,
+    /// 通信はアプリのランタイムで行う(プラグインのスレッドのランタイムは、実行中しか進まない)。
+    io: tokio::runtime::Handle,
+    files: Arc<PluginFiles>,
+    plugin_id: String,
+    /// ヘッダーにあって、利用者が承認した API。
+    allowed: HashSet<String>,
+    cancel: Cancel,
+    /// (全体, 書き込み)
+    calls: Mutex<(u32, u32)>,
+    limit_hit: AtomicBool,
+}
+
+impl PluginHost {
+    pub fn new(
+        client: MisskeyClient,
+        io: tokio::runtime::Handle,
+        files: Arc<PluginFiles>,
+        plugin_id: String,
+        allowed: HashSet<String>,
+        cancel: Cancel,
+    ) -> Self {
+        Self {
+            client,
+            io,
+            files,
+            plugin_id,
+            allowed,
+            cancel,
+            calls: Mutex::new((0, 0)),
+            limit_hit: AtomicBool::new(false),
+        }
+    }
+
+    fn prepare(&self, name: &str, params: &str) -> Result<(Endpoint, Value), String> {
+        if self.cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let endpoint = endpoints::lookup(name)
+            .filter(|e| self.allowed.contains(e.name))
+            .ok_or_else(|| format!("API is not declared: {name}"))?;
+        let mut body: Value = serde_json::from_str(params).map_err(|e| e.to_string())?;
+        let map = body
+            .as_object_mut()
+            .ok_or("params must be an object".to_string())?;
+        map.remove("i");
+        if endpoint.name == "notes/create" && !map.get("visibility").is_some_and(Value::is_string) {
+            return Err("notes/create needs visibility".into());
+        }
+        let write = endpoint.access == Access::Write;
+        let mut calls = self.calls.lock().unwrap();
+        if calls.0 >= MAX_CALLS || (write && calls.1 >= MAX_WRITES) {
+            self.limit_hit.store(true, Ordering::SeqCst);
+            return Err("API call limit exceeded".into());
+        }
+        calls.0 += 1;
+        calls.1 += u32::from(write);
+        Ok((endpoint, body))
+    }
+}
+
+fn envelope(result: Result<Value, String>) -> String {
+    match result {
+        Ok(v) => json!({ "ok": v }),
+        Err(e) => json!({ "err": e }),
+    }
+    .to_string()
+}
+
+impl Host for PluginHost {
+    fn api(&self, endpoint: String, params: String) -> HostFuture {
+        let prepared = self.prepare(&endpoint, &params);
+        let client = self.client.clone();
+        let io = self.io.clone();
+        Box::pin(async move {
+            let result = match prepared {
+                Ok((endpoint, body)) => io
+                    .spawn(async move {
+                        client
+                            .post_limited(endpoint.name, &body, MAX_RESPONSE_BYTES)
+                            .await
+                    })
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r.map_err(|e| e.to_string())),
+                Err(e) => Err(e),
+            };
+            envelope(result)
+        })
+    }
+
+    fn storage_get(&self, key: String) -> String {
+        envelope(self.files.storage_get(&self.plugin_id, &key))
+    }
+
+    fn storage_set(&self, key: String, value: String) -> String {
+        let result = serde_json::from_str(&value)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                self.files
+                    .storage_set(&self.plugin_id, &key, v, &self.cancel)
+            });
+        envelope(result.map(|()| Value::Null))
+    }
+
+    fn call_limit_hit(&self) -> bool {
+        self.limit_hit.load(Ordering::SeqCst)
+    }
+}
+```
+
+`mod.rs` に `pub mod dto;` `pub mod host;` を足す。
+
+- [ ] **Step 5: `dto.rs`(テストが先)**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn raw_note() -> Value {
+        json!({
+            "id": "n1", "createdAt": "2026-12-14T00:00:00.000Z", "text": "hi", "cw": null,
+            "visibility": "followers", "localOnly": true, "replyId": null, "renoteId": "n0",
+            "renote": {
+                "id": "n0", "createdAt": "2026-12-13T00:00:00.000Z", "text": "base",
+                "visibility": "public",
+                "user": { "id": "u2", "username": "b", "host": "remote.example", "name": "B" },
+                "renote": { "id": "deeper" }
+            },
+            "tags": ["t"],
+            "files": [{ "url": "https://f/1.png", "name": "1.png", "type": "image/png",
+                        "isSensitive": true, "md5": "x" }],
+            "user": { "id": "u1", "username": "a", "host": null, "name": null, "email": "x@y" },
+            "myReaction": "👍", "reactions": { "👍": 1 }
+        })
+    }
+
+    #[test]
+    fn note_keeps_only_the_listed_fields() {
+        let v = note_input(raw_note(), "home.example").unwrap();
+        assert_eq!(v["url"], "https://home.example/notes/n1");
+        assert_eq!(v["createdAt"], "2026-12-14T00:00:00.000Z");
+        assert_eq!(v["visibility"], "followers");
+        assert_eq!(v["localOnly"], true);
+        assert_eq!(v["files"][0]["type"], "image/png");
+        assert_eq!(v["files"][0]["isSensitive"], true);
+        assert_eq!(v["user"]["url"], "https://home.example/@a");
+        assert_eq!(v["renote"]["url"], "https://home.example/notes/n0");
+        assert_eq!(
+            v["renote"]["user"]["url"],
+            "https://home.example/@b@remote.example"
+        );
+        assert!(v["renote"].get("renote").is_none_or(Value::is_null));
+        for gone in ["myReaction", "reactions"] {
+            assert!(v.get(gone).is_none(), "{gone}");
+        }
+        assert!(v["user"].get("email").is_none());
+        assert!(v["files"][0].get("md5").is_none());
+    }
+
+    #[test]
+    fn user_keeps_only_the_listed_fields() {
+        let v = user_input(
+            json!({ "id": "u1", "username": "a", "host": null, "name": "A", "email": "x@y" }),
+            "home.example",
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({ "id": "u1", "username": "a", "host": null, "name": "A",
+                    "url": "https://home.example/@a" })
+        );
+    }
+}
+```
+
+実装(テストの上):
+
+```rust
+//! スクリプトに渡すノートとユーザー(Issue #559)。Misskey の API の応答の一部で、
+//! ここに挙げた項目だけを詰め替える。tsumugi が足すのは `url` だけ。
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUser {
+    id: String,
+    username: String,
+    host: Option<String>,
+    name: Option<String>,
+    #[serde(skip_deserializing)]
+    url: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginFile {
+    url: Option<String>,
+    name: String,
+    #[serde(rename = "type")]
+    mime: String,
+    #[serde(default)]
+    is_sensitive: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginNote {
+    id: String,
+    created_at: String,
+    text: Option<String>,
+    cw: Option<String>,
+    visibility: String,
+    #[serde(default)]
+    local_only: bool,
+    reply_id: Option<String>,
+    renote_id: Option<String>,
+    renote: Option<Box<PluginNote>>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    files: Vec<PluginFile>,
+    user: PluginUser,
+    #[serde(skip_deserializing)]
+    url: String,
+}
+
+fn fill_user(user: &mut PluginUser, host: &str) {
+    let remote = user
+        .host
+        .as_ref()
+        .map(|h| format!("@{h}"))
+        .unwrap_or_default();
+    user.url = format!("https://{host}/@{}{remote}", user.username);
+}
+
+fn fill_note(note: &mut PluginNote, host: &str) {
+    note.url = format!("https://{host}/notes/{}", note.id);
+    fill_user(&mut note.user, host);
+}
+
+pub fn note_input(raw: Value, host: &str) -> serde_json::Result<Value> {
+    let mut raw = raw;
+    // 引用・リノート先は 1 階層だけ。
+    if let Some(renote) = raw.get_mut("renote").and_then(Value::as_object_mut) {
+        renote.remove("renote");
+    }
+    let mut note: PluginNote = serde_json::from_value(raw)?;
+    fill_note(&mut note, host);
+    if let Some(renote) = note.renote.as_mut() {
+        fill_note(renote, host);
+    }
+    serde_json::to_value(note)
+}
+
+pub fn user_input(raw: Value, host: &str) -> serde_json::Result<Value> {
+    let mut user: PluginUser = serde_json::from_value(raw)?;
+    fill_user(&mut user, host);
+    serde_json::to_value(user)
+}
+```
+
+- [ ] **Step 6: テストを通してコミット**
+
+Run: `cargo test --lib plugin::host plugin::dto api::client`(フィルタを分けて 3 回実行してよい)
+Expected: PASS
+
+```bash
+cd src-tauri && cargo +stable fmt --all && cd ..
+git add src-tauri/src
+git commit -m "feat(plugin): 権限を確かめて Misskey の API を中継する (#559)"
+```
+
+---
+
+### Task 7: 専用スレッドと待ち行列
+
+**Files:**
+- Create: `src-tauri/src/plugin/runtime.rs`
+- Modify: `src-tauri/src/plugin/mod.rs`(`pub mod runtime;`)
+
+**Interfaces:**
+- Consumes: `engine::{execute, Cancel, Host, Limits, RunError}`、`testutil::FakeHost`
+- Produces:
+  - `runtime::PluginRuntime`(`Default`)
+  - `PluginRuntime::register(&self, plugin_id: &str) -> Ticket`(`Ticket { pub cancel: Cancel }`。drop で登録を外す)
+  - `PluginRuntime::cancel_plugin(&self, plugin_id: &str)`、`cancel_all(&self)`
+  - `PluginRuntime::run(&self, ticket: &Ticket, code: String, action_id: String, input: String, host: Arc<dyn Host>, limits: Limits) -> Result<String, RunError>`(future は `Send`)
+
+呼ぶ側は、**先に `register` してから**設定(有効かどうか)を読む。無効化は、設定を書いてから中断する。こうすると、どちらが先でも、無効にしたプラグインは走らない。
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::testutil::FakeHost;
+
+    fn code(body: &str) -> String {
+        format!("tsumugi.action('a', async () => {{ {body} }});")
+    }
+
+    fn start(
+        rt: &Arc<PluginRuntime>,
+        plugin: &str,
+        body: &str,
+        host: Arc<FakeHost>,
+    ) -> tokio::task::JoinHandle<Result<String, RunError>> {
+        let ticket = rt.register(plugin);
+        let rt = rt.clone();
+        let code = code(body);
+        tokio::spawn(async move {
+            rt.run(&ticket, code, "a".into(), "{}".into(), host, Limits::default())
+                .await
+        })
+    }
+
+    async fn settle() {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn runs_on_its_own_thread_and_keeps_no_state() {
+        let rt = Arc::new(PluginRuntime::default());
+        let host = Arc::new(FakeHost::default());
+        for _ in 0..2 {
+            let r = start(
+                &rt,
+                "p",
+                "globalThis.n = (globalThis.n ?? 0) + 1; return { message: String(n) }",
+                host.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(r.unwrap(), r#"{"message":"1"}"#);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_when_the_queue_is_full() {
+        let rt = Arc::new(PluginRuntime::default());
+        let host = Arc::new(FakeHost::default());
+        let running = start(&rt, "p", "await tsumugi.api('hang')", host.clone());
+        settle().await;
+        let waiting: Vec<_> = (0..4)
+            .map(|_| start(&rt, "p", "return {}", host.clone()))
+            .collect();
+        settle().await;
+        let over = start(&rt, "p", "return {}", host.clone()).await.unwrap();
+        assert_eq!(over, Err(RunError::Busy));
+        rt.cancel_all();
+        assert_eq!(running.await.unwrap(), Err(RunError::Cancelled));
+        for job in waiting {
+            assert_eq!(job.await.unwrap(), Err(RunError::Cancelled));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_one_plugin_leaves_the_others() {
+        let rt = Arc::new(PluginRuntime::default());
+        let host = Arc::new(FakeHost::default());
+        let a = start(&rt, "a", "await tsumugi.api('hang')", host.clone());
+        settle().await;
+        let b = start(&rt, "b", "return {}", host.clone());
+        rt.cancel_plugin("a");
+        assert_eq!(a.await.unwrap(), Err(RunError::Cancelled));
+        assert_eq!(b.await.unwrap(), Ok("{}".into()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn survives_a_panic_in_a_run() {
+        let rt = Arc::new(PluginRuntime::default());
+        let host = Arc::new(FakeHost::default());
+        let r = start(&rt, "p", "await tsumugi.api('panic')", host.clone())
+            .await
+            .unwrap();
+        assert_eq!(r, Err(RunError::Panicked));
+        let r = start(&rt, "p", "return {}", host.clone()).await.unwrap();
+        assert_eq!(r, Ok("{}".into()));
+    }
+}
+```
+
+`mod.rs` に `pub mod runtime;` を足し、`cargo test --lib plugin::runtime` が失敗することを確かめる。
+
+- [ ] **Step 2: 実装する**
+
+```rust
+//! プラグインを実行する専用スレッド(Issue #559)。`rquickjs` の future は `Send` でないので、
+//! current_thread の tokio ランタイムを持つスレッドで、1 件ずつ順に実行する。
+
+use super::engine::{self, Cancel, Host, Limits, RunError};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, oneshot};
+
+/// 実行中の 1 件のほかに、待てる件数。
+const QUEUE: usize = 4;
+
+struct Job {
+    code: String,
+    action_id: String,
+    input: String,
+    host: Arc<dyn Host>,
+    limits: Limits,
+    cancel: Cancel,
+    reply: oneshot::Sender<Result<String, RunError>>,
+}
+
+type Tickets = Arc<Mutex<Vec<(u64, String, Cancel)>>>;
+
+/// 1 回の呼び出しの登録。持っている間は、プラグインの無効化で中断できる。
+pub struct Ticket {
+    id: u64,
+    tickets: Tickets,
+    pub cancel: Cancel,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.tickets
+            .lock()
+            .unwrap()
+            .retain(|(id, _, _)| *id != self.id);
+    }
+}
+
+/// スレッドは、最初の呼び出しまで立てない。
+#[derive(Default)]
+pub struct PluginRuntime {
+    tx: Mutex<Option<mpsc::Sender<Job>>>,
+    tickets: Tickets,
+    next: AtomicU64,
+}
+
+impl PluginRuntime {
+    pub fn register(&self, plugin_id: &str) -> Ticket {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let cancel = Cancel::default();
+        self.tickets
+            .lock()
+            .unwrap()
+            .push((id, plugin_id.to_string(), cancel.clone()));
+        Ticket {
+            id,
+            tickets: self.tickets.clone(),
+            cancel,
+        }
+    }
+
+    pub fn cancel_plugin(&self, plugin_id: &str) {
+        for (_, p, cancel) in self.tickets.lock().unwrap().iter() {
+            if p == plugin_id {
+                cancel.cancel();
+            }
+        }
+    }
+
+    pub fn cancel_all(&self) {
+        for (_, _, cancel) in self.tickets.lock().unwrap().iter() {
+            cancel.cancel();
+        }
+    }
+
+    pub async fn run(
+        &self,
+        ticket: &Ticket,
+        code: String,
+        action_id: String,
+        input: String,
+        host: Arc<dyn Host>,
+        limits: Limits,
+    ) -> Result<String, RunError> {
+        let (reply, result) = oneshot::channel();
+        self.send(Job {
+            code,
+            action_id,
+            input,
+            host,
+            limits,
+            cancel: ticket.cancel.clone(),
+            reply,
+        })?;
+        result.await.unwrap_or(Err(RunError::Panicked))
+    }
+
+    fn send(&self, job: Job) -> Result<(), RunError> {
+        let mut tx = self.tx.lock().unwrap();
+        let job = match tx.as_ref().map(|tx| tx.try_send(job)) {
+            Some(Ok(())) => return Ok(()),
+            Some(Err(mpsc::error::TrySendError::Full(_))) => return Err(RunError::Busy),
+            // スレッドが終わっていたら、立て直す。
+            Some(Err(mpsc::error::TrySendError::Closed(job))) => job,
+            None => job,
+        };
+        let new = spawn_worker().map_err(|e| {
+            log::error!("plugin: failed to start the worker: {e}");
+            RunError::Panicked
+        })?;
+        new.try_send(job).map_err(|_| RunError::Busy)?;
+        *tx = Some(new);
+        Ok(())
+    }
+}
+
+fn spawn_worker() -> std::io::Result<mpsc::Sender<Job>> {
+    let (tx, mut rx) = mpsc::channel::<Job>(QUEUE);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    std::thread::Builder::new()
+        .name("tsumugi-plugin".into())
+        .spawn(move || {
+            while let Some(job) = rx.blocking_recv() {
+                // 1 件の panic でスレッドを落とさない。
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    runtime.block_on(engine::execute(
+                        job.code,
+                        job.action_id,
+                        job.input,
+                        job.host,
+                        job.limits,
+                        job.cancel,
+                    ))
+                }))
+                .unwrap_or_else(|_| {
+                    log::error!("plugin: a run panicked");
+                    Err(RunError::Panicked)
+                });
+                let _ = job.reply.send(result);
+            }
+        })?;
+    Ok(tx)
+}
+```
+
+テストで使う `use std::time::Duration;` はテストモジュールに足す。
+
+- [ ] **Step 3: テストを通してコミット**
+
+Run: `cargo test --lib plugin::runtime`
+Expected: PASS
+
+```bash
+cd src-tauri && cargo +stable fmt --all && cd ..
+git add src-tauri/src/plugin
+git commit -m "feat(plugin): 専用スレッドで 1 件ずつ実行する (#559)"
+```
+
+---
+
+### Task 8: 戻り値の検証、承認、追加と削除
+
+**Files:**
+- Create: `src-tauri/src/plugin/output.rs`, `approval.rs`, `install.rs`
+- Modify: `src-tauri/src/plugin/mod.rs`
+- Modify: `src-tauri/src/native_text.rs`, `src-tauri/src/i18n_guard.rs`(`native_text.rs` の許可リスト)
+
+**Interfaces:**
+- Consumes: `manifest::*`、`endpoints::{lookup, is_destructive, Access}`、`settings::*`、`store::PluginFiles`、`SettingsStore`
+- Produces:
+  - `output::Output { message: Option<String>, clipboard: Option<String>, open_url: Option<String>, compose: Option<ComposeText> }`
+  - `output::ComposeText { text: Option<String>, cw: Option<String> }`(`specta::Type`)
+  - `output::OutputProblem`(`specta::Type`、serde `tag = "code"`)
+  - `output::parse(json: &str, permissions: &[PluginPermission], target: ActionTarget) -> Result<Output, OutputProblem>`
+  - `approval::ApprovalKind { Add, Replace, More }`、`approval::ApprovalRequest`
+  - `approval::required(current: &PluginsSettings, original: Option<&str>, m: &Manifest) -> Option<ApprovalKind>`
+  - `approval::dialog_text(req: &ApprovalRequest, locale: UiLocale) -> DialogText { title, body, ok, cancel }`
+  - `install::InstallError { Header(HeaderProblem), File, Settings(crate::error::Error) }`
+  - `install::install(files, settings, source: &str, original: Option<&str>, approve: impl FnOnce(&ApprovalRequest) -> bool) -> Result<Option<String>, InstallError>`(`Ok(None)` = 承認されず、何も保存していない)
+  - `install::uninstall(files, settings, id: &str) -> Result<(), InstallError>`
+
+- [ ] **Step 1: `output.rs`(テストが先)**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ALL: &[PluginPermission] =
+        &[PluginPermission::ClipboardWrite, PluginPermission::UrlOpen];
+
+    fn run(v: serde_json::Value) -> Result<Output, OutputProblem> {
+        parse(&v.to_string(), ALL, ActionTarget::Compose)
+    }
+
+    #[test]
+    fn reads_each_field() {
+        let o = run(json!({
+            "message": "m", "clipboard": "c", "openUrl": "https://example.com/a",
+            "compose": { "text": "t", "cw": "" }, "other": 1
+        }))
+        .unwrap();
+        assert_eq!(o.message.as_deref(), Some("m"));
+        assert_eq!(o.clipboard.as_deref(), Some("c"));
+        assert_eq!(o.open_url.as_deref(), Some("https://example.com/a"));
+        assert_eq!(
+            o.compose,
+            Some(ComposeText {
+                text: Some("t".into()),
+                cw: Some("".into())
+            })
+        );
+        assert_eq!(run(json!({})).unwrap(), Output::default());
+    }
+
+    #[test]
+    fn rejects_the_whole_result_without_the_permission() {
+        for (field, v) in [
+            ("clipboard", json!({ "message": "m", "clipboard": "c" })),
+            ("openUrl", json!({ "openUrl": "https://example.com" })),
+        ] {
+            assert_eq!(
+                parse(&v.to_string(), &[], ActionTarget::Note),
+                Err(OutputProblem::Permission {
+                    field: field.into()
+                })
+            );
+        }
+        assert_eq!(
+            parse(r#"{"compose":{"text":"t"}}"#, ALL, ActionTarget::Note),
+            Err(OutputProblem::NotCompose)
+        );
+    }
+
+    #[test]
+    fn enforces_the_sizes() {
+        let too_long = |field: &str| {
+            Err(OutputProblem::TooLong {
+                field: field.into(),
+            })
+        };
+        assert!(run(json!({ "message": "あ".repeat(500) })).is_ok());
+        assert_eq!(run(json!({ "message": "あ".repeat(501) })), too_long("message"));
+        assert_eq!(
+            run(json!({ "clipboard": "x".repeat(65537) })),
+            too_long("clipboard")
+        );
+        assert_eq!(
+            run(json!({ "compose": { "text": "x".repeat(65537) } })),
+            too_long("compose")
+        );
+        assert_eq!(
+            run(json!({ "openUrl": format!("https://e.com/{}", "a".repeat(2048)) })),
+            too_long("openUrl")
+        );
+    }
+
+    #[test]
+    fn opens_only_http_urls_in_their_parsed_form() {
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "example.com", "data:,x"] {
+            assert_eq!(run(json!({ "openUrl": url })), Err(OutputProblem::Url), "{url}");
+        }
+        // 似た文字のホスト名は punycode になる。
+        let o = run(json!({ "openUrl": "https://\u{0430}pple.com/" })).unwrap();
+        assert_eq!(o.open_url.as_deref(), Some("https://xn--pple-43d.com/"));
+        let o = run(json!({ "openUrl": "https://e.com/a\u{202e}b" })).unwrap();
+        assert!(o.open_url.unwrap().is_ascii());
+    }
+
+    #[test]
+    fn rejects_shapes_that_are_not_objects() {
+        for bad in [r#""s""#, "1", "[]", r#"{"message":1}"#, r#"{"compose":"x"}"#] {
+            assert_eq!(
+                parse(bad, ALL, ActionTarget::Note),
+                Err(OutputProblem::Invalid),
+                "{bad}"
+            );
+        }
+    }
+}
+```
+
+実装:
+
+```rust
+//! 操作の戻り値の検証(Issue #559)。権限の無い項目が 1 つでもあれば、何も適用しない。
+
+use super::manifest::{ActionTarget, PluginPermission};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+const MAX_MESSAGE_CHARS: usize = 500;
+const MAX_URL_CHARS: usize = 2048;
+const MAX_BYTES: usize = 64 * 1024;
+
+/// 投稿欄の置き換え。無い項目は変えない。`cw` の空文字は CW を外す。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ComposeText {
+    pub text: Option<String>,
+    pub cw: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "code", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum OutputProblem {
+    Invalid,
+    Permission { field: String },
+    TooLong { field: String },
+    Url,
+    NotCompose,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Output {
+    pub message: Option<String>,
+    pub clipboard: Option<String>,
+    pub open_url: Option<String>,
+    pub compose: Option<ComposeText>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Raw {
+    message: Option<String>,
+    clipboard: Option<String>,
+    open_url: Option<String>,
+    compose: Option<ComposeText>,
+}
+
+pub fn parse(
+    json: &str,
+    permissions: &[PluginPermission],
+    target: ActionTarget,
+) -> Result<Output, OutputProblem> {
+    // 配列は、serde が構造体として読めてしまうので、先にオブジェクトだけにする。
+    let map: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(json).map_err(|_| OutputProblem::Invalid)?;
+    let raw: Raw = serde_json::from_value(serde_json::Value::Object(map))
+        .map_err(|_| OutputProblem::Invalid)?;
+    let need = |used: bool, p: PluginPermission, field: &str| {
+        if used && !permissions.contains(&p) {
+            Err(OutputProblem::Permission {
+                field: field.into(),
+            })
+        } else {
+            Ok(())
+        }
+    };
+    need(
+        raw.clipboard.is_some(),
+        PluginPermission::ClipboardWrite,
+        "clipboard",
+    )?;
+    need(raw.open_url.is_some(), PluginPermission::UrlOpen, "openUrl")?;
+    if raw.compose.is_some() && target != ActionTarget::Compose {
+        return Err(OutputProblem::NotCompose);
+    }
+    let fits = |ok: bool, field: &str| {
+        if ok {
+            Ok(())
+        } else {
+            Err(OutputProblem::TooLong {
+                field: field.into(),
+            })
+        }
+    };
+    if let Some(m) = &raw.message {
+        fits(m.chars().count() <= MAX_MESSAGE_CHARS, "message")?;
+    }
+    if let Some(c) = &raw.clipboard {
+        fits(c.len() <= MAX_BYTES, "clipboard")?;
+    }
+    if let Some(c) = &raw.compose {
+        let len = |s: &Option<String>| s.as_ref().map_or(0, String::len);
+        fits(len(&c.text) + len(&c.cw) <= MAX_BYTES, "compose")?;
+    }
+    let open_url = match raw.open_url {
+        Some(url) => {
+            fits(url.chars().count() <= MAX_URL_CHARS, "openUrl")?;
+            let parsed = reqwest::Url::parse(&url).map_err(|_| OutputProblem::Url)?;
+            if !matches!(parsed.scheme(), "http" | "https") {
+                return Err(OutputProblem::Url);
+            }
+            // 解析し直した形を見せて、それを開く(見た目と行き先を一致させる)。
+            Some(parsed.to_string())
+        }
+        None => None,
+    };
+    Ok(Output {
+        message: raw.message,
+        clipboard: raw.clipboard,
+        open_url,
+        compose: raw.compose,
+    })
+}
+```
+
+`mod.rs` に `pub mod approval;` `pub mod install;` `pub mod output;` を足す(`approval.rs` / `install.rs` は次の Step で作るので、ここでは `output` だけ先に足す)。
+
+Run: `cargo test --lib plugin::output` → PASS
+
+- [ ] **Step 2: ダイアログの文言を足す**
+
+`native_text.rs` の `NativeText` に足す。
+
+```rust
+    // プラグインの承認と URL の確認(Issue #559)。画面が乗っ取られても偽れないように、Rust が出す。
+    pub plugin_add_title: &'static str,
+    pub plugin_replace_title: &'static str,
+    pub plugin_more_title: &'static str,
+    pub plugin_replace_note: &'static str,
+    pub plugin_version: &'static str,
+    pub plugin_warning: &'static str,
+    pub plugin_destructive: &'static str,
+    pub plugin_write: &'static str,
+    pub plugin_read: &'static str,
+    pub plugin_permissions: &'static str,
+    pub plugin_perm_clipboard: &'static str,
+    pub plugin_perm_url: &'static str,
+    pub plugin_none: &'static str,
+    pub plugin_add_ok: &'static str,
+    pub plugin_cancel: &'static str,
+    pub plugin_url_title: &'static str,
+    pub plugin_url_question: &'static str,
+    pub plugin_url_ok: &'static str,
+```
+
+`JA` に足す。
+
+```rust
+    plugin_add_title: "プラグインの追加",
+    plugin_replace_title: "プラグインの置き換え",
+    plugin_more_title: "プラグインの権限の追加",
+    plugin_replace_note: "同じ ID のプラグインを置き換えます。保存領域は引き継ぎます。",
+    plugin_version: "バージョン",
+    plugin_warning: "投稿できるプラグインは、フォロワー限定などの内容を公開で投稿できます。URL を開けるプラグインは、URL に内容を入れて外へ送れます。信頼できるものだけを追加してください。",
+    plugin_destructive: "注意が必要な書き込み",
+    plugin_write: "書き込み",
+    plugin_read: "参照",
+    plugin_permissions: "端末の操作",
+    plugin_perm_clipboard: "クリップボードに書き込む",
+    plugin_perm_url: "URL を開く",
+    plugin_none: "なし",
+    plugin_add_ok: "追加する",
+    plugin_cancel: "やめる",
+    plugin_url_title: "URL を開く",
+    plugin_url_question: "プラグインが、次の URL を開こうとしています。",
+    plugin_url_ok: "開く",
+```
+
+`i18n_guard.rs` の `PERMANENT` の `native_text.rs` の `Allowed::Literals` に、上の日本語のリテラルをすべて足す(`"やめる"` は既にある)。
+
+- [ ] **Step 3: `approval.rs`(テストが先)**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::settings::InstalledPlugin;
+
+    fn manifest(id: &str, api: &[&str], permissions: &[PluginPermission]) -> Manifest {
+        Manifest {
+            id: id.into(),
+            name: "Name".into(),
+            version: "1.0".into(),
+            description: String::new(),
+            author: String::new(),
+            permissions: permissions.to_vec(),
+            api: api.iter().map(|s| s.to_string()).collect(),
+            actions: vec![],
+        }
+    }
+
+    fn installed() -> PluginsSettings {
+        let mut p = PluginsSettings::default();
+        p.installed.insert(
+            "a".into(),
+            InstalledPlugin {
+                enabled: true,
+                permissions: vec![PluginPermission::UrlOpen],
+                api: vec!["notes/show".into(), "clips/add-note".into()],
+            },
+        );
+        p
+    }
+
+    /// spec の「承認ダイアログ」の表。
+    #[test]
+    fn asks_as_the_spec_table_says() {
+        use ApprovalKind::*;
+        let now = installed();
+        let same = manifest("a", &["notes/show"], &[]);
+        assert_eq!(required(&now, None, &manifest("b", &[], &[])), Some(Add));
+        assert_eq!(required(&now, None, &same), Some(Replace));
+        assert_eq!(required(&now, Some("a"), &same), None);
+        assert_eq!(
+            required(&now, Some("a"), &manifest("a", &["notes/delete"], &[])),
+            Some(More)
+        );
+        assert_eq!(
+            required(
+                &now,
+                Some("a"),
+                &manifest("a", &[], &[PluginPermission::ClipboardWrite])
+            ),
+            Some(More)
+        );
+        assert_eq!(required(&now, Some("a"), &manifest("b", &[], &[])), Some(Add));
+        assert_eq!(required(&now, Some("b"), &same), Some(Replace));
+        assert_eq!(required(&now, Some("c"), &manifest("c", &[], &[])), Some(Add));
+    }
+
+    #[test]
+    fn dialog_lists_everything_and_separates_destructive_writes() {
+        let m = manifest(
+            "a",
+            &["notes/show", "notes/create", "notes/delete"],
+            &[PluginPermission::ClipboardWrite],
+        );
+        let req = request(ApprovalKind::Add, &m);
+        assert_eq!(req.read, vec!["notes/show"]);
+        assert_eq!(req.write, vec!["notes/create"]);
+        assert_eq!(req.destructive, vec!["notes/delete"]);
+        let text = dialog_text(&req, UiLocale::Ja);
+        for part in ["Name", "1.0", "notes/show", "notes/create", "notes/delete"] {
+            assert!(text.body.contains(part), "{part}: {}", text.body);
+        }
+        // 長い一覧で画面からはみ出ても見えるように、注意書きと危険なものを先に出す。
+        let at = |s: &str| text.body.find(s).unwrap();
+        assert!(at("notes/delete") < at("notes/create"));
+        assert!(at("信頼できるもの") < at("notes/delete"));
+    }
+}
+```
+
+実装:
+
+```rust
+//! 追加・編集で利用者の承認が要るかの判定と、ダイアログの文(Issue #559)。
+
+use super::endpoints::{self, Access};
+use super::manifest::{Manifest, PluginPermission};
+use super::settings::PluginsSettings;
+use crate::domain::UiLocale;
+use crate::native_text::native_text;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalKind {
+    Add,
+    Replace,
+    /// 編集で、承認済みより増える。
+    More,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalRequest {
+    pub kind: ApprovalKind,
+    pub name: String,
+    pub version: String,
+    pub read: Vec<String>,
+    pub write: Vec<String>,
+    pub destructive: Vec<String>,
+    pub permissions: Vec<PluginPermission>,
+}
+
+pub struct DialogText {
+    pub title: &'static str,
+    pub body: String,
+    pub ok: &'static str,
+    pub cancel: &'static str,
+}
+
+/// `original` は編集前の `id`(追加は `None`)。
+pub fn required(
+    current: &PluginsSettings,
+    original: Option<&str>,
+    m: &Manifest,
+) -> Option<ApprovalKind> {
+    let existing = current.installed.get(&m.id);
+    if original == Some(m.id.as_str()) {
+        return match existing {
+            Some(e)
+                if m.api.iter().all(|a| e.api.contains(a))
+                    && m.permissions.iter().all(|p| e.permissions.contains(p)) =>
+            {
+                None
+            }
+            Some(_) => Some(ApprovalKind::More),
+            None => Some(ApprovalKind::Add),
+        };
+    }
+    Some(if existing.is_some() {
+        ApprovalKind::Replace
+    } else {
+        ApprovalKind::Add
+    })
+}
+
+pub fn request(kind: ApprovalKind, m: &Manifest) -> ApprovalRequest {
+    let mut req = ApprovalRequest {
+        kind,
+        name: m.name.clone(),
+        version: m.version.clone(),
+        read: vec![],
+        write: vec![],
+        destructive: vec![],
+        permissions: m.permissions.clone(),
+    };
+    for name in &m.api {
+        let list = match endpoints::lookup(name) {
+            Some(e) if e.access == Access::Read => &mut req.read,
+            _ if endpoints::is_destructive(name) => &mut req.destructive,
+            _ => &mut req.write,
+        };
+        list.push(name.clone());
+    }
+    req
+}
+
+pub fn dialog_text(req: &ApprovalRequest, locale: UiLocale) -> DialogText {
+    let t = native_text(locale);
+    let or_none = |items: &[String]| {
+        if items.is_empty() {
+            t.plugin_none.to_string()
+        } else {
+            items.join(", ")
+        }
+    };
+    let permissions: Vec<String> = req
+        .permissions
+        .iter()
+        .map(|p| {
+            match p {
+                PluginPermission::ClipboardWrite => t.plugin_perm_clipboard,
+                PluginPermission::UrlOpen => t.plugin_perm_url,
+            }
+            .to_string()
+        })
+        .collect();
+    let mut body = format!("{}\n{}: {}\n", req.name, t.plugin_version, req.version);
+    if req.kind == ApprovalKind::Replace {
+        body.push_str(&format!("{}\n", t.plugin_replace_note));
+    }
+    body.push_str(&format!("\n{}\n", t.plugin_warning));
+    if !req.destructive.is_empty() {
+        body.push_str(&format!(
+            "\n{}:\n{}\n",
+            t.plugin_destructive,
+            req.destructive.join("\n")
+        ));
+    }
+    body.push_str(&format!(
+        "\n{}: {}\n{}: {}\n{}: {}",
+        t.plugin_write,
+        or_none(&req.write),
+        t.plugin_read,
+        or_none(&req.read),
+        t.plugin_permissions,
+        or_none(&permissions),
+    ));
+    DialogText {
+        title: match req.kind {
+            ApprovalKind::Add => t.plugin_add_title,
+            ApprovalKind::Replace => t.plugin_replace_title,
+            ApprovalKind::More => t.plugin_more_title,
+        },
+        body,
+        ok: t.plugin_add_ok,
+        cancel: t.plugin_cancel,
+    }
+}
+```
+
+- [ ] **Step 4: `install.rs`(テストが先)**
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::approval::ApprovalKind;
+    use std::cell::RefCell;
+
+    fn env() -> (PluginFiles, SettingsStore) {
+        let dir =
+            std::env::temp_dir().join(format!("tsumugi-plugin-test-{}", uuid::Uuid::new_v4()));
+        (PluginFiles::new(dir), SettingsStore::new_in_memory())
+    }
+
+    fn source(id: &str, api: &str) -> String {
+        format!(
+            "/* @tsumugi {{\"apiVersion\":1,\"id\":\"{id}\",\"name\":\"N\",\"version\":\"1\",\"api\":[{api}]}} */\n"
+        )
+    }
+
+    #[test]
+    fn denying_saves_nothing() {
+        let (files, settings) = env();
+        let r = install(&files, &settings, &source("a", ""), None, |_| false).unwrap();
+        assert_eq!(r, None);
+        assert!(files.read_source("a").is_err());
+        assert!(settings.load_plugins().installed.is_empty());
+    }
+
+    #[test]
+    fn a_bad_header_never_asks() {
+        let (files, settings) = env();
+        let r = install(&files, &settings, "nope", None, |_| panic!("asked"));
+        assert!(matches!(r, Err(InstallError::Header(_))));
+    }
+
+    #[test]
+    fn adds_enabled_with_the_approved_scope_and_shrinks_on_edit() {
+        let (files, settings) = env();
+        let asked = RefCell::new(Vec::new());
+        let approve = |r: &ApprovalRequest| {
+            asked.borrow_mut().push(r.kind);
+            true
+        };
+        let two = source("a", "\"notes/show\",\"notes/create\"");
+        assert_eq!(
+            install(&files, &settings, &two, None, approve).unwrap(),
+            Some("a".into())
+        );
+        assert!(settings.load_plugins().installed["a"].enabled);
+        settings.set_plugin_enabled("a", false).unwrap();
+
+        let one = source("a", "\"notes/show\"");
+        install(&files, &settings, &one, Some("a"), approve).unwrap();
+        let p = settings.load_plugins().installed["a"].clone();
+        assert_eq!(p.api, vec!["notes/show".to_string()]);
+        assert!(!p.enabled, "編集は、無効のままにする");
+
+        install(&files, &settings, &two, Some("a"), approve).unwrap();
+        assert_eq!(*asked.borrow(), vec![ApprovalKind::Add, ApprovalKind::More]);
+        assert_eq!(files.read_source("a").unwrap(), two);
+    }
+
+    #[test]
+    fn replacing_by_add_keeps_storage_and_enables() {
+        let (files, settings) = env();
+        install(&files, &settings, &source("a", ""), None, |_| true).unwrap();
+        files
+            .storage_set("a", "k", serde_json::json!(1), &Default::default())
+            .unwrap();
+        settings.set_plugin_enabled("a", false).unwrap();
+        install(&files, &settings, &source("a", ""), None, |_| true).unwrap();
+        assert!(settings.load_plugins().installed["a"].enabled);
+        assert_eq!(files.storage_get("a", "k").unwrap(), serde_json::json!(1));
+    }
+
+    #[test]
+    fn uninstall_removes_code_storage_and_state() {
+        let (files, settings) = env();
+        install(&files, &settings, &source("a", ""), None, |_| true).unwrap();
+        uninstall(&files, &settings, "a").unwrap();
+        assert!(files.read_source("a").is_err());
+        assert!(settings.load_plugins().installed.is_empty());
+    }
+}
+```
+
+実装:
+
+```rust
+//! プラグインの追加・編集・削除(Issue #559)。ヘッダーの検証と承認を通ったものだけを保存する。
+//! コードは実行しない。
+
+use super::approval::{self, ApprovalRequest};
+use super::manifest::{self, HeaderProblem};
+use super::settings::InstalledPlugin;
+use super::store::PluginFiles;
+use crate::store::SettingsStore;
+
+#[derive(Debug)]
+pub enum InstallError {
+    Header(HeaderProblem),
+    File,
+    Settings(crate::error::Error),
+}
+
+pub fn install(
+    files: &PluginFiles,
+    settings: &SettingsStore,
+    source: &str,
+    original: Option<&str>,
+    approve: impl FnOnce(&ApprovalRequest) -> bool,
+) -> Result<Option<String>, InstallError> {
+    let m = manifest::parse(source).map_err(InstallError::Header)?;
+    let current = settings.load_plugins();
+    if let Some(kind) = approval::required(&current, original, &m) {
+        if !approve(&approval::request(kind, &m)) {
+            return Ok(None);
+        }
+    }
+    // 編集は有効・無効を変えない。追加(置き換えを含む)は有効にする。
+    let enabled = if original == Some(m.id.as_str()) {
+        current.installed.get(&m.id).is_none_or(|p| p.enabled)
+    } else {
+        true
+    };
+    // コードを先に書く。設定の保存に失敗しても、実行できる範囲は「ヘッダーと承認の両方にあるもの」。
+    files.write_source(&m.id, source).map_err(|e| {
+        log::warn!("plugin: failed to write {}: {e}", m.id);
+        InstallError::File
+    })?;
+    settings
+        .put_plugin(
+            &m.id,
+            InstalledPlugin {
+                enabled,
+                permissions: m.permissions.clone(),
+                api: m.api.clone(),
+            },
+        )
+        .map_err(InstallError::Settings)?;
+    Ok(Some(m.id))
+}
+
+pub fn uninstall(
+    files: &PluginFiles,
+    settings: &SettingsStore,
+    id: &str,
+) -> Result<(), InstallError> {
+    // 確定点は設定の保存。ファイルの削除に失敗しても、実行はできない。
+    settings
+        .remove_plugin(id)
+        .map_err(InstallError::Settings)?;
+    if let Err(e) = files.remove(id) {
+        log::warn!("plugin: failed to remove the files of {id}: {e}");
+    }
+    Ok(())
+}
+```
+
+`SettingsStore` の公開パスは、`crate::store::SettingsStore`(違う場合は `state.rs` の `use` に合わせる)。
+
+- [ ] **Step 5: テストを通してコミット**
+
+Run: `cargo test --lib plugin:: && cargo test --lib i18n_guard`
+Expected: PASS
+
+```bash
+cd src-tauri && cargo +stable fmt --all && cd ..
+git add src-tauri/src
+git commit -m "feat(plugin): 承認を取ってから追加し、戻り値を検証する (#559)"
+```
+
+---
+
+### Task 9: コマンドと配線
+
+**Files:**
+- Create: `src-tauri/src/commands/plugin.rs`
+- Modify: `src-tauri/src/commands/mod.rs`(`pub mod plugin;`)
+- Modify: `src-tauri/src/state.rs`(`plugin_runtime`、`plugin_files`、`with_plugins_dir`)
+- Modify: `src-tauri/src/lib.rs`(`collect_commands!`、`setup` の `AppState` 組み立て)
+- Modify: `src-tauri/src/domain/ui_message.rs`
+- Modify: `src-tauri/src/plugin/mod.rs`(`#![allow(dead_code)]` を外す)
+- Modify: `frontend/src/lib/uiMessage.ts`, `frontend/messages/ja.json`
+- Regenerate: `frontend/src/bindings/tauri.gen.ts`
+
+**Interfaces:**
+- Consumes: Task 1〜8 のすべて、`commands::mute::read_file_bytes(&AppHandle, &str) -> Result<Vec<u8>>`、`file_dialogs::{pick_one, Filter}`、`AppState::client_for`、`AppState::host_token`
+- Produces(画面が使う生成バインディング):
+  - `getPlugins(): PluginList`
+  - `setPluginsEnabled(enabled): PluginList`
+  - `addPluginFromFile(): PluginList | null`
+  - `savePlugin(originalId: string | null, source: string): PluginList | null`
+  - `getPluginSource(id): string`
+  - `removePlugin(id): PluginList`
+  - `setPluginEnabled(id, enabled): PluginList`
+  - `runPluginAction(accountId, pluginId, actionId, target: PluginTarget): PluginRunResult`
+  - `PluginList = { enabled: boolean; plugins: PluginInfo[] }`
+  - `PluginInfo = { id, name, version, author, description, enabled, permissions, apiRead, apiWrite, actions: PluginAction[], problem: UiMessage | null }`
+  - `PluginTarget = { type: "note", noteId } | { type: "user", userId } | { type: "compose", text, cw }`
+  - `PluginRunResult = { message: string | null, compose: ComposeText | null }`
+
+- [ ] **Step 1: `UiMessage` を足す**
+
+`domain/ui_message.rs` の `UiMessage` の末尾に足す。型は `plugin` の各モジュールから `use` する。
+
+```rust
+    // プラグイン(Issue #559)
+    PluginHeader {
+        problem: HeaderProblem,
+    },
+    /// ファイルを読めない、書けない、UTF-8 でない
+    PluginFile,
+    /// 全体スイッチかプラグインが無効、または操作が無い
+    PluginDisabled,
+    PluginBusy,
+    PluginCancelled,
+    PluginPanicked {
+        name: String,
+    },
+    /// 構文エラーや例外。`detail` はスクリプト由来なので、画面では文章としてだけ出す。
+    PluginScript {
+        name: String,
+        detail: String,
+    },
+    PluginLimit {
+        name: String,
+        limit: PluginLimit,
+    },
+    PluginResult {
+        name: String,
+        problem: OutputProblem,
+    },
+```
+
+同じファイルに足す。
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginLimit {
+    ScriptTime,
+    TotalTime,
+    Memory,
+    ApiCalls,
+}
+```
+
+`domain/mod.rs` の再公開に `PluginLimit` を足す(`UiMessage` の再公開と同じ書き方)。
+
+- [ ] **Step 2: `AppState` に持たせる**
+
+`state.rs` のフィールドに足す。
+
+```rust
+    /// プラグイン(Issue #559)の実行スレッドと、コード・保存領域の置き場。
+    pub plugin_runtime: Arc<crate::plugin::runtime::PluginRuntime>,
+    pub plugin_files: Arc<crate::plugin::store::PluginFiles>,
+```
+
+構築する場所(struct literal)で、`cache_dir` から仮の置き場を作る。
+
+```rust
+            plugin_runtime: Default::default(),
+            plugin_files: Arc::new(crate::plugin::store::PluginFiles::new(
+                cache_dir.join("plugins"),
+            )),
+```
+
+`with_speech_core` の次に足す。
+
+```rust
+    /// プラグインの置き場(app_data_dir/plugins)。
+    pub fn with_plugins_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.plugin_files = Arc::new(crate::plugin::store::PluginFiles::new(dir));
+        self
+    }
+```
+
+`lib.rs` の `setup` の `AppState::new(..)` のチェーンに足す。
+
+```rust
+                    .with_plugins_dir(
+                        app.path().app_data_dir().expect("no app data dir").join("plugins"),
+                    )
+```
+
+- [ ] **Step 3: コマンドの失敗するテストを書く**
+
+`commands/plugin.rs` の `mod tests`:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::SettingsStore;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn state() -> AppState {
+        let dir =
+            std::env::temp_dir().join(format!("tsumugi-plugin-test-{}", uuid::Uuid::new_v4()));
+        let s = AppState::new_for_test(SettingsStore::new_in_memory()).with_plugins_dir(dir);
+        s.register_test_account("a1");
+        s
+    }
+
+    fn source(api: &str, on: &str, body: &str) -> String {
+        format!(
+            "/* @tsumugi {{\"apiVersion\":1,\"id\":\"p\",\"name\":\"P\",\"version\":\"1\",\"api\":[{api}],\"actions\":[{{\"id\":\"go\",\"on\":\"{on}\",\"label\":\"Go\"}}]}} */\ntsumugi.action('go', async (input) => {{ {body} }});"
+        )
+    }
+
+    fn add(s: &AppState, src: &str) {
+        s.settings.set_plugins_enabled(true).unwrap();
+        install::install(&s.plugin_files, &s.settings, src, None, |_| true)
+            .unwrap()
+            .unwrap();
+    }
+
+    async fn run(s: &AppState, target: PluginTarget) -> Result<Output> {
+        run_action(
+            s,
+            tokio::runtime::Handle::current(),
+            "a1",
+            "p",
+            "go",
+            target,
+        )
+        .await
+        .map(|(_, output)| output)
+    }
+
+    fn code(r: Result<Output>) -> UiMessage {
+        match r {
+            Err(Error::Localized(m)) => m,
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fetches_the_note_and_passes_the_listed_fields() {
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/notes/show"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "n1", "createdAt": "2026-12-14T00:00:00.000Z", "text": "hello",
+                "visibility": "public", "user": { "id": "u", "username": "a" }
+            })))
+            .mount(&mock)
+            .await;
+        let s = state();
+        s.set_test_api_base(mock.uri());
+        add(&s, &source("", "note", "return { message: input.note.text }"));
+        let out = run(&s, PluginTarget::Note { note_id: "n1".into() })
+            .await
+            .unwrap();
+        assert_eq!(out.message.as_deref(), Some("hello"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_when_the_switch_or_the_plugin_is_off() {
+        let s = state();
+        add(&s, &source("", "compose", "return {}"));
+        let compose = || PluginTarget::Compose {
+            text: String::new(),
+            cw: String::new(),
+        };
+        assert!(run(&s, compose()).await.is_ok());
+        s.settings.set_plugin_enabled("p", false).unwrap();
+        assert_eq!(code(run(&s, compose()).await), UiMessage::PluginDisabled);
+        s.settings.set_plugin_enabled("p", true).unwrap();
+        s.settings.set_plugins_enabled(false).unwrap();
+        assert_eq!(code(run(&s, compose()).await), UiMessage::PluginDisabled);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_a_target_that_does_not_match_the_action() {
+        let s = state();
+        add(&s, &source("", "compose", "return {}"));
+        assert_eq!(
+            code(run(&s, PluginTarget::User { user_id: "u".into() }).await),
+            UiMessage::PluginDisabled
+        );
+    }
+
+    /// ディスク上のコードが書き換わっても、承認した範囲を超えない。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn api_outside_the_approved_scope_is_refused() {
+        let mock = MockServer::start().await;
+        let s = state();
+        s.set_test_api_base(mock.uri());
+        add(&s, &source("", "compose", "return {}"));
+        s.plugin_files
+            .write_source(
+                "p",
+                &source(
+                    "\"notes/create\"",
+                    "compose",
+                    "await tsumugi.api('notes/create', { visibility: 'public', text: 'x' })",
+                ),
+            )
+            .unwrap();
+        let r = run(
+            &s,
+            PluginTarget::Compose {
+                text: String::new(),
+                cw: String::new(),
+            },
+        )
+        .await;
+        assert!(matches!(code(r), UiMessage::PluginScript { .. }));
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+
+    /// 更新で呼べる API が減っても、一覧は出て、理由が分かり、削除できる。
+    #[test]
+    fn a_plugin_that_no_longer_validates_is_listed_with_the_reason() {
+        let s = state();
+        add(&s, &source("", "note", "return {}"));
+        s.plugin_files
+            .write_source("p", &source("\"gone/endpoint\"", "note", "return {}"))
+            .unwrap();
+        let l = list(&s);
+        assert_eq!(l.plugins.len(), 1);
+        assert_eq!(l.plugins[0].id, "p");
+        assert!(l.plugins[0].actions.is_empty());
+        assert!(matches!(
+            l.plugins[0].problem,
+            Some(UiMessage::PluginHeader { .. })
+        ));
+        install::uninstall(&s.plugin_files, &s.settings, "p").unwrap();
+        assert!(list(&s).plugins.is_empty());
+    }
+}
+```
+
+- [ ] **Step 4: コマンドを実装する**
+
+`commands/plugin.rs`(テストの上):
+
+```rust
+//! プラグインのコマンド(Issue #559)。全体スイッチと権限は、ここと `plugin/` で確かめる。
+//! クリップボードと URL は Rust 側で扱い、画面には `message` と `compose` だけを返す。
+
+use crate::domain::{PluginLimit, UiMessage};
+use crate::error::{Error, Result};
+use crate::plugin::approval::{self, ApprovalRequest};
+use crate::plugin::engine::{Limits, RunError};
+use crate::plugin::host::{PluginHost, MAX_RESPONSE_BYTES};
+use crate::plugin::install::{self, InstallError};
+use crate::plugin::manifest::{
+    self, ActionTarget, PluginAction, PluginPermission, MAX_SOURCE_BYTES,
+};
+use crate::plugin::output::{self, ComposeText, Output};
+use crate::plugin::{dto, endpoints};
+use crate::state::AppState;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use specta::Type;
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, State, Window};
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub enabled: bool,
+    pub permissions: Vec<PluginPermission>,
+    pub api_read: Vec<String>,
+    pub api_write: Vec<String>,
+    pub actions: Vec<PluginAction>,
+    /// 読めない、ヘッダーが今は通らない、などの理由。あるときは実行できない。
+    pub problem: Option<UiMessage>,
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginList {
+    pub enabled: bool,
+    pub plugins: Vec<PluginInfo>,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum PluginTarget {
+    Note { note_id: String },
+    User { user_id: String },
+    Compose { text: String, cw: String },
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRunResult {
+    pub message: Option<String>,
+    pub compose: Option<ComposeText>,
+}
+
+pub(crate) fn list(state: &AppState) -> PluginList {
+    let settings = state.settings.load_plugins();
+    let plugins = settings
+        .installed
+        .iter()
+        .map(|(id, installed)| {
+            let mut info = PluginInfo {
+                id: id.clone(),
+                name: id.clone(),
+                version: String::new(),
+                author: String::new(),
+                description: String::new(),
+                enabled: installed.enabled,
+                permissions: vec![],
+                api_read: vec![],
+                api_write: vec![],
+                actions: vec![],
+                problem: None,
+            };
+            let parsed = state
+                .plugin_files
+                .read_source(id)
+                .map_err(|_| UiMessage::PluginFile)
+                .and_then(|s| {
+                    manifest::parse(&s).map_err(|problem| UiMessage::PluginHeader { problem })
+                });
+            match parsed {
+                Ok(m) if m.id == *id => {
+                    let (read, write): (Vec<_>, Vec<_>) = m.api.into_iter().partition(|a| {
+                        endpoints::lookup(a)
+                            .is_some_and(|e| e.access == endpoints::Access::Read)
+                    });
+                    info.name = m.name;
+                    info.version = m.version;
+                    info.author = m.author;
+                    info.description = m.description;
+                    info.permissions = m.permissions;
+                    info.api_read = read;
+                    info.api_write = write;
+                    info.actions = m.actions;
+                }
+                Ok(_) => info.problem = Some(UiMessage::PluginFile),
+                Err(problem) => info.problem = Some(problem),
+            }
+            info
+        })
+        .collect();
+    PluginList {
+        enabled: settings.enabled,
+        plugins,
+    }
+}
+
+fn run_error(name: &str, e: RunError) -> Error {
+    let name = name.to_string();
+    let limit = |limit| UiMessage::PluginLimit {
+        name: name.clone(),
+        limit,
+    };
+    match e {
+        RunError::Script(detail) => UiMessage::PluginScript {
+            name,
+            detail: detail.chars().take(500).collect(),
+        },
+        RunError::ScriptTimeout => limit(PluginLimit::ScriptTime),
+        RunError::TotalTimeout => limit(PluginLimit::TotalTime),
+        RunError::Memory => limit(PluginLimit::Memory),
+        RunError::ApiLimit => limit(PluginLimit::ApiCalls),
+        RunError::Cancelled => UiMessage::PluginCancelled,
+        RunError::Busy => UiMessage::PluginBusy,
+        RunError::Panicked => UiMessage::PluginPanicked { name },
+    }
+    .into()
+}
+
+/// 操作を 1 回実行し、検証した戻り値を返す。戻り値は `(プラグイン名, Output)`。
+pub(crate) async fn run_action(
+    state: &AppState,
+    io: tokio::runtime::Handle,
+    account_id: &str,
+    plugin_id: &str,
+    action_id: &str,
+    target: PluginTarget,
+) -> Result<(String, Output)> {
+    // 先に登録してから設定を読む。無効化は「設定を書いてから中断」なので、取りこぼさない。
+    let ticket = state.plugin_runtime.register(plugin_id);
+    let settings = state.settings.load_plugins();
+    let disabled = || Error::from(UiMessage::PluginDisabled);
+    let installed = settings
+        .installed
+        .get(plugin_id)
+        .filter(|p| settings.enabled && p.enabled)
+        .ok_or_else(disabled)?;
+    let source = state
+        .plugin_files
+        .read_source(plugin_id)
+        .map_err(|_| Error::from(UiMessage::PluginFile))?;
+    let m = manifest::parse(&source)
+        .map_err(|problem| Error::from(UiMessage::PluginHeader { problem }))?;
+    let on = match target {
+        PluginTarget::Note { .. } => ActionTarget::Note,
+        PluginTarget::User { .. } => ActionTarget::User,
+        PluginTarget::Compose { .. } => ActionTarget::Compose,
+    };
+    if m.id != plugin_id || !m.actions.iter().any(|a| a.id == action_id && a.on == on) {
+        return Err(disabled());
+    }
+
+    let client = state.client_for(account_id)?;
+    let (host_name, _) = state.host_token(account_id)?;
+    let fetch = |endpoint: &'static str, body: Value| {
+        let client = client.clone();
+        async move {
+            client
+                .post_limited(endpoint, &body, MAX_RESPONSE_BYTES)
+                .await
+        }
+    };
+    let input = match target {
+        PluginTarget::Note { note_id } => {
+            let raw = fetch("notes/show", json!({ "noteId": note_id })).await?;
+            json!({ "note": dto::note_input(raw, &host_name)? })
+        }
+        PluginTarget::User { user_id } => {
+            let raw = fetch("users/show", json!({ "userId": user_id })).await?;
+            json!({ "user": dto::user_input(raw, &host_name)? })
+        }
+        PluginTarget::Compose { text, cw } => json!({ "compose": { "text": text, "cw": cw } }),
+    };
+
+    // ヘッダーにあり、かつ利用者が承認したものだけ。
+    let allowed = m
+        .api
+        .iter()
+        .filter(|a| installed.api.contains(a))
+        .cloned()
+        .collect();
+    let permissions: Vec<PluginPermission> = m
+        .permissions
+        .iter()
+        .filter(|p| installed.permissions.contains(p))
+        .copied()
+        .collect();
+    let host = Arc::new(PluginHost::new(
+        client,
+        io,
+        state.plugin_files.clone(),
+        plugin_id.to_string(),
+        allowed,
+        ticket.cancel.clone(),
+    ));
+    let result = state
+        .plugin_runtime
+        .run(
+            &ticket,
+            source,
+            action_id.to_string(),
+            input.to_string(),
+            host,
+            Limits::default(),
+        )
+        .await
+        .map_err(|e| run_error(&m.name, e))?;
+    // 実行中に無効にされていたら、結果も適用しない。
+    if ticket.cancel.is_cancelled() {
+        return Err(UiMessage::PluginCancelled.into());
+    }
+    let output = output::parse(&result, &permissions, on).map_err(|problem| {
+        Error::from(UiMessage::PluginResult {
+            name: m.name.clone(),
+            problem,
+        })
+    })?;
+    Ok((m.name, output))
+}
+
+/// Rust 側の OS ダイアログで確認する。画面の中の確認では、画面が乗っ取られると偽れる。
+fn confirm(app: &AppHandle, title: &str, body: String, ok: &str, cancel: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    app.dialog()
+        .message(body)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            ok.into(),
+            cancel.into(),
+        ))
+        .blocking_show()
+}
+
+fn install_error(e: InstallError) -> Error {
+    match e {
+        InstallError::Header(problem) => UiMessage::PluginHeader { problem }.into(),
+        InstallError::File => UiMessage::PluginFile.into(),
+        InstallError::Settings(e) => e,
+    }
+}
+
+/// 承認を取って保存する。承認されなければ `None`。ダイアログが待つので、ブロッキングスレッドで動かす。
+async fn install_with_dialog(
+    app: AppHandle,
+    source: String,
+    original: Option<String>,
+) -> Result<Option<PluginList>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let locale = state.ui_locale();
+        let approve = |req: &ApprovalRequest| {
+            let t = approval::dialog_text(req, locale);
+            confirm(&app, t.title, t.body, t.ok, t.cancel)
+        };
+        let id = install::install(
+            &state.plugin_files,
+            &state.settings,
+            &source,
+            original.as_deref(),
+            approve,
+        )
+        .map_err(install_error)?;
+        Ok(id.map(|id| {
+            // 古いコードの実行を止める。
+            state.plugin_runtime.cancel_plugin(&id);
+            list(&state)
+        }))
+    })
+    .await
+    .map_err(|e| Error::Invalid(format!("plugin install task failed: {e}")))?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_plugins(state: State<'_, AppState>) -> Result<PluginList> {
+    Ok(list(&state))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn set_plugins_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<PluginList> {
+    state.settings.set_plugins_enabled(enabled)?;
+    if !enabled {
+        state.plugin_runtime.cancel_all();
+    }
+    Ok(list(&state))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn add_plugin_from_file(app: AppHandle, window: Window) -> Result<Option<PluginList>> {
+    use crate::file_dialogs::{pick_one, Filter};
+    let filters = [Filter {
+        name: "JavaScript",
+        extensions: &["js"],
+    }];
+    let Some(picked) = pick_one(&window, &filters) else {
+        return Ok(None);
+    };
+    let bytes = crate::commands::mute::read_file_bytes(&app, &picked.to_string()).await?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(UiMessage::PluginHeader {
+            problem: manifest::HeaderProblem::TooLarge,
+        }
+        .into());
+    }
+    let source = String::from_utf8(bytes).map_err(|_| Error::from(UiMessage::PluginFile))?;
+    install_with_dialog(app, source, None).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_plugin(
+    app: AppHandle,
+    original_id: Option<String>,
+    source: String,
+) -> Result<Option<PluginList>> {
+    install_with_dialog(app, source, original_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_plugin_source(state: State<'_, AppState>, id: String) -> Result<String> {
+    if !state.settings.load_plugins().installed.contains_key(&id) {
+        return Err(UiMessage::PluginDisabled.into());
+    }
+    state
+        .plugin_files
+        .read_source(&id)
+        .map_err(|_| UiMessage::PluginFile.into())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_plugin(state: State<'_, AppState>, id: String) -> Result<PluginList> {
+    state.settings.remove_plugin(&id)?;
+    state.plugin_runtime.cancel_plugin(&id);
+    install::uninstall(&state.plugin_files, &state.settings, &id).map_err(install_error)?;
+    Ok(list(&state))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn set_plugin_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<PluginList> {
+    state.settings.set_plugin_enabled(&id, enabled)?;
+    if !enabled {
+        state.plugin_runtime.cancel_plugin(&id);
+    }
+    Ok(list(&state))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn run_plugin_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    plugin_id: String,
+    action_id: String,
+    target: PluginTarget,
+) -> Result<PluginRunResult> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    use tauri_plugin_opener::OpenerExt;
+    let (name, out) = run_action(
+        &state,
+        tokio::runtime::Handle::current(),
+        &account_id,
+        &plugin_id,
+        &action_id,
+        target,
+    )
+    .await?;
+    let failed = |e: String| {
+        Error::from(UiMessage::PluginScript {
+            name: name.clone(),
+            detail: e,
+        })
+    };
+    if let Some(text) = out.clipboard {
+        app.clipboard()
+            .write_text(text)
+            .map_err(|e| failed(e.to_string()))?;
+    }
+    if let Some(url) = out.open_url {
+        let locale = state.ui_locale();
+        let ask = app.clone();
+        let shown = url.clone();
+        let plugin = name.clone();
+        let ok = tauri::async_runtime::spawn_blocking(move || {
+            let t = crate::native_text::native_text(locale);
+            confirm(
+                &ask,
+                t.plugin_url_title,
+                format!("{}\n{}\n\n{}", plugin, t.plugin_url_question, shown),
+                t.plugin_url_ok,
+                t.plugin_cancel,
+            )
+        })
+        .await
+        .map_err(|e| failed(e.to_string()))?;
+        if ok {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| failed(e.to_string()))?;
+        }
+    }
+    Ok(PluginRunResult {
+        message: out.message,
+        compose: out.compose,
+    })
+}
+```
+
+`state.ui_locale()` は、既存の Rust 側の言語の取り方に合わせる(`commands/note.rs` の `confirm_paste` の呼び出し元が使っている方法。`get_ui_locale` コマンドの実装を参照)。`dto::note_input` の `serde_json::Error` は `?` で `Error::Api` になる。
+
+`commands/mod.rs` に `pub mod plugin;`、`lib.rs` の `collect_commands!` の末尾に 8 つを足す。
+
+```rust
+            commands::plugin::get_plugins,
+            commands::plugin::set_plugins_enabled,
+            commands::plugin::add_plugin_from_file,
+            commands::plugin::save_plugin,
+            commands::plugin::get_plugin_source,
+            commands::plugin::remove_plugin,
+            commands::plugin::set_plugin_enabled,
+            commands::plugin::run_plugin_action,
+```
+
+`plugin/mod.rs` の `#![allow(dead_code)]` とそのコメントを消し、警告が出た未使用の項目を消すか `#[cfg(test)]` にする。
+
+- [ ] **Step 5: 画面の文言を足す**
+
+`frontend/messages/ja.json` に足す。
+
+```json
+  "error_plugin_file": "プラグインのファイルを読み書きできません",
+  "error_plugin_disabled": "この操作は今は使えません",
+  "error_plugin_busy": "実行待ちが多すぎます。少し待ってから試してください",
+  "error_plugin_cancelled": "プラグインの実行を中断しました",
+  "error_plugin_panicked": "{{name}}: 実行中に内部エラーが起きました",
+  "error_plugin_script": "{{name}}: {{detail}}",
+  "error_plugin_limit_script_time": "{{name}}: 実行時間の上限を超えました",
+  "error_plugin_limit_total_time": "{{name}}: 全体の時間の上限を超えました",
+  "error_plugin_limit_memory": "{{name}}: メモリの上限を超えました",
+  "error_plugin_limit_api_calls": "{{name}}: API の呼び出し回数の上限を超えました",
+  "error_plugin_result_invalid": "{{name}}: 戻り値の形が正しくありません",
+  "error_plugin_result_permission": "{{name}}: 権限の無い戻り値があります({{field}})",
+  "error_plugin_result_too_long": "{{name}}: 戻り値が長すぎます({{field}})",
+  "error_plugin_result_url": "{{name}}: 開ける URL は http か https だけです",
+  "error_plugin_result_not_compose": "{{name}}: compose を返せるのは投稿欄の操作だけです",
+  "error_plugin_header_too_large": "プラグインのファイルが大きすぎます(256 KiB まで)",
+  "error_plugin_header_missing": "先頭に /* @tsumugi … */ のヘッダーがありません",
+  "error_plugin_header_json": "ヘッダーの JSON を読めません: {{detail}}",
+  "error_plugin_header_api_version": "対応していない apiVersion です",
+  "error_plugin_header_id": "id は、小文字の英数字とハイフンで 64 文字までにしてください",
+  "error_plugin_header_text": "ヘッダーの {{field}} が空か、長すぎるか、使えない文字を含みます",
+  "error_plugin_header_permission": "知らない権限です: {{name}}",
+  "error_plugin_header_too_many_api": "api は {{max}} 個までです",
+  "error_plugin_header_api": "呼べない API です: {{name}}",
+  "error_plugin_header_too_many_actions": "actions は {{max}} 個までです",
+  "error_plugin_header_action": "actions の id か on が正しくありません",
+```
+
+`frontend/src/lib/uiMessage.ts` に、`mmlReasonText` と同じ形の関数を足す。
+
+```ts
+/// プラグインのヘッダーを受け付けない理由の文。
+export function pluginHeaderText(problem: HeaderProblem): string {
+  switch (problem.code) {
+    case "tooLarge":
+      return t("error_plugin_header_too_large");
+    case "missing":
+      return t("error_plugin_header_missing");
+    case "json":
+      return t("error_plugin_header_json", { detail: problem.detail });
+    case "apiVersion":
+      return t("error_plugin_header_api_version");
+    case "id":
+      return t("error_plugin_header_id");
+    case "text":
+      return t("error_plugin_header_text", { field: problem.field });
+    case "permission":
+      return t("error_plugin_header_permission", { name: problem.name });
+    case "tooManyApi":
+      return t("error_plugin_header_too_many_api", { max: problem.max });
+    case "api":
+      return t("error_plugin_header_api", { name: problem.name });
+    case "tooManyActions":
+      return t("error_plugin_header_too_many_actions", { max: problem.max });
+    case "action":
+      return t("error_plugin_header_action");
+  }
+}
+
+function pluginLimitText(name: string, limit: PluginLimit): string {
+  switch (limit) {
+    case "scriptTime":
+      return t("error_plugin_limit_script_time", { name });
+    case "totalTime":
+      return t("error_plugin_limit_total_time", { name });
+    case "memory":
+      return t("error_plugin_limit_memory", { name });
+    case "apiCalls":
+      return t("error_plugin_limit_api_calls", { name });
+  }
+}
+
+function pluginResultText(name: string, problem: OutputProblem): string {
+  switch (problem.code) {
+    case "invalid":
+      return t("error_plugin_result_invalid", { name });
+    case "permission":
+      return t("error_plugin_result_permission", { name, field: problem.field });
+    case "tooLong":
+      return t("error_plugin_result_too_long", { name, field: problem.field });
+    case "url":
+      return t("error_plugin_result_url", { name });
+    case "notCompose":
+      return t("error_plugin_result_not_compose", { name });
+  }
+}
+```
+
+`uiMessageText` の `switch` に足す(`m` は、その関数の引数名に合わせる)。
+
+```ts
+    case "pluginHeader":
+      return pluginHeaderText(m.problem);
+    case "pluginFile":
+      return t("error_plugin_file");
+    case "pluginDisabled":
+      return t("error_plugin_disabled");
+    case "pluginBusy":
+      return t("error_plugin_busy");
+    case "pluginCancelled":
+      return t("error_plugin_cancelled");
+    case "pluginPanicked":
+      return t("error_plugin_panicked", { name: m.name });
+    case "pluginScript":
+      return t("error_plugin_script", { name: m.name, detail: m.detail });
+    case "pluginLimit":
+      return pluginLimitText(m.name, m.limit);
+    case "pluginResult":
+      return pluginResultText(m.name, m.problem);
+```
+
+型の `import` に `HeaderProblem`、`OutputProblem`、`PluginLimit` を足す。
+
+- [ ] **Step 6: テストを通し、バインディングを作り直す**
+
+```bash
+cd src-tauri && CARGO_BUILD_JOBS=4 systemd-run --user --scope -q -p MemoryMax=10G -p MemoryHigh=8G cargo test
+cargo "+$(cat clippy-toolchain)" clippy --all-targets -- -D warnings
+cd ../frontend && pnpm check && pnpm test
+```
+
+Expected: すべて PASS。`git diff --stat` に `frontend/src/bindings/tauri.gen.ts` があり、`runPluginAction` が含まれる。`generates_frontend_bindings`(引数名にパスが無いことの検査を含む)も PASS。
+
+- [ ] **Step 7: コミット**
+
+```bash
+cd src-tauri && cargo +stable fmt --all && cd ..
+git add src-tauri/src frontend/src/bindings frontend/src/lib/uiMessage.ts frontend/messages/ja.json
+git commit -m "feat(plugin): プラグインの追加と実行のコマンドを足す (#559)"
+```
+
+---
+
 <!-- PLAN-CONTINUES -->
