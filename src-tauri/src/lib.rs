@@ -30,6 +30,7 @@ mod nav_guard;
 mod net_guard;
 mod network_status;
 mod os_ca;
+mod plugin;
 mod scheduler;
 mod session;
 mod sound;

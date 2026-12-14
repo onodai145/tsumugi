@@ -32,6 +32,9 @@ cc = "1"
 
 [dependencies]
 serde_json = "1.0"
+# プラグイン(Issue #559)の実行エンジン。`parallel` / `rust-alloc` / `allocator` は有効にしない
+# (`rust-alloc` / `allocator` を有効にすると、メモリ上限が黙って効かなくなる)。
+rquickjs = { version = "=0.15.0", features = ["futures"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.7", features = ["protocol-asset", "specta"] }
@@ -138,6 +141,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+# Android には rquickjs の生成済みバインディングが無いので、ビルド時に作る(libclang と NDK の sysroot が要る)。
+rquickjs = { version = "=0.15.0", features = ["futures", "bindgen"] }
 android-native-keyring-store = "1.0.0"
 jni = "0.22"
 # rustls-platform-verifier の JNI 初期化に、tao が初期化済みの Application コンテキストを借りる(tls.rs)。

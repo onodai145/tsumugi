@@ -1,0 +1,8 @@
+//! プラグイン(Issue #559、実験的)。設計は `docs/superpowers/specs/2026-12-14-issue-559-plugins-design.md`。
+// まだ使っていないコードがある間の抑止。コマンドをつないだら外す。
+#![allow(dead_code)]
+
+pub mod engine;
+
+#[cfg(test)]
+pub mod testutil;
