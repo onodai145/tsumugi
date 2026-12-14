@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, fireEvent, waitFor, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { app } from "../lib/store.svelte";
+import { t } from "../lib/i18n";
 import { epochSecToLocalInput, localInputToEpochSec } from "../lib/schedule";
 
 // store.svelte.ts が起動時に @tauri-apps/plugin-os の platform() を呼ぶため、
@@ -1192,5 +1193,87 @@ describe("ComposeBar 絵文字ピッカーとキーボード", () => {
       document.documentElement.style.removeProperty("--keyboard-inset");
       loadEmojis.mockRestore();
     }
+  });
+});
+
+const { plugins } = await import("../lib/plugins.svelte");
+
+describe("プラグインの操作(Issue #559)", () => {
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.running = [];
+    plugins.notice = null;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "compose", label: "Rewrite" }],
+      },
+    ];
+  });
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  function mockRun(result: Promise<unknown>) {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "run_plugin_action") return result;
+      if (cmd === "list_drafts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+  }
+
+  async function start() {
+    const r = render(ComposeBar);
+    const area = r.getByTestId("compose-textarea") as HTMLTextAreaElement;
+    await fireEvent.input(area, { target: { value: "before" } });
+    await fireEvent.click(r.getByTestId("compose-plugins"));
+    await fireEvent.click(await waitFor(() => r.getByText("Rewrite")));
+    return { ...r, area };
+  }
+
+  it("操作が無ければボタンを出さない", () => {
+    plugins.list = [];
+    const { queryByTestId } = render(ComposeBar);
+    expect(queryByTestId("compose-plugins")).toBeNull();
+  });
+
+  it("本文と CW を置き換える", async () => {
+    mockRun(Promise.resolve({ message: null, compose: { text: "after", cw: "note" } }));
+    const { area, getByPlaceholderText } = await start();
+    await waitFor(() => expect(area.value).toBe("after"));
+    expect((getByPlaceholderText(t("compose_cw_placeholder")) as HTMLInputElement).value).toBe("note");
+  });
+
+  it("実行中に書き換えた内容は上書きしない", async () => {
+    let finish!: (v: unknown) => void;
+    mockRun(new Promise((r) => (finish = r)));
+    const { area } = await start();
+    await fireEvent.input(area, { target: { value: "typed meanwhile" } });
+    finish({ message: null, compose: { text: "after", cw: null } });
+    await waitFor(() => expect(plugins.notice?.error).toBe(true));
+    expect(area.value).toBe("typed meanwhile");
+  });
+
+  /// 本文が空の投稿(投票だけなど)は、投稿の前後で入力欄の内容が同じになる。
+  it("実行中に投稿したら、空の投稿欄にも反映しない", async () => {
+    let finish!: (v: unknown) => void;
+    mockRun(new Promise((r) => (finish = r)));
+    const post = vi.spyOn(app, "postNote").mockResolvedValue(undefined);
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByRole("button", { name: t("compose_poll") }));
+    for (const n of [1, 2]) {
+      const choice = r.getByPlaceholderText(t("compose_poll_choice", { number: n }));
+      await fireEvent.input(choice, { target: { value: `c${n}` } });
+    }
+    await fireEvent.click(r.getByTestId("compose-plugins"));
+    await fireEvent.click(await waitFor(() => r.getByText("Rewrite")));
+    await fireEvent.click(r.getByTestId("compose-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    finish({ message: null, compose: { text: "after", cw: null } });
+    await waitFor(() => expect(plugins.notice?.error).toBe(true));
+    expect((r.getByTestId("compose-textarea") as HTMLTextAreaElement).value).toBe("");
+    post.mockRestore();
   });
 });

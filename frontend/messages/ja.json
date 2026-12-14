@@ -1198,5 +1198,7 @@
   "settings_plugins_editor_edit": "プラグインを編集",
   "settings_plugins_editor_label": "プラグインのコード",
   "settings_plugins_discard_confirm": "保存していない変更を破棄しますか?",
-  "settings_plugins_discard": "破棄する"
+  "settings_plugins_discard": "破棄する",
+  "compose_plugins": "プラグイン",
+  "compose_plugin_changed": "実行中に投稿欄の内容が変わったので、プラグインの結果は反映しませんでした"
 }
