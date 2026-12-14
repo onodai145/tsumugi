@@ -4,8 +4,9 @@
   import type { Note, Clip } from "../bindings/tauri.gen";
   import { app } from "../lib/store.svelte";
   import { isLocalTranslateEngine } from "../lib/translateLang";
-  import { Star, Paperclip, ChevronRight, Trash2, Copy, Repeat2, ArrowDownToLine, Languages } from "@lucide/svelte";
+  import { Star, Paperclip, ChevronRight, Trash2, Copy, Repeat2, ArrowDownToLine, Languages, Puzzle } from "@lucide/svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import { actionsFor, isRunning, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
 
   let {
     accountId,
@@ -144,6 +145,13 @@
       console.error(t("note_log_clip_failed"), e);
     }
   }
+
+  const pluginItems = $derived(actionsFor("note"));
+
+  function pickPlugin(item: PluginMenuItem) {
+    onclose();
+    void runPlugin(accountId, item, { type: "note", noteId: note.id });
+  }
 </script>
 
 <div class="w-[200px] rounded-lg border border-border bg-background p-1 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
@@ -234,6 +242,23 @@
       <Repeat2 size={16} />
       {t("note_unrenote")}
     </button>
+  {/if}
+  {#if accountId && pluginItems.length > 0}
+    <div class="my-1 h-px bg-border" role="separator"></div>
+    <div class="max-h-[40vh] overflow-y-auto">
+      {#each pluginItems as item (item.key)}
+        <button
+          type="button"
+          class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
+          title={item.pluginName}
+          disabled={isRunning(item.key)}
+          onclick={() => pickPlugin(item)}
+        >
+          <Puzzle size={16} class="flex-none" />
+          <span class="min-w-0 truncate">{item.label}</span>
+        </button>
+      {/each}
+    </div>
   {/if}
 </div>
 

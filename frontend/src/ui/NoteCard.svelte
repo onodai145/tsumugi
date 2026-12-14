@@ -27,7 +27,7 @@
   import { effectiveIsCat } from "../lib/catMode";
   import { Reply, Repeat2, Quote, SmilePlus, Globe, House, Lock, Mail, MoreHorizontal } from "@lucide/svelte";
   import { openProfile } from "../lib/profileModal.svelte";
-  import { placeReactionPicker, watchInsets } from "../lib/popoverPosition";
+  import { clampMenuTop, placeReactionPicker, visibleBottom, watchInsets } from "../lib/popoverPosition";
   import { formatDateTime } from "../lib/format";
 
   // ノートは content-visibility:auto で contain され fixed の包含ブロック＆クリップ源に
@@ -191,6 +191,7 @@
   let noteMenuOpen = $state(false);
   let noteMenuBtn = $state<HTMLElement | null>(null);
   let noteMenuPos = $state<{ left: number; top: number } | null>(null);
+  let noteMenuH = $state(0);
   const MENU_W = 200;
   $effect(() => {
     if (!noteMenuOpen || !noteMenuBtn) return;
@@ -695,7 +696,8 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
                   class="fixed"
-                  style={`left:${noteMenuPos.left}px;top:${noteMenuPos.top}px`}
+                  style={`left:${noteMenuPos.left}px;top:${clampMenuTop(noteMenuPos.top, noteMenuH, visibleBottom())}px`}
+                  bind:clientHeight={noteMenuH}
                   onclick={(e) => e.stopPropagation()}
                   role="presentation"
                 >

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { placeReactionPicker, placeVertically, placementStyle, visibleBottom } from "./popoverPosition";
+import { clampMenuTop, placeReactionPicker, placeVertically, placementStyle, visibleBottom } from "./popoverPosition";
 
 const setViewport = (h: number) => Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
 const setKeyboard = (px: number | null) => {
@@ -130,5 +130,13 @@ describe("placeReactionPicker のステータスバー・ナビゲーション�
     setViewport(300);
     setKeyboard(200);
     expect(placeReactionPicker(anchor(10), "start").maxHeight).toBe(160);
+  });
+});
+
+describe("clampMenuTop", () => {
+  it("下に収まれば位置を変えず、はみ出す分だけ上げ、上端より上には出さない", () => {
+    expect(clampMenuTop(100, 200, 800)).toBe(100);
+    expect(clampMenuTop(700, 200, 800)).toBe(592);
+    expect(clampMenuTop(700, 900, 800)).toBe(8);
   });
 });

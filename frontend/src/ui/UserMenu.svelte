@@ -12,10 +12,12 @@
     ExternalLink,
     Flag,
     ListPlus,
+    Puzzle,
     Repeat2,
   } from "@lucide/svelte";
   import type { MutePeriod, UserListMembership } from "../bindings/tauri.gen";
   import UserListsPanel from "./UserListsPanel.svelte";
+  import { isRunning, type PluginMenuItem } from "../lib/plugins.svelte";
 
   let {
     muted = null,
@@ -32,6 +34,8 @@
     profileUrl = null,
     onopen = () => {},
     onreport,
+    pluginItems = [],
+    onplugin = () => {},
   }: {
     /// null は「サーバーが返さなかった」。ミュート項目は出さない(以下の各フラグも同じ)。
     muted?: boolean | null;
@@ -53,6 +57,8 @@
     onopen?: () => void;
     /// あるときだけ「通報」を出す。ダイアログは呼び出し側が出す。
     onreport?: () => void;
+    pluginItems?: PluginMenuItem[];
+    onplugin?: (item: PluginMenuItem) => void;
   } = $props();
 
   // Misskey Web の「ミュートする期限」と同じ選択肢(既定の無期限が先頭)。
@@ -131,6 +137,23 @@
         <Flag size={16} />
         {t("profile_report")}
       </button>
+    {/if}
+    {#if pluginItems.length > 0}
+      <div class="my-1 h-px bg-border" role="separator"></div>
+      <div class="max-h-[40vh] overflow-y-auto">
+        {#each pluginItems as item (item.key)}
+          <button
+            type="button"
+            class="{ITEM} disabled:cursor-default disabled:opacity-50"
+            title={item.pluginName}
+            disabled={isRunning(item.key)}
+            onclick={() => onplugin(item)}
+          >
+            <Puzzle size={16} class="flex-none" />
+            <span class="min-w-0 truncate">{item.label}</span>
+          </button>
+        {/each}
+      </div>
     {/if}
   {:else if view === "period"}
     <button type="button" class={ITEM} onclick={() => (view = "root")}>

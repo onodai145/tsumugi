@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 
 const { default: ProfileModal } = await import("./ProfileModal.svelte");
 const { app } = await import("../lib/store.svelte");
+const { plugins } = await import("../lib/plugins.svelte");
 
 afterEach(() => {
   cleanup();
@@ -854,5 +855,43 @@ describe("ProfileModal モバイル(Issue #450)", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("get_user_notes", expect.objectContaining({ untilId: "n1" })),
     );
+  });
+});
+
+describe("ProfileModal のプラグインの操作(Issue #559)", () => {
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  it("「…」から実行すると、表示中のユーザーの ID を渡してメニューを閉じる", async () => {
+    plugins.enabled = true;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "user", label: "Do it" }],
+      },
+    ];
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_user_profile") return Promise.resolve(profileResponse());
+      if (cmd === "get_user_notes") return Promise.resolve([]);
+      if (cmd === "run_plugin_action") return Promise.resolve({ message: null, compose: null });
+      return Promise.resolve(null);
+    });
+    const { getByRole, getByText, queryByText } = render(ProfileModal, {
+      props: { target: { userId: "u1" }, accountId: "acc1", onclose: () => {} },
+    });
+    await fireEvent.click(await waitFor(() => getByRole("button", { name: "ユーザーメニュー" })));
+    await fireEvent.click(await waitFor(() => getByText("Do it")));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("run_plugin_action", {
+        accountId: "acc1",
+        pluginId: "p",
+        actionId: "a",
+        target: { type: "user", userId: "u1" },
+      }),
+    );
+    expect(queryByText("Do it")).toBeNull();
   });
 });
