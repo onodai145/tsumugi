@@ -4,6 +4,7 @@
 
 pub mod endpoints;
 pub mod engine;
+pub mod manifest;
 
 #[cfg(test)]
 pub mod testutil;
