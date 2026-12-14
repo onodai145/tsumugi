@@ -7,6 +7,7 @@ pub mod endpoints;
 pub mod engine;
 pub mod host;
 pub mod manifest;
+pub mod runtime;
 pub mod settings;
 pub mod store;
 
