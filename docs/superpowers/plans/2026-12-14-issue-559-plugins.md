@@ -3423,8 +3423,6 @@ pub fn uninstall(
 }
 ```
 
-`SettingsStore` の公開パスは、`crate::store::SettingsStore`(違う場合は `state.rs` の `use` に合わせる)。
-
 - [ ] **Step 5: テストを通してコミット**
 
 Run: `cargo test --lib plugin:: && cargo test --lib i18n_guard`
@@ -3710,6 +3708,7 @@ mod tests {
 //! プラグインのコマンド(Issue #559)。全体スイッチと権限は、ここと `plugin/` で確かめる。
 //! クリップボードと URL は Rust 側で扱い、画面には `message` と `compose` だけを返す。
 
+use crate::commands::app::current_ui_locale;
 use crate::domain::{PluginLimit, UiMessage};
 use crate::error::{Error, Result};
 use crate::plugin::approval::{self, ApprovalRequest};
@@ -3972,7 +3971,7 @@ async fn install_with_dialog(
 ) -> Result<Option<PluginList>> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let locale = state.ui_locale();
+        let locale = current_ui_locale(&state);
         let approve = |req: &ApprovalRequest| {
             let t = approval::dialog_text(req, locale);
             confirm(&app, t.title, t.body, t.ok, t.cancel)
@@ -4114,7 +4113,7 @@ pub async fn run_plugin_action(
             .map_err(|e| failed(e.to_string()))?;
     }
     if let Some(url) = out.open_url {
-        let locale = state.ui_locale();
+        let locale = current_ui_locale(&state);
         let ask = app.clone();
         let shown = url.clone();
         let plugin = name.clone();
@@ -4143,7 +4142,7 @@ pub async fn run_plugin_action(
 }
 ```
 
-`state.ui_locale()` は、既存の Rust 側の言語の取り方に合わせる(`commands/note.rs` の `confirm_paste` の呼び出し元が使っている方法。`get_ui_locale` コマンドの実装を参照)。`dto::note_input` の `serde_json::Error` は `?` で `Error::Api` になる。
+`current_ui_locale` は `commands/app.rs` の関数(可視性が足りなければ `pub(crate)` にする)。`dto::note_input` の `serde_json::Error` は `?` で `Error::Api` になる。
 
 `commands/mod.rs` に `pub mod plugin;`、`lib.rs` の `collect_commands!` の末尾に 8 つを足す。
 
@@ -4253,11 +4252,11 @@ function pluginResultText(name: string, problem: OutputProblem): string {
 }
 ```
 
-`uiMessageText` の `switch` に足す(`m` は、その関数の引数名に合わせる)。
+`uiMessageText` の `switch (msg.code)` に足す。
 
 ```ts
     case "pluginHeader":
-      return pluginHeaderText(m.problem);
+      return pluginHeaderText(msg.problem);
     case "pluginFile":
       return t("error_plugin_file");
     case "pluginDisabled":
@@ -4267,13 +4266,13 @@ function pluginResultText(name: string, problem: OutputProblem): string {
     case "pluginCancelled":
       return t("error_plugin_cancelled");
     case "pluginPanicked":
-      return t("error_plugin_panicked", { name: m.name });
+      return t("error_plugin_panicked", { name: msg.name });
     case "pluginScript":
-      return t("error_plugin_script", { name: m.name, detail: m.detail });
+      return t("error_plugin_script", { name: msg.name, detail: msg.detail });
     case "pluginLimit":
-      return pluginLimitText(m.name, m.limit);
+      return pluginLimitText(msg.name, msg.limit);
     case "pluginResult":
-      return pluginResultText(m.name, m.problem);
+      return pluginResultText(msg.name, msg.problem);
 ```
 
 型の `import` に `HeaderProblem`、`OutputProblem`、`PluginLimit` を足す。
@@ -4298,4 +4297,1493 @@ git commit -m "feat(plugin): プラグインの追加と実行のコマンドを
 
 ---
 
-<!-- PLAN-CONTINUES -->
+### Task 10: 画面の状態と通知
+
+**Files:**
+- Create: `frontend/src/lib/plugins.svelte.ts`, `frontend/src/lib/plugins.test.ts`
+- Create: `frontend/src/ui/PluginNotice.svelte`, `frontend/src/ui/PluginNotice.test.ts`
+- Modify: `frontend/src/App.svelte`(`onMount` と末尾)
+
+**Interfaces:**
+- Consumes: Task 9 の `commands.getPlugins` / `commands.runPluginAction`、型 `PluginInfo` / `PluginList` / `PluginTarget` / `PluginRunResult`(すべて `lib/ipc` から)
+- Produces:
+  - `plugins`(`$state`: `{ enabled, list, notice, running }`)
+  - `applyPluginList(l: PluginList): void`、`loadPlugins(): Promise<void>`
+  - `actionsFor(on: "note" | "user" | "compose"): PluginMenuItem[]`、`PluginMenuItem = { key, pluginId, actionId, label, pluginName }`
+  - `isRunning(key: string): boolean`、`notify(text: string, error: boolean): void`、`dismissNotice(): void`
+  - `runPlugin(accountId: string, item: PluginMenuItem, target: PluginTarget): Promise<PluginRunResult | null>`(失敗と二重実行は `null`)
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`lib/plugins.test.ts`:
+
+```ts
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PluginInfo } from "../bindings/tauri.gen";
+
+vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/plugin-notification", () => ({
+  isPermissionGranted: vi.fn().mockResolvedValue(true),
+  requestPermission: vi.fn().mockResolvedValue("granted"),
+  sendNotification: vi.fn(),
+}));
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
+
+const { plugins, actionsFor, runPlugin } = await import("./plugins.svelte");
+
+const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
+  id: "p",
+  name: "P",
+  version: "1",
+  author: "",
+  description: "",
+  enabled: true,
+  permissions: [],
+  apiRead: [],
+  apiWrite: [],
+  actions: [{ id: "a", on: "note", label: "A" }],
+  problem: null,
+  ...over,
+});
+const item = { key: "p/a", pluginId: "p", actionId: "a", label: "A", pluginName: "P" };
+const target = { type: "note", noteId: "n" } as const;
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  plugins.enabled = true;
+  plugins.list = [];
+  plugins.notice = null;
+  plugins.running = [];
+});
+
+describe("actionsFor", () => {
+  it("有効で問題の無いプラグインの、対象が合う操作だけを返す", () => {
+    plugins.list = [
+      info(),
+      info({ id: "off", enabled: false }),
+      info({ id: "bad", problem: { code: "pluginFile" } }),
+      info({ id: "u", actions: [{ id: "a", on: "user", label: "U" }] }),
+    ];
+    expect(actionsFor("note").map((a) => a.key)).toEqual(["p/a"]);
+    plugins.enabled = false;
+    expect(actionsFor("note")).toEqual([]);
+  });
+});
+
+describe("runPlugin", () => {
+  it("実行中の同じ操作は始めない。終わったら message を通知する", async () => {
+    let finish!: (v: unknown) => void;
+    invokeMock.mockReturnValue(new Promise((r) => (finish = r)));
+    const first = runPlugin("acc", item, target);
+    expect(await runPlugin("acc", item, target)).toBeNull();
+    finish({ message: "done", compose: null });
+    await first;
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(plugins.notice).toMatchObject({ text: "done", error: false });
+    expect(plugins.running).toEqual([]);
+  });
+
+  it("失敗はエラーとして通知する", async () => {
+    invokeMock.mockRejectedValue({ kind: "localized", message: { code: "pluginBusy" } });
+    expect(await runPlugin("acc", item, target)).toBeNull();
+    expect(plugins.notice?.error).toBe(true);
+    expect(plugins.notice?.text).toContain("実行待ち");
+    expect(plugins.running).toEqual([]);
+  });
+});
+```
+
+`ui/PluginNotice.test.ts`(冒頭の `vi.mock` の並びは上と同じものを書く):
+
+```ts
+const { plugins, notify } = await import("../lib/plugins.svelte");
+const { default: PluginNotice } = await import("./PluginNotice.svelte");
+
+afterEach(() => {
+  cleanup();
+  plugins.notice = null;
+});
+
+describe("PluginNotice", () => {
+  it("プラグインの文字列は、HTML にせず文字のまま出して、閉じられる", async () => {
+    const { findByTestId, queryByTestId, getByTitle } = render(PluginNotice);
+    notify("<b>x</b>", true);
+    const box = await findByTestId("plugin-notice");
+    expect(box.textContent).toContain("<b>x</b>");
+    expect(box.querySelector("b")).toBeNull();
+    await fireEvent.click(getByTitle("閉じる"));
+    expect(queryByTestId("plugin-notice")).toBeNull();
+  });
+});
+```
+
+`cleanup`、`fireEvent`、`render` は `@testing-library/svelte` から、`afterEach`、`describe`、`expect`、`it`、`vi` は `vitest` から import する。
+
+Run: `cd frontend && npx vitest run src/lib/plugins.test.ts src/ui/PluginNotice.test.ts`
+Expected: FAIL(`plugins.svelte` が無い)
+
+- [ ] **Step 2: 実装する**
+
+`lib/plugins.svelte.ts`:
+
+```ts
+// プラグイン(Issue #559)の画面側の状態。一覧はメニューの組み立てに使う。
+// 有効かどうかと権限の確認は Rust 側が行うので、ここは表示のためだけに持つ。
+import {
+  commands,
+  unwrap,
+  type PluginInfo,
+  type PluginList,
+  type PluginRunResult,
+  type PluginTarget,
+} from "./ipc";
+
+export interface PluginMenuItem {
+  /// `プラグインID/操作ID`
+  key: string;
+  pluginId: string;
+  actionId: string;
+  label: string;
+  pluginName: string;
+}
+
+export const plugins = $state<{
+  enabled: boolean;
+  list: PluginInfo[];
+  notice: { id: number; text: string; error: boolean } | null;
+  running: string[];
+}>({ enabled: false, list: [], notice: null, running: [] });
+
+let noticeId = 0;
+
+export function applyPluginList(l: PluginList): void {
+  plugins.enabled = l.enabled;
+  plugins.list = l.plugins;
+}
+
+export async function loadPlugins(): Promise<void> {
+  try {
+    applyPluginList(await unwrap(commands.getPlugins()));
+  } catch (e) {
+    console.error("failed to load plugins", e);
+  }
+}
+
+export function actionsFor(on: PluginTarget["type"]): PluginMenuItem[] {
+  if (!plugins.enabled) return [];
+  return plugins.list
+    .filter((p) => p.enabled && !p.problem)
+    .flatMap((p) =>
+      p.actions
+        .filter((a) => a.on === on)
+        .map((a) => ({
+          key: `${p.id}/${a.id}`,
+          pluginId: p.id,
+          actionId: a.id,
+          label: a.label,
+          pluginName: p.name,
+        })),
+    );
+}
+
+export function isRunning(key: string): boolean {
+  return plugins.running.includes(key);
+}
+
+export function notify(text: string, error: boolean): void {
+  plugins.notice = { id: ++noticeId, text, error };
+}
+
+export function dismissNotice(): void {
+  plugins.notice = null;
+}
+
+export async function runPlugin(
+  accountId: string,
+  item: PluginMenuItem,
+  target: PluginTarget,
+): Promise<PluginRunResult | null> {
+  if (isRunning(item.key)) return null;
+  plugins.running.push(item.key);
+  try {
+    const result = await unwrap(
+      commands.runPluginAction(accountId, item.pluginId, item.actionId, target),
+    );
+    if (result.message) notify(result.message, false);
+    return result;
+  } catch (e) {
+    notify(String(e), true);
+    return null;
+  } finally {
+    plugins.running = plugins.running.filter((k) => k !== item.key);
+  }
+}
+```
+
+`ui/PluginNotice.svelte`:
+
+```svelte
+<script lang="ts">
+  // プラグインの結果の通知(Issue #559)。文字列はプラグイン由来なので、テキストとしてだけ出す。
+  import { t } from "../lib/i18n";
+  import { X } from "@lucide/svelte";
+  import { Button } from "$lib/components/ui/button";
+  import { portal } from "../lib/portal";
+  import { dismissNotice, plugins } from "../lib/plugins.svelte";
+
+  // 成功の通知は自動で消す。エラーは閉じるまで残す。
+  $effect(() => {
+    const n = plugins.notice;
+    if (!n || n.error) return;
+    const timer = setTimeout(dismissNotice, 5000);
+    return () => clearTimeout(timer);
+  });
+</script>
+
+{#if plugins.notice}
+  <div
+    class="fixed bottom-[max(1rem,var(--safe-bottom))] left-1/2 z-[1030] flex w-max max-w-[min(480px,92vw)] -translate-x-1/2 items-start gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground shadow-[0_8px_24px_rgba(0,0,0,0.25)]"
+    use:portal
+    role={plugins.notice.error ? "alert" : "status"}
+    data-testid="plugin-notice"
+  >
+    <span
+      class="max-h-[40vh] min-w-0 overflow-y-auto whitespace-pre-wrap break-words"
+      class:text-destructive={plugins.notice.error}>{plugins.notice.text}</span
+    >
+    <Button variant="ghost" size="icon-xs" class="flex-none" title={t("common_close")} onclick={dismissNotice}
+      ><X size={12} /></Button
+    >
+  </div>
+{/if}
+```
+
+`App.svelte`: import を足す。
+
+```ts
+  import PluginNotice from "./ui/PluginNotice.svelte";
+  import { loadPlugins } from "./lib/plugins.svelte";
+```
+
+`onMount` の `void app.boot();` の次に `void loadPlugins();` を足す。`{#if app.errorModal}` のブロックの次に `<PluginNotice />` を足す。
+
+- [ ] **Step 3: テストを通してコミット**
+
+Run: `cd frontend && npx vitest run src/lib/plugins.test.ts src/ui/PluginNotice.test.ts && pnpm check && pnpm test`
+Expected: PASS
+
+```bash
+git add frontend/src
+git commit -m "feat(plugin): 画面の状態と結果の通知を足す (#559)"
+```
+
+---
+
+### Task 11: 設定の欄(一覧、有効化、ファイルから追加、削除)
+
+**Files:**
+- Create: `frontend/src/ui/settings/PluginSection.svelte`, `frontend/src/ui/settings/PluginSection.test.ts`
+- Modify: `frontend/src/ui/settings/sections.ts`, `frontend/src/ui/Settings.svelte`, `frontend/src/ui/settings/searchIndex.ts`, `frontend/src/ui/Settings.search.test.ts`, `frontend/messages/ja.json`
+
+**Interfaces:**
+- Consumes: Task 9 の `setPluginsEnabled` / `setPluginEnabled` / `addPluginFromFile` / `removePlugin`、Task 10 の `plugins` / `applyPluginList` / `loadPlugins`
+- Produces: 設定のセクション `plugins`、アンカー `field-plugins-enabled` / `field-plugins-add` / `field-plugins-list`(常に描画する)
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`PluginSection.test.ts`(`vi.mock` の並びは `plugins.test.ts` と同じ):
+
+```ts
+const { default: PluginSection } = await import("./PluginSection.svelte");
+const { plugins } = await import("../../lib/plugins.svelte");
+
+const info = {
+  id: "p",
+  name: "あとで読む",
+  version: "1.2",
+  author: "me",
+  description: "説明",
+  enabled: true,
+  permissions: ["url:open"],
+  apiRead: ["notes/show"],
+  apiWrite: ["clips/add-note"],
+  actions: [],
+  problem: null,
+};
+const calls = (cmd: string) => invokeMock.mock.calls.filter((c) => c[0] === cmd);
+const serve = (enabled: boolean, list: unknown[], over: Record<string, () => Promise<unknown>> = {}) =>
+  invokeMock.mockImplementation((cmd: string) =>
+    over[cmd] ? over[cmd]() : Promise.resolve({ enabled, plugins: list }),
+  );
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  plugins.enabled = false;
+  plugins.list = [];
+});
+afterEach(() => cleanup());
+
+describe("PluginSection", () => {
+  it("既定はオフで注意書きがある。一覧に権限と API を出す", async () => {
+    serve(false, [info]);
+    const { getByTestId, findByTestId } = render(PluginSection);
+    const row = await findByTestId("plugin-p");
+    expect((getByTestId("plugins-enabled") as HTMLInputElement).checked).toBe(false);
+    expect(getByTestId("plugins-warning").textContent).toContain("信頼できる");
+    for (const part of ["あとで読む", "1.2", "me", "説明", "notes/show", "clips/add-note", "URL を開く"]) {
+      expect(row.textContent).toContain(part);
+    }
+  });
+
+  it("有効化に失敗したら、チェックを戻して理由を出す", async () => {
+    serve(false, [], {
+      set_plugins_enabled: () => Promise.reject({ kind: "localized", message: { code: "pluginFile" } }),
+    });
+    const { getByTestId, findByRole } = render(PluginSection);
+    const box = getByTestId("plugins-enabled") as HTMLInputElement;
+    await fireEvent.click(box);
+    expect((await findByRole("alert")).textContent).toContain("読み書き");
+    expect(box.checked).toBe(false);
+  });
+
+  it("削除は確認してから", async () => {
+    serve(true, [info]);
+    const { findByTestId, getByText } = render(PluginSection);
+    await fireEvent.click(await findByTestId("plugin-remove-p"));
+    expect(calls("remove_plugin")).toHaveLength(0);
+    await fireEvent.click(getByText("削除する"));
+    await waitFor(() => expect(calls("remove_plugin")[0][1]).toEqual({ id: "p" }));
+  });
+});
+```
+
+Run: `npx vitest run src/ui/settings/PluginSection.test.ts`
+Expected: FAIL(コンポーネントが無い)
+
+- [ ] **Step 2: 文言を足す**
+
+`ja.json`(キーは `_one` などの複数形の接尾辞で終えない):
+
+```json
+  "settings_section_plugins": "プラグイン(実験的)",
+  "settings_plugins_help": "小さなスクリプトで、ノート、ユーザー、投稿欄の操作を増やせます。",
+  "settings_plugins_warning": "投稿できるプラグインは、フォロワー限定などの内容を公開で投稿できます。URL を開けるプラグインは、URL に内容を入れて外へ送れます。自分で書いたものか、信頼できるものだけを追加してください。",
+  "settings_plugins_enable": "プラグインを有効にする",
+  "settings_plugins_enable_item": "{{name}} を有効にする",
+  "settings_plugins_add_file": "ファイルから追加",
+  "settings_plugins_empty": "追加したプラグインはありません",
+  "settings_plugins_version": "バージョン {{version}}",
+  "settings_plugins_author": "作者 {{author}}",
+  "settings_plugins_permissions": "権限: {{list}}",
+  "settings_plugins_api_read": "参照: {{list}}",
+  "settings_plugins_api_write": "書き込み: {{list}}",
+  "settings_plugins_perm_clipboard": "クリップボードに書き込む",
+  "settings_plugins_perm_url": "URL を開く",
+  "settings_plugins_remove_title": "プラグインの削除",
+  "settings_plugins_remove_confirm": "「{{name}}」を削除します。コードと保存領域が消えます。",
+  "settings_plugins_remove_action": "削除する",
+```
+
+- [ ] **Step 3: 実装する**
+
+`PluginSection.svelte`:
+
+```svelte
+<script lang="ts">
+  import { t } from "../../lib/i18n";
+  import { onMount } from "svelte";
+  import { commands, unwrap, type PluginInfo, type PluginList, type PluginPermission } from "../../lib/ipc";
+  import { applyPluginList, loadPlugins, plugins } from "../../lib/plugins.svelte";
+  import { uiMessageText } from "../../lib/uiMessage";
+  import { Button } from "$lib/components/ui/button";
+  import ConfirmDialog from "../ConfirmDialog.svelte";
+
+  let busy = $state(false);
+  let err = $state<string | null>(null);
+  let removing = $state<PluginInfo | null>(null);
+
+  onMount(() => void loadPlugins());
+
+  /// `f` の戻り値が一覧なら反映する。`null` は、利用者がやめた場合。
+  async function run(f: () => Promise<PluginList | null>): Promise<boolean> {
+    err = null;
+    busy = true;
+    try {
+      const l = await f();
+      if (l) applyPluginList(l);
+      return true;
+    } catch (e) {
+      err = String(e);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function toggleAll(e: Event) {
+    // await の後は e.currentTarget が null になるので、先に要素を持っておく。
+    const el = e.currentTarget as HTMLInputElement;
+    if (!(await run(() => unwrap(commands.setPluginsEnabled(el.checked))))) el.checked = plugins.enabled;
+  }
+
+  async function toggleOne(p: PluginInfo, e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    if (!(await run(() => unwrap(commands.setPluginEnabled(p.id, el.checked))))) el.checked = p.enabled;
+  }
+
+  function addFile() {
+    return run(() => unwrap(commands.addPluginFromFile()));
+  }
+
+  async function confirmRemove() {
+    const p = removing;
+    removing = null;
+    if (p) await run(() => unwrap(commands.removePlugin(p.id)));
+  }
+
+  function permissionText(p: PluginPermission): string {
+    return p === "clipboard:write" ? t("settings_plugins_perm_clipboard") : t("settings_plugins_perm_url");
+  }
+
+  function meta(p: PluginInfo): string {
+    return [
+      p.version && t("settings_plugins_version", { version: p.version }),
+      p.author && t("settings_plugins_author", { author: p.author }),
+    ]
+      .filter(Boolean)
+      .join(" / ");
+  }
+</script>
+
+<section>
+  <h3 class="mb-2 mt-0 text-base font-semibold">{t("settings_section_plugins")}</h3>
+  <p class="mb-3.5 mt-0 text-sm text-muted-foreground">{t("settings_plugins_help")}</p>
+  <p class="mb-3.5 mt-0 rounded-lg border border-border bg-muted px-2.5 py-2 text-sm" data-testid="plugins-warning">
+    {t("settings_plugins_warning")}
+  </p>
+
+  <label id="field-plugins-enabled" class="mb-2 flex items-center gap-2 text-sm">
+    <input type="checkbox" data-testid="plugins-enabled" checked={plugins.enabled} disabled={busy} onchange={toggleAll} />
+    {t("settings_plugins_enable")}
+  </label>
+
+  {#if err}
+    <p class="mb-2 mt-0 whitespace-pre-wrap break-words text-sm text-destructive" role="alert">{err}</p>
+  {/if}
+
+  <div id="field-plugins-add" class="mb-3.5 flex flex-wrap gap-2">
+    <Button size="sm" variant="outline" disabled={busy} onclick={addFile} data-testid="plugins-add-file">
+      {t("settings_plugins_add_file")}
+    </Button>
+  </div>
+
+  <div id="field-plugins-list">
+    {#if plugins.list.length === 0}
+      <p class="m-0 text-sm text-muted-foreground">{t("settings_plugins_empty")}</p>
+    {:else}
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        {#each plugins.list as p (p.id)}
+          <li class="rounded-lg border border-border px-2.5 py-2 text-sm" data-testid={`plugin-${p.id}`}>
+            <div class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                aria-label={t("settings_plugins_enable_item", { name: p.name })}
+                data-testid={`plugin-enabled-${p.id}`}
+                checked={p.enabled}
+                disabled={busy}
+                onchange={(e) => toggleOne(p, e)}
+              />
+              <span class="min-w-0 flex-1 break-words font-semibold">{p.name}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="flex-none text-destructive"
+                disabled={busy}
+                onclick={() => (removing = p)}
+                data-testid={`plugin-remove-${p.id}`}>{t("common_delete")}</Button
+              >
+            </div>
+            {#if meta(p)}<p class="m-0 text-xs text-muted-foreground">{meta(p)}</p>{/if}
+            {#if p.description}<p class="m-0 break-words">{p.description}</p>{/if}
+            {#if p.problem}<p class="m-0 break-words text-destructive">{uiMessageText(p.problem)}</p>{/if}
+            {#if p.permissions.length > 0}
+              <p class="m-0 break-words text-xs text-muted-foreground">
+                {t("settings_plugins_permissions", { list: p.permissions.map(permissionText).join(", ") })}
+              </p>
+            {/if}
+            {#if p.apiWrite.length > 0}
+              <p class="m-0 break-words text-xs text-muted-foreground">
+                {t("settings_plugins_api_write", { list: p.apiWrite.join(", ") })}
+              </p>
+            {/if}
+            {#if p.apiRead.length > 0}
+              <p class="m-0 break-words text-xs text-muted-foreground">
+                {t("settings_plugins_api_read", { list: p.apiRead.join(", ") })}
+              </p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+</section>
+
+{#if removing}
+  <ConfirmDialog
+    title={t("settings_plugins_remove_title")}
+    message={t("settings_plugins_remove_confirm", { name: removing.name })}
+    confirmLabel={t("settings_plugins_remove_action")}
+    danger
+    z={1020}
+    onConfirm={confirmRemove}
+    onCancel={() => (removing = null)}
+  />
+{/if}
+```
+
+`sections.ts` の `mcp` の次に足す。
+
+```ts
+  plugins: () => t("settings_section_plugins"),
+```
+
+`Settings.svelte`: `import PluginSection from "./settings/PluginSection.svelte";` を足し、`nav` の `...(isMobilePlatform ? [] : (["mcp"] as const)),` の次に `"plugins",`、`sections` スニペットに次を足す。
+
+```svelte
+  {:else if active === "plugins"}
+    <PluginSection />
+```
+
+`searchIndex.ts` の `mcp` の行の次に足す。
+
+```ts
+  { section: "plugins", fieldLabel: () => t("settings_plugins_enable"), anchorId: "field-plugins-enabled" },
+  { section: "plugins", fieldLabel: () => t("settings_plugins_add_file"), anchorId: "field-plugins-add" },
+  { section: "plugins", fieldLabel: () => t("settings_section_plugins"), anchorId: "field-plugins-list" },
+```
+
+`Settings.search.test.ts` の `SECTION_COMPONENTS` に足す。
+
+```ts
+  plugins: [[() => import("./settings/PluginSection.svelte")]],
+```
+
+- [ ] **Step 4: テストを通してコミット**
+
+Run: `npx vitest run src/ui/settings/PluginSection.test.ts src/ui/Settings && pnpm check && pnpm lint && pnpm test`
+Expected: PASS
+
+```bash
+git add frontend/src frontend/messages
+git commit -m "feat(plugin): 設定にプラグインの欄を足す (#559)"
+```
+
+---
+
+### Task 12: コードのエディター
+
+**Files:**
+- Create: `frontend/src/ui/settings/JsEditor.svelte`, `frontend/src/ui/settings/PluginEditor.svelte`, `frontend/src/ui/settings/PluginEditor.test.ts`
+- Create: `frontend/src/lib/pluginTemplate.txt`
+- Modify: `frontend/src/ui/settings/PluginSection.svelte`, `frontend/src/ui/settings/searchIndex.ts`, `frontend/messages/ja.json`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/vite.config.ts`
+- Modify: `src-tauri/src/plugin/manifest.rs`(雛形の検証テスト)
+
+**Interfaces:**
+- Consumes: Task 9 の `savePlugin(originalId, source)`(`null` = 承認されなかった)、`getPluginSource(id)`
+- Produces: `PluginEditor` の props `{ originalId: string | null; initial: string; onclose: () => void }`
+
+- [ ] **Step 1: 依存と雛形**
+
+```bash
+cd frontend && pnpm add @codemirror/lang-javascript @codemirror/language @lezer/highlight
+```
+
+`vite.config.ts` の `optimizeDeps.include` に `"@codemirror/language"`、`"@codemirror/lang-javascript"`、`"@lezer/highlight"` を足す。
+
+`lib/pluginTemplate.txt`(ASCII だけ。`?raw` で読み、Rust のテストも同じファイルを検証する):
+
+```js
+/* @tsumugi
+{ "apiVersion": 1,
+  "id": "my-plugin", "name": "My plugin", "version": "1.0.0",
+  "api": [],
+  "actions": [{ "id": "hello", "on": "note", "label": "Say hello" }] }
+*/
+tsumugi.action("hello", async ({ note }) => {
+  return { message: note.text ?? "" };
+});
+```
+
+`manifest.rs` の `mod tests` に足す。
+
+```rust
+    /// エディターの雛形は、そのまま追加できる。
+    #[test]
+    fn the_editor_template_is_valid() {
+        let m = parse(include_str!("../../../frontend/src/lib/pluginTemplate.txt")).unwrap();
+        assert_eq!(m.id, "my-plugin");
+    }
+```
+
+Run: `cd src-tauri && cargo test --lib plugin::manifest` → PASS
+
+- [ ] **Step 2: 失敗するテストを書く**
+
+`PluginEditor.test.ts`(`vi.mock` の並びは `plugins.test.ts` と同じ):
+
+```ts
+import { EditorView } from "@codemirror/view";
+
+const { default: PluginEditor } = await import("./PluginEditor.svelte");
+const { app } = await import("../../lib/store.svelte");
+
+const calls = (cmd: string) => invokeMock.mock.calls.filter((c) => c[0] === cmd);
+
+function type(text: string) {
+  const view = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+}
+
+function open(onclose = vi.fn()) {
+  const r = render(PluginEditor, { originalId: null, initial: "start", onclose });
+  return { ...r, onclose };
+}
+
+beforeEach(() => invokeMock.mockReset());
+afterEach(() => cleanup());
+
+describe("PluginEditor", () => {
+  it("行番号があり、保存すると入力したコードを送って閉じる", async () => {
+    invokeMock.mockResolvedValue({ enabled: true, plugins: [] });
+    const { getByTestId, onclose } = open();
+    expect(document.querySelector(".cm-lineNumbers")).not.toBeNull();
+    type("new code");
+    await fireEvent.click(getByTestId("plugin-save"));
+    await waitFor(() => expect(onclose).toHaveBeenCalled());
+    expect(calls("save_plugin")[0][1]).toEqual({ originalId: null, source: "new code" });
+  });
+
+  it("承認されなければ開いたまま、ヘッダーの誤りは下に出す", async () => {
+    invokeMock.mockResolvedValueOnce(null);
+    const { getByTestId, findByRole, onclose } = open();
+    await fireEvent.click(getByTestId("plugin-save"));
+    await waitFor(() => expect(calls("save_plugin")).toHaveLength(1));
+    expect(onclose).not.toHaveBeenCalled();
+
+    invokeMock.mockRejectedValue({
+      kind: "localized",
+      message: { code: "pluginHeader", problem: { code: "missing" } },
+    });
+    await fireEvent.click(getByTestId("plugin-save"));
+    expect((await findByRole("alert")).textContent).toContain("@tsumugi");
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("変更が無ければすぐ閉じ、あれば破棄を確認する", async () => {
+    const first = open();
+    await fireEvent.click(first.getByText("キャンセル"));
+    expect(first.onclose).toHaveBeenCalled();
+    cleanup();
+
+    const second = open();
+    type("changed");
+    await fireEvent.click(second.getByText("キャンセル"));
+    expect(second.onclose).not.toHaveBeenCalled();
+    await fireEvent.click(second.getByText("破棄する"));
+    expect(second.onclose).toHaveBeenCalled();
+  });
+
+  /// モバイルの戻る操作は、履歴を 1 つ消費する。確認で残った後の次の戻るでも、
+  /// 下の設定画面が閉じて書きかけが消えないようにする。
+  it("モバイルで、戻る操作を 2 回しても確認が出る", async () => {
+    const before = app.ui.uiMode;
+    app.ui.uiMode = "mobile";
+    try {
+      const { findByText, queryByText, getAllByRole, onclose } = open();
+      type("changed");
+      history.back();
+      await findByText("破棄する");
+      const confirm = getAllByRole("dialog").at(-1)!;
+      await fireEvent.click(within(confirm).getByText("キャンセル"));
+      await waitFor(() => expect(queryByText("破棄する")).toBeNull());
+      await new Promise((r) => setTimeout(r, 50));
+      history.back();
+      await findByText("破棄する");
+      expect(onclose).not.toHaveBeenCalled();
+    } finally {
+      app.ui.uiMode = before;
+    }
+  });
+});
+```
+
+`within` も `@testing-library/svelte` から import する。
+
+Run: `npx vitest run src/ui/settings/PluginEditor.test.ts` → FAIL
+
+- [ ] **Step 3: 実装する**
+
+`JsEditor.svelte`:
+
+```svelte
+<script lang="ts">
+  // プラグインのコード欄(Issue #559)。CodeMirror 6 に、行番号と JavaScript の色分けを足したもの。
+  // `value` はマウント時の文書になり、その後は編集した内容を書き戻すだけ。
+  import { onMount } from "svelte";
+  import { EditorState } from "@codemirror/state";
+  import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+  import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+  import { javascript } from "@codemirror/lang-javascript";
+  import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+  import { tags } from "@lezer/highlight";
+
+  let { value = $bindable(""), ariaLabel }: { value: string; ariaLabel: string } = $props();
+
+  let host = $state<HTMLDivElement>();
+
+  const highlight = HighlightStyle.define([
+    { tag: [tags.keyword, tags.bool, tags.null], color: "var(--accent)" },
+    { tag: [tags.string, tags.number], color: "color-mix(in srgb, var(--accent) 50%, var(--text))" },
+    { tag: tags.comment, color: "var(--text-dim)", fontStyle: "italic" },
+  ]);
+  const theme = EditorView.theme({
+    "&": { fontSize: "0.75rem", color: "var(--text)" },
+    ".cm-scroller": {
+      fontFamily: "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)",
+      lineHeight: "1.5",
+      height: "50vh",
+    },
+    ".cm-content": { caretColor: "var(--text)" },
+    ".cm-gutters": { backgroundColor: "transparent", color: "var(--text-dim)", border: "none" },
+  });
+
+  onMount(() => {
+    if (!host) return;
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          lineNumbers(),
+          history(),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          javascript(),
+          syntaxHighlighting(highlight),
+          theme,
+          EditorView.contentAttributes.of({
+            "aria-label": ariaLabel,
+            autocapitalize: "off",
+            autocorrect: "off",
+            spellcheck: "false",
+          }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) value = u.state.doc.toString();
+          }),
+        ],
+      }),
+    });
+    return () => view.destroy();
+  });
+</script>
+
+<div class="overflow-hidden rounded border border-border bg-muted" bind:this={host}></div>
+```
+
+`PluginEditor.svelte`:
+
+```svelte
+<script lang="ts">
+  import { t } from "../../lib/i18n";
+  import { commands, unwrap } from "../../lib/ipc";
+  import { app } from "../../lib/store.svelte";
+  import { applyPluginList } from "../../lib/plugins.svelte";
+  import { pushModalHistory } from "../../lib/modalHistory";
+  import { Button } from "$lib/components/ui/button";
+  import Modal from "../Modal.svelte";
+  import ConfirmDialog from "../ConfirmDialog.svelte";
+  import JsEditor from "./JsEditor.svelte";
+
+  let {
+    originalId,
+    initial,
+    onclose,
+  }: { originalId: string | null; initial: string; onclose: () => void } = $props();
+
+  // 開いた時点の内容だけを使う(エディターは開くたびに作り直される)。
+  // svelte-ignore state_referenced_locally
+  let source = $state(initial);
+  let busy = $state(false);
+  let err = $state<string | null>(null);
+  let confirmDiscard = $state(false);
+  let historyGuard = $state(0);
+
+  function requestClose() {
+    if (busy) return;
+    if (source !== initial) confirmDiscard = true;
+    else onclose();
+  }
+
+  // 戻る操作で消費された履歴は Modal が積み直さないので、残ると決めたら自分で積む。
+  // 積まないと、次の戻るが下の設定画面を閉じて、書きかけが消える。
+  $effect(() => {
+    if (historyGuard === 0 || !app.useMobileUi()) return;
+    return pushModalHistory(requestClose);
+  });
+
+  function keepEditing() {
+    confirmDiscard = false;
+    historyGuard += 1;
+  }
+
+  async function save() {
+    busy = true;
+    err = null;
+    try {
+      const list = await unwrap(commands.savePlugin(originalId, source));
+      // null は、承認されなかった場合。書いた内容は残す。
+      if (list) {
+        applyPluginList(list);
+        onclose();
+      }
+    } catch (e) {
+      err = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<Modal
+  title={originalId ? t("settings_plugins_editor_edit") : t("settings_plugins_editor_new")}
+  onclose={requestClose}
+  width="720px"
+>
+  <JsEditor bind:value={source} ariaLabel={t("settings_plugins_editor_label")} />
+  {#if err}
+    <p class="mb-0 mt-2 whitespace-pre-wrap break-words text-sm text-destructive" role="alert">{err}</p>
+  {/if}
+  <div class="mt-3 flex justify-end gap-2">
+    <Button variant="outline" onclick={requestClose}>{t("common_cancel")}</Button>
+    <Button onclick={save} disabled={busy} data-testid="plugin-save">{t("common_save")}</Button>
+  </div>
+</Modal>
+
+{#if confirmDiscard}
+  <ConfirmDialog
+    message={t("settings_plugins_discard_confirm")}
+    confirmLabel={t("settings_plugins_discard")}
+    danger
+    z={1020}
+    onConfirm={onclose}
+    onCancel={keepEditing}
+  />
+{/if}
+```
+
+`ja.json`:
+
+```json
+  "settings_plugins_add_code": "コードを書いて追加",
+  "settings_plugins_editor_new": "プラグインを追加",
+  "settings_plugins_editor_edit": "プラグインを編集",
+  "settings_plugins_editor_label": "プラグインのコード",
+  "settings_plugins_discard_confirm": "保存していない変更を破棄しますか?",
+  "settings_plugins_discard": "破棄する",
+```
+
+`PluginSection.svelte` に足す。
+
+```ts
+  import PluginEditor from "./PluginEditor.svelte";
+  import template from "../../lib/pluginTemplate.txt?raw";
+
+  let editing = $state<{ originalId: string | null; initial: string } | null>(null);
+
+  async function edit(p: PluginInfo) {
+    err = null;
+    try {
+      editing = { originalId: p.id, initial: await unwrap(commands.getPluginSource(p.id)) };
+    } catch (e) {
+      err = String(e);
+    }
+  }
+```
+
+「ファイルから追加」の次のボタン:
+
+```svelte
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy}
+      onclick={() => (editing = { originalId: null, initial: template })}
+      data-testid="plugins-add-code">{t("settings_plugins_add_code")}</Button
+    >
+```
+
+一覧の削除ボタンの前:
+
+```svelte
+              <Button
+                size="sm"
+                variant="ghost"
+                class="flex-none"
+                disabled={busy}
+                onclick={() => edit(p)}
+                data-testid={`plugin-edit-${p.id}`}>{t("common_edit")}</Button
+              >
+```
+
+末尾:
+
+```svelte
+{#if editing}
+  <PluginEditor originalId={editing.originalId} initial={editing.initial} onclose={() => (editing = null)} />
+{/if}
+```
+
+`searchIndex.ts` の `plugins` に足す。
+
+```ts
+  { section: "plugins", fieldLabel: () => t("settings_plugins_add_code"), anchorId: "field-plugins-add" },
+```
+
+- [ ] **Step 4: テストを通してコミット**
+
+Run: `pnpm check && pnpm lint && pnpm test`
+Expected: PASS。`messageRules` と `noHardcodedJapanese` も PASS。
+
+```bash
+git add frontend src-tauri/src/plugin/manifest.rs
+git commit -m "feat(plugin): プラグインのコードをエディターで書けるようにする (#559)"
+```
+
+---
+
+### Task 13: ノートとユーザーのメニュー
+
+**Files:**
+- Modify: `frontend/src/ui/NoteMenu.svelte`, `frontend/src/ui/NoteMenu.test.ts`
+- Modify: `frontend/src/ui/UserMenu.svelte`, `frontend/src/ui/UserMenu.test.ts`, `frontend/src/ui/ProfileModal.svelte`
+- Modify: `frontend/src/ui/NoteCard.svelte`, `frontend/src/lib/popoverPosition.ts`, `frontend/src/lib/popoverPosition.test.ts`
+
+**Interfaces:**
+- Consumes: Task 10 の `actionsFor` / `isRunning` / `runPlugin` / `PluginMenuItem`
+- Produces:
+  - `popoverPosition.clampMenuTop(top: number, menuHeight: number, bottom: number): number`
+  - `UserMenu` の props `pluginItems?: PluginMenuItem[]`、`onplugin?: (item: PluginMenuItem) => void`
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`NoteMenu.test.ts` に足す。
+
+```ts
+const { plugins } = await import("../lib/plugins.svelte");
+
+describe("プラグインの操作(Issue #559)", () => {
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.running = [];
+    plugins.notice = null;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "note", label: "Do it" }],
+      },
+    ];
+  });
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  it("ノートの ID を渡して実行し、メニューを閉じる", async () => {
+    invokeMock.mockResolvedValue({ message: null, compose: null });
+    const onclose = vi.fn();
+    const { getByText } = render(NoteMenu, { accountId: "acc1", note, onclose });
+    await fireEvent.click(getByText("Do it"));
+    expect(onclose).toHaveBeenCalled();
+    expect(calls("run_plugin_action")[0][1]).toEqual({
+      accountId: "acc1",
+      pluginId: "p",
+      actionId: "a",
+      target: { type: "note", noteId: "n1" },
+    });
+  });
+
+  it("操作が無ければ出さない", () => {
+    plugins.list = [];
+    const { queryByText } = render(NoteMenu, { accountId: "acc1", note, onclose: () => {} });
+    expect(queryByText("Do it")).toBeNull();
+  });
+});
+```
+
+`UserMenu.test.ts` に足す(そのファイルの `render` の書き方に合わせる)。
+
+```ts
+  it("プラグインの操作を出し、押すと呼び出し側に渡す", async () => {
+    const onplugin = vi.fn();
+    const item = { key: "p/a", pluginId: "p", actionId: "a", label: "Do it", pluginName: "P" };
+    const { getByText } = render(UserMenu, { pluginItems: [item], onplugin });
+    await fireEvent.click(getByText("Do it"));
+    expect(onplugin).toHaveBeenCalledWith(item);
+  });
+```
+
+`popoverPosition.test.ts` に足す。
+
+```ts
+describe("clampMenuTop", () => {
+  it("下に収まれば位置を変えず、はみ出す分だけ上げ、上端より上には出さない", () => {
+    expect(clampMenuTop(100, 200, 800)).toBe(100);
+    expect(clampMenuTop(700, 200, 800)).toBe(592);
+    expect(clampMenuTop(700, 900, 800)).toBe(8);
+  });
+});
+```
+
+Run: `npx vitest run src/ui/NoteMenu.test.ts src/ui/UserMenu.test.ts src/lib/popoverPosition.test.ts` → FAIL
+
+- [ ] **Step 2: 実装する**
+
+`popoverPosition.ts`:
+
+```ts
+/// メニューの上端。`top` に置くと `bottom` を超える場合は、収まる位置まで上げる(上端は 8px)。
+export function clampMenuTop(top: number, menuHeight: number, bottom: number): number {
+  return Math.max(8, Math.min(top, bottom - menuHeight - 8));
+}
+```
+
+`NoteMenu.svelte` の script:
+
+```ts
+  import { actionsFor, isRunning, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+
+  const pluginItems = $derived(actionsFor("note"));
+
+  function pickPlugin(item: PluginMenuItem) {
+    onclose();
+    void runPlugin(accountId, item, { type: "note", noteId: note.id });
+  }
+```
+
+`lucide` の import に `Puzzle` を足す。メニューの最後(`canUndoRenote` のブロックの次、閉じる `</div>` の前):
+
+```svelte
+  {#if accountId && pluginItems.length > 0}
+    <div class="my-1 h-px bg-border" role="separator"></div>
+    <div class="max-h-[40vh] overflow-y-auto">
+      {#each pluginItems as item (item.key)}
+        <button
+          type="button"
+          class="box-border flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
+          title={item.pluginName}
+          disabled={isRunning(item.key)}
+          onclick={() => pickPlugin(item)}
+        >
+          <Puzzle size={16} class="flex-none" />
+          <span class="min-w-0 truncate">{item.label}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+```
+
+`UserMenu.svelte`: props に `pluginItems = []`、`onplugin = () => {}` と型を足す。
+
+```ts
+    pluginItems?: PluginMenuItem[];
+    onplugin?: (item: PluginMenuItem) => void;
+```
+
+`import { isRunning, type PluginMenuItem } from "../lib/plugins.svelte";`、`Puzzle` の import を足し、`view === "root"` の最後(通報の次)に足す。
+
+```svelte
+    {#if pluginItems.length > 0}
+      <div class="my-1 h-px bg-border" role="separator"></div>
+      <div class="max-h-[40vh] overflow-y-auto">
+        {#each pluginItems as item (item.key)}
+          <button
+            type="button"
+            class="{ITEM} disabled:cursor-default disabled:opacity-50"
+            title={item.pluginName}
+            disabled={isRunning(item.key)}
+            onclick={() => onplugin(item)}
+          >
+            <Puzzle size={16} class="flex-none" />
+            <span class="min-w-0 truncate">{item.label}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+```
+
+`ProfileModal.svelte`:
+
+```ts
+  import { actionsFor, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+
+  const pluginItems = $derived(actionsFor("user"));
+
+  function runUserPlugin(item: PluginMenuItem) {
+    userMenuOpen = false;
+    if (profile) void runPlugin(accountId, item, { type: "user", userId: profile.user.id });
+  }
+```
+
+`<UserMenu` に `{pluginItems}` と `onplugin={runUserPlugin}` を足す。自分のプロフィールには「…」が無いので、ユーザーの操作は出ない(変えない)。
+
+- [ ] **Step 3: 項目が増えても画面の外に出ないようにする**
+
+`NoteCard.svelte`: `import { clampMenuTop, visibleBottom } from "../lib/popoverPosition";`(既に同じ import があれば名前を足す)。`let noteMenuH = $state(0);` を `noteMenuPos` の次に足し、ラッパーの `<div class="fixed" ...>` を次に変える。
+
+```svelte
+                <div
+                  class="fixed"
+                  style={`left:${noteMenuPos.left}px;top:${clampMenuTop(noteMenuPos.top, noteMenuH, visibleBottom())}px`}
+                  bind:clientHeight={noteMenuH}
+                  onclick={(e) => e.stopPropagation()}
+                  role="presentation"
+                >
+```
+
+`ProfileModal.svelte` のユーザーメニューも同じ形にする(`let userMenuH = $state(0);`、`top:${clampMenuTop(userMenuPos.top, userMenuH, visibleBottom())}px`、`bind:clientHeight={userMenuH}`)。
+
+- [ ] **Step 4: テストを通してコミット**
+
+Run: `pnpm check && pnpm lint && pnpm test`
+Expected: PASS
+
+```bash
+git add frontend/src
+git commit -m "feat(plugin): ノートとユーザーのメニューにプラグインの操作を出す (#559)"
+```
+
+---
+
+### Task 14: 投稿欄
+
+**Files:**
+- Modify: `frontend/src/ui/ComposeBar.svelte`, `frontend/src/ui/ComposeBar.test.ts`, `frontend/messages/ja.json`
+
+**Interfaces:**
+- Consumes: Task 10 の `actionsFor` / `isRunning` / `runPlugin` / `notify`、`PluginRunResult.compose: { text: string | null, cw: string | null } | null`
+- Produces: ボタン `data-testid="compose-plugins"`(`compose` の操作があるときだけ)
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`ComposeBar.test.ts` に足す(`import { t } from "../lib/i18n";` と `screen`、`waitFor` が無ければ足す)。
+
+```ts
+const { plugins } = await import("../lib/plugins.svelte");
+
+describe("プラグインの操作(Issue #559)", () => {
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.running = [];
+    plugins.notice = null;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "compose", label: "Rewrite" }],
+      },
+    ];
+  });
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  function mockRun(result: Promise<unknown>) {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "run_plugin_action") return result;
+      if (cmd === "list_drafts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+  }
+
+  async function start() {
+    const r = render(ComposeBar);
+    const area = r.getByTestId("compose-textarea") as HTMLTextAreaElement;
+    await fireEvent.input(area, { target: { value: "before" } });
+    await fireEvent.click(r.getByTestId("compose-plugins"));
+    await fireEvent.click(await waitFor(() => r.getByText("Rewrite")));
+    return { ...r, area };
+  }
+
+  it("操作が無ければボタンを出さない", () => {
+    plugins.list = [];
+    const { queryByTestId } = render(ComposeBar);
+    expect(queryByTestId("compose-plugins")).toBeNull();
+  });
+
+  it("本文と CW を置き換える", async () => {
+    mockRun(Promise.resolve({ message: null, compose: { text: "after", cw: "note" } }));
+    const { area, getByPlaceholderText } = await start();
+    await waitFor(() => expect(area.value).toBe("after"));
+    expect((getByPlaceholderText(t("compose_cw_placeholder")) as HTMLInputElement).value).toBe("note");
+  });
+
+  it("実行中に書き換えた内容は上書きしない", async () => {
+    let finish!: (v: unknown) => void;
+    mockRun(new Promise((r) => (finish = r)));
+    const { area } = await start();
+    await fireEvent.input(area, { target: { value: "typed meanwhile" } });
+    finish({ message: null, compose: { text: "after", cw: null } });
+    await waitFor(() => expect(plugins.notice?.error).toBe(true));
+    expect(area.value).toBe("typed meanwhile");
+  });
+});
+```
+
+Run: `npx vitest run src/ui/ComposeBar.test.ts` → FAIL
+
+- [ ] **Step 2: 実装する**
+
+`ja.json`:
+
+```json
+  "compose_plugins": "プラグイン",
+  "compose_plugin_changed": "実行中に投稿欄の内容が変わったので、プラグインの結果は反映しませんでした",
+```
+
+`ComposeBar.svelte` の script(`Puzzle` を `lucide` の import に足す):
+
+```ts
+  import { actionsFor, isRunning, notify, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+
+  const composePluginItems = $derived(actionsFor("compose"));
+  let showPluginMenu = $state(false);
+  let pluginMenuTrigger = $state<HTMLElement | null>(null);
+  let pluginMenuPos = $state<({ left: number } & VerticalPlacement) | null>(null);
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+
+  function togglePluginMenu() {
+    if (showPluginMenu) {
+      showPluginMenu = false;
+      return;
+    }
+    const r = pluginMenuTrigger?.getBoundingClientRect();
+    if (r) {
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - 220 - 8));
+      pluginMenuPos = { left, ...placeVertically(r, 240) };
+    }
+    showPluginMenu = true;
+  }
+
+  function composeSnapshot(): string {
+    return JSON.stringify([accountId, text, useCw, cw, replyTo?.id ?? null, quoteOf?.id ?? null]);
+  }
+
+  async function runComposePlugin(item: PluginMenuItem) {
+    showPluginMenu = false;
+    if (!accountId) return;
+    const before = composeSnapshot();
+    const result = await runPlugin(accountId, item, { type: "compose", text, cw: useCw ? cw : "" });
+    const next = result?.compose;
+    if (!next) return;
+    // 実行中に利用者が書き換えた(投稿した、閉じた)内容は、結果で上書きしない。
+    if (destroyed || composeSnapshot() !== before) {
+      notify(t("compose_plugin_changed"), true);
+      return;
+    }
+    if (next.text != null) text = next.text;
+    if (next.cw != null) {
+      cw = next.cw;
+      useCw = next.cw !== "";
+    }
+  }
+```
+
+下書きのボタンの前に足す。
+
+```svelte
+      {#if composePluginItems.length > 0}
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          title={t("compose_plugins")}
+          data-testid="compose-plugins"
+          bind:ref={pluginMenuTrigger}
+          onclick={togglePluginMenu}
+          disabled={busy || !accountId}><Puzzle size={16} class="size-4" /></Button
+        >
+      {/if}
+```
+
+下書きメニューのブロックの次に足す。
+
+```svelte
+{#if showPluginMenu && pluginMenuPos}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showPluginMenu = false)} role="presentation">
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="fixed max-h-[40vh] w-[220px] overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-[0_8px_24px_rgba(0,0,0,0.25)]"
+      style={placementStyle(pluginMenuPos.left, pluginMenuPos)}
+      onclick={(e) => e.stopPropagation()}
+      role="menu"
+      tabindex="-1"
+    >
+      {#each composePluginItems as item (item.key)}
+        <button
+          class="block w-full truncate rounded-md px-2.5 py-[7px] text-left font-[inherit] text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
+          type="button"
+          title={item.pluginName}
+          disabled={isRunning(item.key)}
+          onclick={() => runComposePlugin(item)}>{item.label}</button
+        >
+      {/each}
+    </div>
+  </div>
+{/if}
+```
+
+- [ ] **Step 3: テストを通してコミット**
+
+Run: `pnpm check && pnpm lint && pnpm test`
+Expected: PASS
+
+```bash
+git add frontend
+git commit -m "feat(plugin): 投稿欄の本文をプラグインで書き換えられるようにする (#559)"
+```
+
+---
+
+### Task 15: CI、ドキュメント、手動の確認
+
+**Files:**
+- Modify: `.github/workflows/test.yml`(と、Task 2 で要ると分かった場合は `release.yml`、`nightly.yml`)
+- Modify: `CLAUDE.md`, `docs/guide/user-guide.md`
+
+**Interfaces:**
+- Consumes: Task 2 で記録した「`cargo tauri android build` に `BINDGEN_EXTRA_CLANG_ARGS_*` が要るか」
+
+- [ ] **Step 1: CI の Android clippy**
+
+`test.yml` の「cargo clippy (Android aarch64)」の `env` に足す(`cargo` を直接呼ぶので、bindgen に sysroot を教える必要がある)。
+
+```yaml
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+```
+
+- [ ] **Step 2: Android のビルド(Task 2 で要ると分かった場合だけ)**
+
+`test.yml`、`release.yml`(2 ステップ)、`nightly.yml`(2 ステップ)の `cargo tauri android build` の `env` すべてに足す。要らないと分かった場合は、この Step を飛ばし、そう記録する。
+
+```yaml
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+```
+
+- [ ] **Step 3: `CLAUDE.md`**
+
+「src-tauri/src layout」の `mcp/` の項目の次に足す。
+
+```markdown
+- `plugin/` — プラグイン(実験的、Issue #559、設計は `docs/superpowers/specs/2026-12-14-issue-559-plugins-design.md`)。利用者の JavaScript を QuickJS(`rquickjs`)で実行する。`engine.rs`(1 回の実行と上限。呼び出しのたびにランタイムを作り直す)・`runtime.rs`(専用スレッド。`rquickjs` の future は `Send` でない)・`manifest.rs`(ヘッダー)・`host.rs`(Misskey API の中継。権限と回数の確認、トークンは渡さない)・`endpoints.rs`(呼べる API の表。`scripts/gen-plugin-endpoints.py` で再生成。許可と禁止の一覧はスクリプトにある)・`output.rs`(戻り値)・`approval.rs` / `install.rs`(追加時の承認は Rust 側の OS ダイアログ)・`store.rs` / `settings.rs`。状態 `SettingsData.plugins` は**エクスポートに含めず、インポートで現在の値を維持**する。**`rquickjs` の `rust-alloc` / `allocator` feature を有効にしない**(メモリ上限が黙って効かなくなる。テストが検出する)。コマンドは `commands/plugin.rs`。
+```
+
+「Android」の節に足す。
+
+```markdown
+`rquickjs` の Android ビルドは bindgen を使う。`cargo` を直接呼ぶ場合(`cargo check --lib --target …`、clippy)は、`BINDGEN_EXTRA_CLANG_ARGS_<target>=--sysroot=<NDK>/toolchains/llvm/prebuilt/linux-x86_64/sysroot` を指定する。
+```
+
+`cargo tauri android build` にも指定が要ると分かった場合は、その旨も書く。
+
+- [ ] **Step 4: `docs/guide/user-guide.md`**
+
+「## キーボードショートカット」の前に足す。
+
+````markdown
+## プラグイン(実験的)
+
+小さな JavaScript を追加して、ノート、ユーザー、投稿欄の操作を増やせます。設定の「プラグイン(実験的)」で有効にします(初期値はオフです)。実験的な機能で、今後の版で書き方が変わることがあります。
+
+「ファイルから追加」か「コードを書いて追加」で追加します。追加するときに、そのプラグインが呼ぶ API と権限が OS のダイアログに出ます。
+
+**投稿できるプラグインは、フォロワー限定などの内容を公開で投稿できます。URL を開けるプラグインは、URL に内容を入れて外へ送れます。自分で書いたものか、信頼できるものだけを追加してください。**
+
+```js
+/* @tsumugi
+{ "apiVersion": 1,
+  "id": "copy-link", "name": "リンクをコピー", "version": "1.0.0",
+  "permissions": ["clipboard:write"],
+  "actions": [{ "id": "copy", "on": "note", "label": "リンクをコピー" }] }
+*/
+tsumugi.action("copy", async ({ note }) => {
+  return { clipboard: note.url, message: "コピーしました" };
+});
+```
+
+| 書けるもの | 内容 |
+|---|---|
+| `actions[].on` | `note`(ノートのメニュー)、`user`(他の人のプロフィールの「…」)、`compose`(投稿欄) |
+| 受け取る値 | `{ note }`、`{ user }`、`{ compose: { text, cw } }` |
+| 戻り値 | `message`、`clipboard`(権限 `clipboard:write`)、`openUrl`(権限 `url:open`)、`compose: { text, cw }`(投稿欄の操作だけ) |
+| `tsumugi.api(名前, パラメータ)` | ヘッダーの `api` に書いた Misskey の API を呼ぶ。`notes/create` は `visibility` が必須 |
+| `tsumugi.storage.get(key)` / `set(key, value)` | プラグインごとの保存領域(64 KiB まで) |
+
+実行時間は 5 秒、全体は 60 秒、API の呼び出しは 10 回(うち書き込みは 3 回)までです。
+````
+
+このサンプルが追加できることは、手動の確認で確かめる。
+
+- [ ] **Step 5: 全体の確認**
+
+```bash
+cd src-tauri && cargo +stable fmt --all --check
+CARGO_BUILD_JOBS=4 systemd-run --user --scope -q -p MemoryMax=10G -p MemoryHigh=8G cargo test
+cargo "+$(cat clippy-toolchain)" clippy --all-targets -- -D warnings
+cd ../frontend && pnpm check && pnpm lint && pnpm test
+```
+
+Expected: すべて成功。件数の行だけでなく、終了コードで判定する。
+
+- [ ] **Step 6: 手動の確認(デスクトップ)**
+
+利用者の起動中のアプリと実データは使わない。`XDG_*` を分けて `dbus-run-session` の下で起動し、仮想ディスプレイ(`WAYLAND_DISPLAY` は unset)で、`e2e/` の Compose の Misskey につなぐ。起動したプロセスは、終わったら PID を指定して止める。
+
+- [ ] 追加(ファイル): 承認ダイアログが出る。「やめる」で何も増えない
+- [ ] 追加(エディター): 雛形のまま保存でき、ノートのメニューに「Say hello」が出て、本文が通知に出る
+- [ ] ユーザーガイドのサンプルが追加でき、クリップボードに URL が入る
+- [ ] `api` を 64 個並べたヘッダーで、承認ダイアログのボタンが画面内にあり、押せる(はみ出る場合は、ダイアログの一覧を「先頭 20 件 + 残り N 件」にするかを利用者に相談する。spec は全件表示)
+- [ ] `url:open` のプラグインで、URL の確認が出て、「やめる」で開かない
+- [ ] `while (true) {}` のプラグインが 5 秒で中断し、アプリは操作できる
+- [ ] 全体スイッチを切ると、メニューの項目が消える
+- [ ] エディターで Escape を押しても、下の設定画面は閉じない
+
+- [ ] **Step 7: 手動の確認(Android エミュレーター)**
+
+起動前に `free -h` でメモリとスワップを確認し、`systemd-run` で上限を付ける。
+
+- [ ] 「ファイルから追加」で、`.js` のファイルを選べる(選べない場合は、フィルタの扱いを調べて記録する)
+- [ ] 承認ダイアログが出て、追加、実行ができる
+- [ ] エディターで入力でき、キーボードで隠れない
+- [ ] 書きかけで戻る → 破棄の確認 → キャンセル → もう一度戻る、で内容が残っている
+
+- [ ] **Step 8: コミット**
+
+```bash
+git add .github CLAUDE.md docs/guide/user-guide.md
+git commit -m "docs: プラグインの使い方とビルド手順を書き、CI を合わせる (#559)"
+```
+
+確認できなかった項目があれば、完了と報告せず、何が未確認かを利用者に伝える。
