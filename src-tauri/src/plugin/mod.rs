@@ -2,6 +2,7 @@
 // まだ使っていないコードがある間の抑止。コマンドをつないだら外す。
 #![allow(dead_code)]
 
+pub mod endpoints;
 pub mod engine;
 
 #[cfg(test)]
