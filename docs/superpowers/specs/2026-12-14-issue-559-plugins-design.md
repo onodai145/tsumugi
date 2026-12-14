@@ -10,6 +10,7 @@
 
 ### この段階で作るもの
 
+- Misskey の API への中継(`tsumugi.api`)
 - 利用者が押したときに動く操作の追加: ノートのメニュー、ユーザーのメニュー、投稿欄
 - プラグインの追加(ファイルを選ぶ)、有効・無効、削除、権限の承認
 - 実験的機能の全体スイッチ(初期値はオフ)
@@ -21,7 +22,7 @@
 - 自動化(ノートや通知の到着で動く処理)、表示の書き換え、独自カラム
 - 任意の外部通信(Webhook など)
 - 実行中の対話(確認や入力のダイアログ)
-- 配布の仕組み、API の互換の保証
+- 配布の仕組み、API の互換の保証(Misskey の API が変わると、プラグインは壊れる)
 
 ## 実行エンジン
 
@@ -42,27 +43,33 @@ QuickJS を使う(`rquickjs = "=0.15.0"`、feature は `futures`、Android だ�
 
 ```js
 /* @tsumugi
-{ "id": "copy-quote", "name": "引用形式でコピー", "version": "1.0.0",
-  "permissions": ["clipboard:write"],
-  "actions": [{ "id": "copy", "on": "note", "label": "引用形式でコピー" }] }
+{ "apiVersion": 1,
+  "id": "clip-later", "name": "あとで読む", "version": "1.0.0",
+  "api": ["clips/add-note"],
+  "actions": [{ "id": "add", "on": "note", "label": "あとで読むに追加" }] }
 */
-tsumugi.action("copy", async ({ note }) => {
-  return { clipboard: "> " + (note.text ?? ""), message: "コピーしました" };
+tsumugi.action("add", async ({ note }) => {
+  await tsumugi.api("clips/add-note", { clipId: "...", noteId: note.id });
+  return { message: "追加しました" };
 });
 ```
 
 | 項目 | 内容 |
 |---|---|
+| `apiVersion` | 必須。今は `1` だけ。知らない値は追加を拒否する |
 | `id` | `^[a-z0-9][a-z0-9-]{0,63}$`。ファイル名に使うので、この形以外は拒否する |
 | `name` / `version` / `description` / `author` | 文字列。`id`、`name`、`version` は必須 |
-| `permissions` | 下の一覧の名前。知らない名前があれば追加を拒否する |
+| `permissions` | 端末側の権限。`clipboard:write`、`url:open`。知らない名前があれば追加を拒否する |
+| `api` | 呼ぶ Misskey のエンドポイント名。64 個まで。呼べないものがあれば追加を拒否する |
 | `actions` | 16 個まで。`on` は `note` / `user` / `compose` |
 
 メニューはヘッダーだけから組み立てる。追加や一覧の表示では、コードを実行しない。
 
 ## スクリプトから使える API
 
-### 入力と戻り値
+`apiVersion` 1 の範囲は次の 3 つ。tsumugi 独自の機能(読み上げ、通知音など)は、後で `tsumugi.tts` のような別の名前で足す。`tsumugi.api` は Misskey 専用にする。
+
+### 操作の登録と戻り値
 
 `tsumugi.action(id, handler)` で登録する。`handler` は `{ note }`、`{ user }`、`{ compose: { text, cw } }` のどれかを受け取る。戻り値(すべて省略可)は次のとおり。
 
@@ -75,27 +82,50 @@ tsumugi.action("copy", async ({ note }) => {
 
 権限の無い戻り値が 1 つでもあれば、何も適用せずにエラーにする。
 
-### ホストの関数
+### `tsumugi.api(endpoint, params)`
 
-| 関数 | 権限 |
-|---|---|
-| `tsumugi.notes.get(noteId)` | `notes:read` |
-| `tsumugi.users.get(userId)` | `users:read` |
-| `tsumugi.notes.create({ text, cw, visibility, localOnly, replyId, renoteId })` | `notes:write` |
-| `tsumugi.reactions.create(noteId, reaction)` | `reactions:write` |
-| `tsumugi.storage.get(key)` / `set(key, value)` | 不要(プラグインごとに 64 KiB まで) |
+Misskey の API への中継。tsumugi は同じ API を作り直さず、確認してからトークンを付けて送り(`MisskeyClient::post`)、応答の JSON をそのまま返す。
 
-- 任意のエンドポイントを呼ぶ関数は作らない
-- `notes.create` の `visibility` は必須にする(既定値で意図せず公開しない)
+- ヘッダーの `api` に無いエンドポイントは呼べない
 - アカウントは、操作を押したカラム(投稿欄では選択中の投稿アカウント)に固定する。スクリプトは選べない
-- トークンはスクリプトに渡さない
+- トークンはスクリプトに渡さない。`params` の `i` は捨てる
+- パラメータと応答は解釈しない。例外は `notes/create` で、`visibility` を必須にする(既定値で意図せず公開しない)
+- 応答は 1 MiB まで
+
+### `tsumugi.storage.get(key)` / `set(key, value)`
+
+権限は不要。プラグインごとに 64 KiB まで。
+
+### 呼べるエンドポイント
+
+対応表は、リポジトリの API 定義(`src-tauri/openapi/misskey-api-doc.json`)から `scripts/gen-plugin-endpoints.py` で生成し、`src-tauri/src/plugin/endpoints.json` に置く。
+
+| 定義上の扱い | 扱い |
+|---|---|
+| tsumugi のトークンが持つ権限が要る | 呼べる。権限が `write:` で始まれば書き込み |
+| 認証が要らない | 手書きの許可リストにある参照系だけ呼べる(`notes/*`、`users/*` など)。トークン付きで送るので、自分に見えるフォロワー限定の内容も返る |
+| tsumugi に無い権限が要る、認証は要るが権限の指定が無い | 呼べない(サーバー側でも拒否される) |
+| 定義に無い(フォークの独自 API など) | 呼べない |
+
+次は、権限があっても呼べないものにする(禁止リスト)。
+
+| エンドポイント | 理由 |
+|---|---|
+| `i/webhooks/*` | プラグインを消した後も、サーバーが外へ通知を送り続ける |
+| `notes/drafts/create`、`notes/drafts/update` | `write:account` だけで予約投稿ができ、投稿の権限と `visibility` の確認を回り込める |
+| `ap/show`、`federation/update-remote-user`、`fetch-rss`、`drive/files/upload-from-url` | サーバーに外部への取得をさせられる |
+| `auth/*`、`app/*`、`miauth/*`、`i/revoke-token`、登録、パスワードの再設定、`reset-db`、`test` | プラグインが触る理由が無い |
+| `drive/files/create` | 送る形式が違うので、今回は対象外 |
+
+追加の画面には、`api` の一覧を「参照」「書き込み」に分けて出す。削除、フォロー、ブロック、ミュート、プロフィールの変更は目立たせる。
 
 ### ノートとユーザーの形
 
-`domain::Note` / `User` は直接渡さず、専用の型に詰め替える(`mcp/dto.rs` と同じ考え方)。内部の型を変えても、プラグインが壊れないようにする。
+入力の `note` / `user` は、**Misskey の API の応答の一部**にする(フィールド名と値を `api()` の応答にそろえる)。`domain::Note` / `User` を直接渡さず、専用の型に詰め替える(`mcp/dto.rs` と同じ考え方)。内部の型を変えても、プラグインが壊れないようにする。
 
-- ノート: `id`、`url`、`createdAt`、`text`、`cw`、`visibility`、`localOnly`、`replyId`、`renoteId`、`renote`(1 階層)、`tags`、`files`(`url`、`name`、`type`、`isSensitive`)、`user`
-- ユーザー: `id`、`username`、`host`、`name`、`url`
+- ノート: `id`、`createdAt`(ISO 8601)、`text`、`cw`、`visibility`、`localOnly`、`replyId`、`renoteId`、`renote`(1 階層)、`tags`、`files`(`url`、`name`、`type`、`isSensitive`)、`user`
+- ユーザー: `id`、`username`、`host`、`name`
+- tsumugi が足す項目は、ノートとユーザーの `url` だけ
 
 ## 実行と制限
 
@@ -110,7 +140,7 @@ tsumugi.action("copy", async ({ note }) => {
 | スタック | 256 KiB |
 | スクリプトの実行時間(ホスト呼び出しの待ちは含めない) | 5 秒 |
 | 1 回の呼び出し全体 | 60 秒 |
-| ホストの API 呼び出し | 10 回(うち `notes.create` と `reactions.create` は合わせて 3 回) |
+| `tsumugi.api` の呼び出し | 10 回(うち書き込みは 3 回) |
 
 - 全体スイッチのオフと、プラグインの無効化・削除では、実行中の呼び出しも中断する
 
@@ -141,7 +171,7 @@ tsumugi.action("copy", async ({ note }) => {
 
 ## コマンドとモジュール
 
-- `src-tauri/src/plugin/`: `manifest.rs`(ヘッダー)、`store.rs`(ファイル)、`runtime.rs`(スレッドと QuickJS)、`host.rs`(ホストの関数と権限)、`dto.rs`
+- `src-tauri/src/plugin/`: `manifest.rs`(ヘッダー)、`store.rs`(ファイル)、`runtime.rs`(スレッドと QuickJS)、`host.rs`(中継と権限)、`endpoints.rs`(対応表と禁止リスト)、`dto.rs`
 - `commands/plugin.rs`: `get_plugins`、`set_plugins_enabled`、`pick_plugin`、`install_plugin`、`remove_plugin`、`set_plugin_enabled`、`run_plugin_action`
 - 全体スイッチと権限は Rust 側で確かめる。画面の表示だけに頼らない
 - エラーは `UiMessage` のコードで返し、文言は `frontend/messages/ja.json` に置く
@@ -153,7 +183,7 @@ tsumugi.action("copy", async ({ note }) => {
 | ヘッダーが不正、大きすぎる | 追加を拒否して理由を出す |
 | 構文エラー、例外、未登録の操作 | プラグイン名と例外のメッセージを通知する |
 | 上限超過(時間、メモリ、回数) | 中断して、どの上限かを通知する |
-| 権限の無い呼び出し | その呼び出しを例外にする |
+| 宣言の無い呼び出し | その呼び出しを例外にする |
 | API の失敗 | スクリプトに例外として返す |
 
 途中で中断しても、すでに成功した投稿やリアクションは取り消さない。
@@ -168,12 +198,14 @@ tsumugi.action("copy", async ({ note }) => {
 
 ## テスト
 
-- Rust: ヘッダーの検証、権限、各上限(ループ、`try` で握りつぶすループ、メモリ、API の回数)、全体スイッチがオフのときの拒否、設定のインポートで値が変わらないこと、ホストの API 呼び出し(wiremock)
+- Rust: ヘッダーの検証、権限、対応表(禁止リストが呼べないこと、生成した表が定義と一致すること)、各上限(ループ、`try` で握りつぶすループ、メモリ、API の回数)、全体スイッチがオフのときの拒否、設定のインポートで値が変わらないこと、ホストの API 呼び出し(wiremock)
 - Vitest: メニューの出し分け、設定の欄、戻り値の適用
 - 手動: デスクトップと Android エミュレーターで、追加から実行まで
 
 ## 残るリスク
 
 - **QuickJS の脆弱性の履歴は未調査。** C で書かれ、トークンを持つプロセス内で動く。他人のプラグインを正式に扱う前に、調査と、別プロセスへの分離の検討を必須にする
-- `notes:write` を持つプラグインは、フォロワー限定やダイレクトのノートの内容を、公開で投稿できる。`url:open` は確認画面を通るが、URL に内容を入れて外へ送れる。どちらも、権限の説明に書く
+- `notes/create` を宣言したプラグインは、フォロワー限定やダイレクトのノートの内容を、公開で投稿できる。`url:open` は確認画面を通るが、URL に内容を入れて外へ送れる。どちらも、追加の画面の説明に書く
+- **禁止リストは、内容の持ち出しを完全には防げない。** たとえば `users/show` に他のサーバーの `host` を指定すると、サーバーがそのホストへ問い合わせうる(本家の実装からの推測で、未確認)。参照できる内容を持つプラグインは、信頼できるものだけを入れる
+- 権限の確認はすべて tsumugi 側にある。サーバーから見ると tsumugi のトークンそのものなので、エンジンに欠陥があった場合の歯止めは無い
 - Android の armv7 は実行を確かめていない
