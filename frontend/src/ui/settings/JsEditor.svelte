@@ -21,7 +21,9 @@
   const theme = EditorView.theme({
     "&": { fontSize: "0.75rem", color: "var(--text)" },
     ".cm-scroller": {
-      fontFamily: "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)",
+      // app.css のコードブロックと同じ並びにする。`--font-mono`(Menlo などを含む)は、WebKitGTK の
+      // 環境によっては先頭の候補がプロポーショナルに解決されて、後ろの monospace まで届かない。
+      fontFamily: "ui-monospace, monospace",
       lineHeight: "1.5",
       height: "50vh",
     },

@@ -249,6 +249,20 @@ fn dialog_body(body: String) -> String {
     }
 }
 
+/// 確認ダイアログの 1 行に出す URL の文字数。
+const URL_LINE_CHARS: usize = 80;
+
+/// URL を開く確認の本文。URL は全部見せるが、区切りのない長い文字列は GTK が折り返せず、
+/// ダイアログが画面より広くなってボタンが押せなくなるので、表示だけ一定の長さで改行する。
+fn url_confirm_body(plugin: &str, question: &str, url: &str) -> String {
+    let chars: Vec<char> = url.chars().collect();
+    let lines: Vec<String> = chars
+        .chunks(URL_LINE_CHARS)
+        .map(|c| c.iter().collect())
+        .collect();
+    format!("{plugin}\n{question}\n\n{}", lines.join("\n"))
+}
+
 /// Rust 側の OS ダイアログで確認する。画面の中の確認では、画面が乗っ取られると偽れる。
 fn confirm(app: &AppHandle, title: &str, body: String, ok: &str, cancel: &str) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -426,7 +440,7 @@ pub async fn run_plugin_action(
             confirm(
                 &ask,
                 t.plugin_url_title,
-                format!("{}\n{}\n\n{}", plugin, t.plugin_url_question, shown),
+                url_confirm_body(&plugin, t.plugin_url_question, &shown),
                 t.plugin_url_ok,
                 t.plugin_cancel,
             )
@@ -603,6 +617,16 @@ mod tests {
         ));
         install::uninstall(&s.plugin_files, &s.settings, "p").unwrap();
         assert!(list(&s).plugins.is_empty());
+    }
+
+    /// 区切りのない長い URL は、GTK が折り返せず、ダイアログが画面より広くなってボタンが押せなくなる。
+    #[test]
+    fn a_long_url_is_broken_into_lines_without_losing_characters() {
+        let url = format!("https://example.com/?q={}", "a".repeat(2000));
+        let body = url_confirm_body("Name", "open?", &url);
+        let shown = body.strip_prefix("Name\nopen?\n\n").unwrap();
+        assert!(shown.lines().all(|l| l.chars().count() <= 80));
+        assert_eq!(shown.replace('\n', ""), url);
     }
 
     /// Linux の GTK の実装は、本文を書式文字列として読む。プラグイン名や URL の `%` を渡さない。
