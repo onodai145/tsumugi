@@ -37,7 +37,8 @@ BLOCKED = {
     "notes/drafts/create", "notes/drafts/update",
     "ap/show", "federation/update-remote-user", "fetch-rss", "drive/files/upload-from-url",
     "drive/files/create",
-    "i/revoke-token", "signup", "signup-pending", "request-reset-password", "reset-password",
+    "i/revoke-token", "my/apps",  # my/apps は OAuth アプリの secret を返しうる
+    "signup", "signup-pending", "request-reset-password", "reset-password",
     "reset-db", "test",
 }
 

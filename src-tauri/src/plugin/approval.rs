@@ -108,7 +108,7 @@ pub fn dialog_text(req: &ApprovalRequest, locale: UiLocale) -> DialogText {
         body.push_str(&format!(
             "\n{}:\n{}\n",
             t.plugin_destructive,
-            req.destructive.join("\n")
+            req.destructive.join(", ")
         ));
     }
     body.push_str(&format!(
@@ -193,6 +193,32 @@ mod tests {
             required(&now, Some("c"), &manifest("c", &[], &[])),
             Some(Add)
         );
+    }
+
+    /// 注意が必要な書き込みを 1 行ずつ並べると、数十件でダイアログが画面より高くなって、
+    /// 「追加する」が押せなくなる。続けて書けば、ダイアログの幅で折り返される。
+    #[test]
+    fn many_destructive_writes_do_not_make_the_dialog_tall() {
+        let names: Vec<String> = ["following/create", "blocking/create", "mute/create"]
+            .iter()
+            .chain(["notes/delete", "drive/files/delete", "i/update"].iter())
+            .map(|s| s.to_string())
+            .collect();
+        let req = ApprovalRequest {
+            kind: ApprovalKind::Add,
+            name: "N".into(),
+            version: "1".into(),
+            destructive: names,
+            write: vec![],
+            read: vec![],
+            permissions: vec![],
+        };
+        let body = dialog_text(&req, UiLocale::Ja).body;
+        let section = body
+            .split("\n\n")
+            .find(|s| s.contains("notes/delete"))
+            .unwrap();
+        assert!(section.lines().count() <= 2, "{section}");
     }
 
     #[test]

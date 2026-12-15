@@ -123,7 +123,7 @@ Misskey の API への中継。tsumugi は同じ API を作り直さず、確認
 | `i/registry/*` | 他のクライアント(本家の Web 版の設定など)と共有する保存領域で、読み書きできると他のクライアントに影響する。プラグインには `tsumugi.storage` がある |
 | `notes/drafts/create`、`notes/drafts/update` | `write:account` だけで予約投稿ができ、投稿の権限と `visibility` の確認を回り込める |
 | `ap/show`、`federation/update-remote-user`、`fetch-rss`、`drive/files/upload-from-url` | サーバーに外部への取得をさせられる |
-| `auth/*`、`app/*`、`miauth/*`、`i/revoke-token`、登録、パスワードの再設定、`reset-db`、`test` | プラグインが触る理由が無い |
+| `auth/*`、`app/*`、`miauth/*`、`i/revoke-token`、`my/apps`(OAuth アプリの secret を返しうる)、登録、パスワードの再設定、`reset-db`、`test` | プラグインが触る理由が無い |
 | `drive/files/create` | 送る形式が違うので、今回は対象外 |
 
 追加の画面には、`api` の一覧を「参照」「書き込み」に分けて出す。削除、フォロー、ブロック、ミュート、プロフィールの変更は目立たせる。

@@ -91,7 +91,6 @@
  "mute/create": "write",
  "mute/delete": "write",
  "mute/list": "read",
- "my/apps": "read",
  "notes": "read",
  "notes/children": "read",
  "notes/clips": "read",
