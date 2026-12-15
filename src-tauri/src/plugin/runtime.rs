@@ -5,6 +5,7 @@ use super::engine::{self, Cancel, Host, Limits, RunError};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tokio::sync::{mpsc, oneshot};
 
 /// 実行中の 1 件のほかに、待てる件数。
@@ -17,6 +18,8 @@ struct Job {
     host: Arc<dyn Host>,
     limits: Limits,
     cancel: Cancel,
+    /// 待ち行列に入った時刻。全体の上限は、ここから数える。
+    queued: Instant,
     reply: oneshot::Sender<Result<String, RunError>>,
 }
 
@@ -92,6 +95,7 @@ impl PluginRuntime {
             host,
             limits,
             cancel: ticket.cancel.clone(),
+            queued: Instant::now(),
             reply,
         })?;
         result.await.unwrap_or(Err(RunError::Panicked))
@@ -127,6 +131,13 @@ fn spawn_worker() -> std::io::Result<mpsc::Sender<Job>> {
         .name("tsumugi-plugin".into())
         .spawn(move || {
             while let Some(job) = rx.blocking_recv() {
+                // 待っていた分は、全体の上限から引く。使い切っていたら、実行しない。
+                let mut limits = job.limits;
+                limits.total = limits.total.saturating_sub(job.queued.elapsed());
+                if limits.total.is_zero() {
+                    let _ = job.reply.send(Err(RunError::TotalTimeout));
+                    continue;
+                }
                 // 1 件の panic でスレッドを落とさない。
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     runtime.block_on(engine::execute(
@@ -134,7 +145,7 @@ fn spawn_worker() -> std::io::Result<mpsc::Sender<Job>> {
                         job.action_id,
                         job.input,
                         job.host,
-                        job.limits,
+                        limits,
                         job.cancel,
                     ))
                 }))
@@ -230,6 +241,32 @@ mod tests {
         rt.cancel_plugin("a");
         assert_eq!(a.await.unwrap(), Err(RunError::Cancelled));
         assert_eq!(b.await.unwrap(), Ok("{}".into()));
+    }
+
+    /// 1 回の呼び出し全体の上限は、待ち行列に入った時点から数える(待っている間も含める)。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_total_limit_includes_the_time_in_the_queue() {
+        let rt = Arc::new(PluginRuntime::default());
+        let host = Arc::new(FakeHost::default());
+        let limits = |total_ms| Limits {
+            script: Duration::from_millis(100),
+            total: Duration::from_millis(total_ms),
+            ..Limits::default()
+        };
+        let run = |body: &'static str, limits: Limits| {
+            let ticket = rt.register("p");
+            let rt = rt.clone();
+            let host = host.clone();
+            tokio::spawn(async move {
+                rt.run(&ticket, code(body), "a".into(), "{}".into(), host, limits)
+                    .await
+            })
+        };
+        let first = run("await tsumugi.api('hang')", limits(400));
+        settle().await;
+        let second = run("return {}", limits(200));
+        assert_eq!(first.await.unwrap(), Err(RunError::TotalTimeout));
+        assert_eq!(second.await.unwrap(), Err(RunError::TotalTimeout));
     }
 
     #[tokio::test(flavor = "multi_thread")]

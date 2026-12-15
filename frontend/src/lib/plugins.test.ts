@@ -62,7 +62,7 @@ describe("runPlugin", () => {
     finish({ message: "done", compose: null });
     await first;
     expect(invokeMock).toHaveBeenCalledTimes(1);
-    expect(plugins.notice).toMatchObject({ text: "done", error: false });
+    expect(plugins.notice).toMatchObject({ text: "P: done", error: false });
     expect(plugins.running).toEqual([]);
   });
 

@@ -27,7 +27,7 @@
   import { localScheduleNotice, type ScheduledListItem } from "../lib/scheduledList";
   import ScheduledModal from "./ScheduledModal.svelte";
   import DateTimeInput from "./DateTimeInput.svelte";
-  import { actionsFor, isRunning, notify, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { actionsFor, isRunning, notify, pluginNotice, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
   import type {
     NoteDraft_Deserialize as NoteDraft,
     VisibilityInput,
@@ -172,7 +172,9 @@
     if (!next) return;
     // 実行中に利用者が書き換えた(投稿した、投稿中、閉じた)内容は、結果で上書きしない。
     if (destroyed || busy || composeSnapshot() !== before) {
-      notify(t("compose_plugin_changed"), true);
+      // プラグインの message(runPlugin が通知した分)を、この通知で消さない。
+      const shown = result?.message ? `${pluginNotice(item, result.message)}\n` : "";
+      notify(`${shown}${t("compose_plugin_changed")}`, true);
       return;
     }
     if (next.text != null) text = next.text;

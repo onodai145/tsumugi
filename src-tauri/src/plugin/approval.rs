@@ -2,7 +2,7 @@
 
 use super::endpoints::{self, Access};
 use super::manifest::{Manifest, PluginPermission};
-use super::settings::PluginsSettings;
+use super::settings::{InstalledPlugin, PluginsSettings};
 use crate::domain::UiLocale;
 use crate::native_text::native_text;
 
@@ -23,6 +23,8 @@ pub struct ApprovalRequest {
     pub write: Vec<String>,
     pub destructive: Vec<String>,
     pub permissions: Vec<PluginPermission>,
+    /// 置き換えるときは、置き換えられる既存のプラグイン(名前とバージョン)。
+    pub replaces: Option<String>,
 }
 
 pub struct DialogText {
@@ -58,7 +60,14 @@ pub fn required(
     })
 }
 
-pub fn request(kind: ApprovalKind, m: &Manifest) -> ApprovalRequest {
+/// `existing` は承認済みの内容。権限の追加(`More`)のときは、そこに無い分だけを出す。
+pub fn request(
+    kind: ApprovalKind,
+    m: &Manifest,
+    existing: Option<&InstalledPlugin>,
+    replaces: Option<String>,
+) -> ApprovalRequest {
+    let only_new = kind == ApprovalKind::More;
     let mut req = ApprovalRequest {
         kind,
         name: m.name.clone(),
@@ -66,9 +75,18 @@ pub fn request(kind: ApprovalKind, m: &Manifest) -> ApprovalRequest {
         read: vec![],
         write: vec![],
         destructive: vec![],
-        permissions: m.permissions.clone(),
+        permissions: m
+            .permissions
+            .iter()
+            .filter(|p| !(only_new && existing.is_some_and(|e| e.permissions.contains(p))))
+            .cloned()
+            .collect(),
+        replaces,
     };
     for name in &m.api {
+        if only_new && existing.is_some_and(|e| e.api.contains(name)) {
+            continue;
+        }
         let list = match endpoints::lookup(name) {
             Some(e) if e.access == Access::Read => &mut req.read,
             _ if endpoints::is_destructive(name) => &mut req.destructive,
@@ -102,6 +120,9 @@ pub fn dialog_text(req: &ApprovalRequest, locale: UiLocale) -> DialogText {
     let mut body = format!("{}\n{}: {}\n", req.name, t.plugin_version, req.version);
     if req.kind == ApprovalKind::Replace {
         body.push_str(&format!("{}\n", t.plugin_replace_note));
+        if let Some(old) = &req.replaces {
+            body.push_str(&format!("{}: {}\n", t.plugin_replaces, old));
+        }
     }
     body.push_str(&format!("\n{}\n", t.plugin_warning));
     if !req.destructive.is_empty() {
@@ -212,6 +233,7 @@ mod tests {
             write: vec![],
             read: vec![],
             permissions: vec![],
+            replaces: None,
         };
         let body = dialog_text(&req, UiLocale::Ja).body;
         let section = body
@@ -221,6 +243,41 @@ mod tests {
         assert!(section.lines().count() <= 2, "{section}");
     }
 
+    /// 「権限の追加」は、増える分だけを出す(承認済みのものを並べると、何が新しいか分からない)。
+    #[test]
+    fn the_more_dialog_lists_only_what_is_added() {
+        let existing = installed().installed["a"].clone();
+        let m = manifest(
+            "a",
+            &[
+                "notes/show",
+                "clips/add-note",
+                "notes/delete",
+                "notes/create",
+            ],
+            &[PluginPermission::UrlOpen, PluginPermission::ClipboardWrite],
+        );
+        let req = request(ApprovalKind::More, &m, Some(&existing), None);
+        assert_eq!(req.read, Vec::<String>::new());
+        assert_eq!(req.write, vec!["notes/create"]);
+        assert_eq!(req.destructive, vec!["notes/delete"]);
+        assert_eq!(req.permissions, vec![PluginPermission::ClipboardWrite]);
+    }
+
+    /// 置き換えは、何を置き換えるか(既存の名前とバージョン)を見せる。
+    #[test]
+    fn the_replace_dialog_names_the_plugin_it_replaces() {
+        let m = manifest("a", &["notes/show"], &[]);
+        let req = request(
+            ApprovalKind::Replace,
+            &m,
+            None,
+            Some("Old name (0.9)".into()),
+        );
+        let text = dialog_text(&req, UiLocale::Ja);
+        assert!(text.body.contains("Old name (0.9)"), "{}", text.body);
+    }
+
     #[test]
     fn dialog_lists_everything_and_separates_destructive_writes() {
         let m = manifest(
@@ -228,7 +285,7 @@ mod tests {
             &["notes/show", "notes/create", "notes/delete"],
             &[PluginPermission::ClipboardWrite],
         );
-        let req = request(ApprovalKind::Add, &m);
+        let req = request(ApprovalKind::Add, &m, None, None);
         assert_eq!(req.read, vec!["notes/show"]);
         assert_eq!(req.write, vec!["notes/create"]);
         assert_eq!(req.destructive, vec!["notes/delete"]);

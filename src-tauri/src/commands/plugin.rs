@@ -266,14 +266,21 @@ fn url_confirm_body(plugin: &str, question: &str, url: &str) -> String {
 /// Rust 側の OS ダイアログで確認する。画面の中の確認では、画面が乗っ取られると偽れる。
 fn confirm(app: &AppHandle, title: &str, body: String, ok: &str, cancel: &str) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-    app.dialog()
+    #[allow(unused_mut)]
+    let mut dialog = app
+        .dialog()
         .message(dialog_body(body))
         .title(title)
         .buttons(MessageDialogButtons::OkCancelCustom(
             ok.into(),
             cancel.into(),
-        ))
-        .blocking_show()
+        ));
+    // 親のウィンドウを付けないと、Windows と macOS でアプリの背後に出ることがある。
+    #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    dialog.blocking_show()
 }
 
 fn install_error(e: InstallError) -> Error {
@@ -378,9 +385,10 @@ pub async fn get_plugin_source(state: State<'_, AppState>, id: String) -> Result
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_plugin(state: State<'_, AppState>, id: String) -> Result<PluginList> {
-    state.settings.remove_plugin(&id)?;
-    state.plugin_runtime.cancel_plugin(&id);
-    install::uninstall(&state.plugin_files, &state.settings, &id).map_err(install_error)?;
+    install::uninstall(&state.plugin_files, &state.settings, &id, || {
+        state.plugin_runtime.cancel_plugin(&id)
+    })
+    .map_err(install_error)?;
     Ok(list(&state))
 }
 
@@ -615,7 +623,7 @@ mod tests {
             l.plugins[0].problem,
             Some(UiMessage::PluginHeader { .. })
         ));
-        install::uninstall(&s.plugin_files, &s.settings, "p").unwrap();
+        install::uninstall(&s.plugin_files, &s.settings, "p", || {}).unwrap();
         assert!(list(&s).plugins.is_empty());
     }
 

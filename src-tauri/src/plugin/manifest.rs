@@ -218,7 +218,7 @@ fn check_text(field: &str, value: &str, max: usize, required: bool) -> Result<()
     let invisible = |c: char| {
         c.is_control()
             || matches!(c,
-                '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+                '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}')
     };
     let ok = value.chars().count() <= max
         && !value.chars().any(invisible)
@@ -327,6 +327,16 @@ mod tests {
             "a\u{200b}b",
             "a\u{61c}b",
             "a\u{2060}b",
+            // 空白に見えるが、`trim` では消えない文字(名前が空欄に見える表示を作れる)。
+            "\u{3164}",
+            "a\u{115f}b",
+            "a\u{1160}b",
+            "a\u{ffa0}b",
+            "a\u{180e}b",
+            "a\u{34f}b",
+            "a\u{ad}b",
+            "a\u{fff9}b",
+            "a\u{fffb}b",
             "",
             "   ",
         ] {

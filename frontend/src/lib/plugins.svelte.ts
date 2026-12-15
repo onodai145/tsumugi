@@ -65,6 +65,11 @@ export function notify(text: string, error: boolean): void {
   plugins.notice = { id: ++noticeId, text, error };
 }
 
+/// プラグインの message を、どのプラグインのものか分かる形にする(エラーの通知は名前つき)。
+export function pluginNotice(item: PluginMenuItem, message: string): string {
+  return `${item.pluginName}: ${message}`;
+}
+
 export function dismissNotice(): void {
   plugins.notice = null;
 }
@@ -80,7 +85,7 @@ export async function runPlugin(
     const result = await unwrap(
       commands.runPluginAction(accountId, item.pluginId, item.actionId, target),
     );
-    if (result.message) notify(result.message, false);
+    if (result.message) notify(pluginNotice(item, result.message), false);
     return result;
   } catch (e) {
     notify(String(e), true);

@@ -146,21 +146,41 @@ impl<F: Future> Future for Metered<F> {
     }
 }
 
-/// 例外を 1 行の文にする。上限まで少しずつ確保すると、QuickJS はエラーオブジェクトを作れず
-/// `null` を投げることがある(`throw null` と区別できないので、メモリ超過として扱う)。
-fn err(e: CaughtError<'_>) -> String {
-    if let CaughtError::Value(v) = &e {
-        if v.is_null() {
-            return OUT_OF_MEMORY.into();
-        }
-        if let Some(Ok(thrown)) = v.as_string().map(|s| s.to_string()) {
-            return thrown;
-        }
-    }
-    e.to_string().lines().next().unwrap_or_default().to_string()
+/// スクリプトの失敗。メモリ超過は文言ではなく種類で見分ける(スクリプトが同じ文言を投げても区別する)。
+enum Thrown {
+    Memory,
+    Script(String),
 }
 
-const OUT_OF_MEMORY: &str = "out of memory";
+/// 例外を失敗にする。QuickJS が上限で投げる `InternalError: out of memory` と、割り当ての失敗が
+/// メモリ超過。上限まで少しずつ確保すると、エラーオブジェクトを作れず `null` を投げることがある
+/// (実測。`throw null` と区別できないので、これもメモリ超過として扱う)。
+fn err(e: CaughtError<'_>) -> Thrown {
+    match &e {
+        CaughtError::Value(v) if v.is_null() => return Thrown::Memory,
+        CaughtError::Value(v) => {
+            if let Some(Ok(thrown)) = v.as_string().map(|s| s.to_string()) {
+                return Thrown::Script(thrown);
+            }
+        }
+        CaughtError::Error(rquickjs::Error::Allocation) => return Thrown::Memory,
+        CaughtError::Exception(x) => {
+            let name = x.as_object().get::<_, String>("name").unwrap_or_default();
+            if name == "InternalError" && x.message().as_deref() == Some("out of memory") {
+                return Thrown::Memory;
+            }
+        }
+        CaughtError::Error(_) => {}
+    }
+    Thrown::Script(e.to_string().lines().next().unwrap_or_default().to_string())
+}
+
+fn thrown_error(e: rquickjs::Error) -> Thrown {
+    match e {
+        rquickjs::Error::Allocation => Thrown::Memory,
+        e => Thrown::Script(e.to_string()),
+    }
+}
 
 /// スクリプトより先に評価する。ホスト関数を閉じ込めて `tsumugi` を作り、操作を実行する関数を返す。
 const PRELUDE: &str = r#"
@@ -210,12 +230,12 @@ pub async fn execute(
         cancel: cancel.clone(),
         host: host.clone(),
     });
-    let fail = |e: String| match meter.stopped() {
-        Some(stop) => stop,
-        None if e.contains(OUT_OF_MEMORY) => RunError::Memory,
-        None => RunError::Script(e),
+    let fail = |e: Thrown| match (meter.stopped(), e) {
+        (Some(stop), _) => stop,
+        (None, Thrown::Memory) => RunError::Memory,
+        (None, Thrown::Script(e)) => RunError::Script(e),
     };
-    let rt = AsyncRuntime::new().map_err(|e| fail(e.to_string()))?;
+    let rt = AsyncRuntime::new().map_err(|e| fail(thrown_error(e)))?;
     rt.set_memory_limit(limits.memory).await;
     rt.set_max_stack_size(limits.stack).await;
     let handler_meter = meter.clone();
@@ -223,11 +243,11 @@ pub async fn execute(
         .await;
     let context = AsyncContext::full(&rt)
         .await
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(thrown_error(e)))?;
 
     let run = async {
         let result = context
-            .async_with(async |ctx| -> Result<String, String> {
+            .async_with(async |ctx| -> Result<String, Thrown> {
                 let api_host = host.clone();
                 let api = Function::new(
                     ctx.clone(),
@@ -264,12 +284,10 @@ pub async fn execute(
             .await;
         let result = match result {
             Ok(r) => r,
-            Err(job) => Err(format!("{job:?}")),
+            Err(job) => Err(Thrown::Script(format!("{job:?}"))),
         };
-        if result.is_ok() {
-            // `await` を忘れたホスト呼び出しも、最後まで実行する。
-            let _ = rt.idle().await;
-        }
+        // `await` を忘れたホスト呼び出しも、最後まで実行する(操作が例外で終わっても。回数は呼んだ時点で数えている)。
+        let _ = rt.idle().await;
         result
     };
     let metered = Metered {
@@ -405,6 +423,33 @@ mod tests {
         .await;
         r.unwrap();
         assert_eq!(host.calls.lock().unwrap().len(), 1);
+    }
+
+    /// 操作が例外で終わっても、`await` を忘れた呼び出しは、数えた回数どおりに送られる。
+    #[tokio::test]
+    async fn calls_without_await_still_run_when_the_action_throws() {
+        let (r, host) = run_code(
+            action("tsumugi.api('x', { a: 1 }); throw new Error('boom')"),
+            Limits::default(),
+        )
+        .await;
+        assert!(matches!(r, Err(RunError::Script(m)) if m.contains("boom")));
+        assert_eq!(host.calls.lock().unwrap().len(), 1);
+    }
+
+    /// メモリ超過は、QuickJS が自分で投げる例外だけ。スクリプトが同じ文言を投げても区別する。
+    #[tokio::test]
+    async fn a_script_that_mentions_out_of_memory_is_a_script_error() {
+        for body in [
+            "throw new Error('out of memory')",
+            "throw 'out of memory'",
+            "throw { message: 'out of memory' }",
+        ] {
+            assert!(
+                matches!(run(body).await, Err(RunError::Script(_))),
+                "{body}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -1256,6 +1256,17 @@ describe("プラグインの操作(Issue #559)", () => {
     expect(area.value).toBe("typed meanwhile");
   });
 
+  it("結果を反映しないときも、プラグインの message は通知に残す", async () => {
+    let finish!: (v: unknown) => void;
+    mockRun(new Promise((r) => (finish = r)));
+    const { area } = await start();
+    await fireEvent.input(area, { target: { value: "typed meanwhile" } });
+    finish({ message: "rewritten", compose: { text: "after", cw: null } });
+    await waitFor(() => expect(plugins.notice?.error).toBe(true));
+    expect(plugins.notice?.text).toContain("rewritten");
+    expect(plugins.notice?.text).toContain(t("compose_plugin_changed"));
+  });
+
   /// 本文が空の投稿(投票だけなど)は、投稿の前後で入力欄の内容が同じになる。
   it("実行中に投稿したら、空の投稿欄にも反映しない", async () => {
     let finish!: (v: unknown) => void;
