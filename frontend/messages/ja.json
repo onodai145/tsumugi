@@ -1177,7 +1177,7 @@
   "error_plugin_header_too_many_actions": "actions は {{max}} 個までです",
   "error_plugin_header_action": "actions の id か on が正しくありません",
   "settings_section_plugins": "プラグイン(実験的)",
-  "settings_nav_plugins": "プラグイン(実験)",
+  "settings_nav_plugins": "プラグイン",
   "settings_plugins_help": "小さなスクリプトで、ノート、ユーザー、投稿欄の操作を増やせます。",
   "settings_plugins_warning": "投稿できるプラグインは、フォロワー限定などの内容を公開で投稿できます。URL を開けるプラグインは、URL に内容を入れて外へ送れます。自分で書いたものか、信頼できるものだけを追加してください。",
   "settings_plugins_enable": "プラグインを有効にする",
