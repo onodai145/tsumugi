@@ -77,7 +77,7 @@ export function effectiveChord(action: BuiltinKeyAction, overrides: Record<strin
 /// 同じ chord に複数 action が当たる場合は後勝ち(組み込み → プラグインの順。UI 側で重複を防ぐ想定)。
 export function buildKeymap(
   overrides: Record<string, string>,
-  livePlugins: ReadonlySet<string> = new Set(),
+  livePlugins: Iterable<string> = [],
 ): Map<string, KeyAction> {
   const m = new Map<string, KeyAction>();
   for (const a of ACTIONS) m.set(effectiveChord(a.action, overrides), a.action);

@@ -98,11 +98,11 @@ describe("キーからの引き当て", () => {
     ]);
   });
 
-  it("livePluginActions: 操作名の集合。全体スイッチがオフなら空", () => {
+  it("livePluginActions: 操作名の一覧。全体スイッチがオフなら空", () => {
     plugins.list = two();
     expect([...livePluginActions()].sort()).toEqual(["plugin:p/a", "plugin:p/c", "plugin:p/u"]);
     plugins.enabled = false;
-    expect(livePluginActions().size).toBe(0);
+    expect(livePluginActions()).toEqual([]);
   });
 
   it("pluginKeyItem: 割り当てたキーと種類が合う操作を返す", () => {

@@ -67,8 +67,8 @@ export function livePluginItems(): LivePluginItem[] {
   return KINDS.flatMap((on) => actionsFor(on).map((i) => ({ ...i, on })));
 }
 
-export function livePluginActions(): Set<PluginKeyAction> {
-  return new Set(livePluginItems().map((i) => pluginAction(i.pluginId, i.actionId)));
+export function livePluginActions(): PluginKeyAction[] {
+  return livePluginItems().map((i) => pluginAction(i.pluginId, i.actionId));
 }
 
 /// このキーが割り当てられている、`on` 種類の操作。
