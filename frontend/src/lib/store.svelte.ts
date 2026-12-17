@@ -55,7 +55,8 @@ import type {
   SpeechStatus,
 } from "../bindings/tauri.gen";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import type { KeyAction } from "./keymap";
+import { isPluginAction, parsePluginAction, type KeyAction, type PluginKeyAction } from "./keymap";
+import { findPluginAction, notify, runPlugin } from "./plugins.svelte";
 import { unicodeEmojiUrl, type EmojiStyle } from "./emoji";
 import { BACKGROUND_FIT_MODE_CSS, BACKGROUND_FIT_MODE_OBJECT_FIT } from "./backgroundFitMode";
 import { BACKGROUND_POSITION_CSS } from "./backgroundPosition";
@@ -802,8 +803,35 @@ class AppStore {
     return { tab: t, note };
   }
 
+  /// プラグインの操作のキー(Issue #559)。ノートとユーザーは選択中のノートが対象。
+  /// 投稿欄の操作は `ComposeBar` が受けるので、ここに届いたら投稿欄にフォーカスが無い。
+  #runPluginKey(action: PluginKeyAction) {
+    const p = parsePluginAction(action);
+    const item = p && findPluginAction(p.pluginId, p.actionId);
+    if (!item) return; // 無効・削除・問題ありは、何もしない
+    if (item.on === "compose") {
+      notify(t("plugin_key_no_compose"), true);
+      return;
+    }
+    const sel = this.#selectedNote();
+    if (!sel) {
+      notify(t("plugin_key_no_note"), true);
+      return;
+    }
+    const target = !sel.note.text && sel.note.renote ? sel.note.renote : sel.note; // 純粋Renoteは中身
+    void runPlugin(
+      sel.tab.accountId,
+      item,
+      item.on === "note" ? { type: "note", noteId: target.id } : { type: "user", userId: target.user.id },
+    );
+  }
+
   /// キーバインドから呼ばれるアクション実行。
   runKeyAction(action: KeyAction) {
+    if (isPluginAction(action)) {
+      this.#runPluginKey(action);
+      return;
+    }
     switch (action) {
       case "note.next":
         this.#moveSelection(1);

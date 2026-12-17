@@ -1,7 +1,8 @@
 // キーバインド定義。将来のカスタマイズに備え action ↔ キー(chord) を分離して持つ。
 import { t } from "./i18n";
+import type { PluginTarget } from "./ipc";
 
-export type KeyAction =
+export type BuiltinKeyAction =
   | "note.next"
   | "note.prev"
   | "note.reply"
@@ -13,8 +14,26 @@ export type KeyAction =
   | "column.next"
   | "compose.new";
 
+/// プラグインの操作(Issue #559)。`plugin:<プラグインID>/<操作ID>`。ID は小文字・数字・ハイフンだけなので、`:` と `/` を含まない。
+export type PluginKeyAction = `plugin:${string}/${string}`;
+export type KeyAction = BuiltinKeyAction | PluginKeyAction;
+export type PluginKind = PluginTarget["type"];
+
+export function pluginAction(pluginId: string, actionId: string): PluginKeyAction {
+  return `plugin:${pluginId}/${actionId}`;
+}
+
+export function parsePluginAction(action: string): { pluginId: string; actionId: string } | null {
+  const m = /^plugin:([^/:]+)\/([^/:]+)$/.exec(action);
+  return m ? { pluginId: m[1], actionId: m[2] } : null;
+}
+
+export function isPluginAction(action: string): action is PluginKeyAction {
+  return parsePluginAction(action) !== null;
+}
+
 /// アクションの表示ラベルと既定キー。設定画面のキー操作一覧もこれを使う。
-export const ACTIONS: { action: KeyAction; label: () => string; default: string }[] = [
+export const ACTIONS: { action: BuiltinKeyAction; label: () => string; default: string }[] = [
   { action: "note.next", label: () => t("keymap_note_next"), default: "j" },
   { action: "note.prev", label: () => t("keymap_note_prev"), default: "k" },
   { action: "note.reply", label: () => t("keymap_note_reply"), default: "r" },
@@ -48,17 +67,64 @@ export function defaultKeymap(): Map<string, KeyAction> {
   return m;
 }
 
-/// action ごとの実効 chord（上書きがあればそれ、無ければ既定）。
-export function effectiveChord(action: KeyAction, overrides: Record<string, string>): string {
+/// action ごとの実効 chord（上書きがあればそれ、無ければ既定）。組み込みの操作だけ(プラグインの操作に既定は無い)。
+export function effectiveChord(action: BuiltinKeyAction, overrides: Record<string, string>): string {
   return overrides[action] ?? ACTIONS.find((a) => a.action === action)!.default;
 }
 
 /// 上書きを反映した実効キーマップ（chord → action）。
-/// 同じ chord に複数 action が当たる場合は ACTIONS の後勝ち（UI 側で重複を防ぐ想定）。
-export function buildKeymap(overrides: Record<string, string>): Map<string, KeyAction> {
+/// `livePlugins` は、今動かせるプラグインの操作名。ここに無い(無効・削除・問題ありの)操作は含めない。
+/// 同じ chord に複数 action が当たる場合は後勝ち(組み込み → プラグインの順。UI 側で重複を防ぐ想定)。
+export function buildKeymap(
+  overrides: Record<string, string>,
+  livePlugins: Iterable<string> = [],
+): Map<string, KeyAction> {
   const m = new Map<string, KeyAction>();
   for (const a of ACTIONS) m.set(effectiveChord(a.action, overrides), a.action);
+  for (const name of livePlugins) {
+    const chord = overrides[name];
+    // 予約済みのキーは、保存されていても(インポートなどで)動かさない。文字の編集を奪わないため。
+    if (chord && isPluginAction(name) && !isReservedEditChord(chord)) m.set(chord, name);
+  }
   return m;
+}
+
+const MODIFIERS = ["ctrl", "alt", "meta"];
+
+/// ctrl / alt / meta のどれかが付いているか。shift だけは数えない(`shift+r` は大文字の入力と区別できない)。
+export function hasModifier(chord: string): boolean {
+  return chord
+    .split("+")
+    .slice(0, -1)
+    .some((p) => MODIFIERS.includes(p));
+}
+
+/// 文字の編集(全選択・コピー・貼り付け・切り取り・元に戻す・やり直す)と、固定の投稿キー(Ctrl/⌘ + Enter)。
+/// プラグインの操作には割り当てられない。
+export function isReservedEditChord(chord: string): boolean {
+  const parts = chord.split("+");
+  const key = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  if (!mods.includes("ctrl") && !mods.includes("meta")) return false;
+  return key === "Enter" || ["a", "c", "v", "x", "z", "y"].includes(key);
+}
+
+export type ChordProblem = "needs-modifier" | "edit-reserved";
+
+/// プラグインの操作に、この chord を割り当てられない理由。割り当てられるなら null。
+export function chordProblem(chord: string, on: PluginKind): ChordProblem | null {
+  if (isReservedEditChord(chord)) return "edit-reserved";
+  if (on === "compose" && !hasModifier(chord)) return "needs-modifier";
+  return null;
+}
+
+/// 文字入力中か(入力要素にフォーカスがあるか)。
+export function isTyping(el: Element | null): boolean {
+  if (!el) return false;
+  const h = el as HTMLElement;
+  return (
+    h.tagName === "INPUT" || h.tagName === "TEXTAREA" || h.tagName === "SELECT" || h.isContentEditable === true
+  );
 }
 
 /// chord を表示用に整形（例 "shift+r" → "Shift + R"）。
