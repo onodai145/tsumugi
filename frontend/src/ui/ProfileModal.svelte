@@ -15,7 +15,8 @@
   import ReportUserDialog from "./ReportUserDialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { portal } from "../lib/portal";
-  import { actionsFor, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { actionsFor, pluginKeyItem, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { eventToChord, hasModifier, isTyping } from "../lib/keymap";
   import { clampMenuTop, visibleBottom } from "../lib/popoverPosition";
   import { MoreHorizontal } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
@@ -57,6 +58,23 @@
     if (profileState.status !== "ready") return;
     void runPlugin(accountId, item, { type: "user", userId: profileState.profile.user.id });
   }
+
+  // 割り当てたキーで、表示中のユーザーに対するプラグインの操作を動かす(Issue #559)。
+  // プロフィールは aria-modal なので、App のキー処理は動かない。ここで window のキャプチャで受け、処理したキーは伝えない。
+  $effect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || profileState.status !== "ready") return;
+      const chord = eventToChord(e);
+      if (isTyping(document.activeElement) && !hasModifier(chord)) return; // 入力を奪わない
+      const item = pluginKeyItem(chord, app.ui.keymap ?? {}, "user");
+      if (!item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      runUserPlugin(item);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
 
   const USER_MENU_W = 220;
   let userMenuH = $state(0);
