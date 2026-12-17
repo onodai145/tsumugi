@@ -17,16 +17,16 @@
   import ProfileModal from "./ui/ProfileModal.svelte";
   import Modal from "./ui/Modal.svelte";
   import { currentProfileTarget, currentProfileAccountId, closeProfile } from "./lib/profileModal.svelte";
-  import { buildKeymap, eventToChord } from "./lib/keymap";
+  import { buildKeymap, eventToChord, hasModifier, isPluginAction, isTyping } from "./lib/keymap";
   import { Pencil } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import { setupPendingShareListener } from "./lib/pendingShare";
   import { pageOrder } from "./lib/swipeNav";
   import PluginNotice from "./ui/PluginNotice.svelte";
-  import { loadPlugins } from "./lib/plugins.svelte";
+  import { livePluginActions, loadPlugins } from "./lib/plugins.svelte";
 
-  // ユーザのキー上書きを反映した実効キーマップ（設定変更で即反映）
-  const keymap = $derived(buildKeymap(app.ui.keymap ?? {}));
+  // ユーザのキー上書きを反映した実効キーマップ（設定変更で即反映）。プラグインの操作は、今動かせるものだけ含める。
+  const keymap = $derived(buildKeymap(app.ui.keymap ?? {}, livePluginActions()));
   // モバイル版UIかPC版UIか(設定→表示で上書き可能、既定はOS判定。Issue #51)
   const useMobileUi = $derived(app.useMobileUi());
   // PC版で投稿欄をカラム領域の下に置くか(設定→レイアウトの「投稿欄の位置」。Issue #548)。
@@ -126,14 +126,12 @@
   }
 
   function onGlobalKey(e: KeyboardEvent) {
-    const el = document.activeElement as HTMLElement | null;
-    // 入力中はキーバインドを無効化（タイプを妨げない）
-    if (
-      el &&
-      (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)
-    ) {
-      return;
-    }
+    // 投稿欄などが先に処理したキーは、ここでは動かさない(二重実行しない)。
+    if (e.defaultPrevented) return;
+    const chord = eventToChord(e);
+    // 入力中はキーバインドを無効化（タイプを妨げない）。ただし、修飾キー付きのプラグインの操作だけは通す(Issue #559)。
+    const typing = isTyping(document.activeElement);
+    if (typing && (!hasModifier(chord) || e.key === "Escape")) return;
     // Esc: 開いているリアクションピッカー/投稿モーダルを閉じる
     if (e.key === "Escape") {
       if (app.reactPicker) {
@@ -150,8 +148,10 @@
     // (Issue #570)。aria-modal の要素が DOM にあるかで一括判定する。
     if (document.querySelector('[aria-modal="true"]')) return;
     if (showAdd || showAddColumn || showSearch || showSettings || app.showComposeModal || app.errorModal) return;
-    const action = keymap.get(eventToChord(e));
+    const action = keymap.get(chord);
     if (!action) return;
+    // 入力中に動かせるのは、プラグインの操作だけ。組み込みの操作は、これまでどおり動かさない。
+    if (typing && !isPluginAction(action)) return;
     e.preventDefault();
     app.runKeyAction(action);
   }
