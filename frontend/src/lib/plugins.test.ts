@@ -86,7 +86,7 @@ describe("キーからの引き当て", () => {
       ],
     }),
     info({ id: "off", enabled: false, actions: [{ id: "x", on: "note", label: "X" }] }),
-    info({ id: "bad", problem: "壊れている", actions: [{ id: "y", on: "note", label: "Y" }] }),
+    info({ id: "bad", problem: { code: "pluginFile" }, actions: [{ id: "y", on: "note", label: "Y" }] }),
   ];
 
   it("livePluginItems: 有効で問題の無いプラグインの操作を、対象の種類つきで返す", () => {
