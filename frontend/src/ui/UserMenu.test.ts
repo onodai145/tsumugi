@@ -183,4 +183,12 @@ describe("UserMenu のその他の項目(Issue #546)", () => {
     expect(getByRole("button", { name: "ブロック" })).toBeTruthy();
     expect(getByRole("button", { name: "通報" })).toBeTruthy();
   });
+
+  it("プラグインの操作を出し、押すと呼び出し側に渡す", async () => {
+    const onplugin = vi.fn();
+    const item = { key: "p/a", pluginId: "p", actionId: "a", label: "Do it", pluginName: "P" };
+    const { getByText } = render(UserMenu, { pluginItems: [item], onplugin });
+    await fireEvent.click(getByText("Do it"));
+    expect(onplugin).toHaveBeenCalledWith(item);
+  });
 });

@@ -376,6 +376,7 @@ pub fn plan_import(current: &SettingsData, file: ExportFile) -> Result<ImportPla
         mcp,
         local_model_license_version: current.local_model_license_version.clone(),
         speech_core_terms_version: current.speech_core_terms_version.clone(),
+        plugins: current.plugins.clone(),
         // 読み上げの設定(接続先の URL を含む)はファイルで書き換えない。現在の値を維持する。
         speech: current.speech.clone(),
     };
@@ -650,6 +651,21 @@ mod tests {
             !json.contains("local_model") && !json.contains("localmodel"),
             "同意はエクスポートに含めない: {json}"
         );
+    }
+
+    /// 他人の設定ファイルを読み込んでも、プラグインの追加も有効化も起きない。
+    #[test]
+    fn import_keeps_the_current_plugins() {
+        let mut current = settings_data();
+        current.plugins.enabled = true;
+        current
+            .plugins
+            .installed
+            .insert("mine".into(), Default::default());
+        let plan = plan_import(&current, file_with(empty_data())).unwrap();
+        assert_eq!(plan.data.plugins, current.plugins);
+        let file = build_export(&current, "1.0.0", "2026-12-14T00:00:00Z");
+        assert!(!serde_json::to_string(&file).unwrap().contains("plugins"));
     }
 
     #[test]

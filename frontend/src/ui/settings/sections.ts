@@ -11,6 +11,7 @@ export const SECTION_LABELS = {
   reaction: () => t("settings_section_reaction"),
   externalIntegration: () => t("settings_section_external_integration"),
   mcp: () => t("settings_section_mcp"),
+  plugins: () => t("settings_nav_plugins"),
   data: () => t("settings_section_data"),
   notify: () => t("common_notifications"),
   speech: () => t("settings_section_speech"),

@@ -3,6 +3,8 @@
 
 use crate::domain::MmlReason;
 use crate::error::Error;
+use crate::plugin::manifest::HeaderProblem;
+use crate::plugin::output::OutputProblem;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -208,6 +210,41 @@ pub enum UiMessage {
     Detail {
         detail: String,
     },
+    // プラグイン(Issue #559)
+    PluginHeader {
+        problem: HeaderProblem,
+    },
+    /// ファイルを読めない、書けない、UTF-8 でない
+    PluginFile,
+    /// 全体スイッチかプラグインが無効、または操作が無い
+    PluginDisabled,
+    PluginBusy,
+    PluginCancelled,
+    PluginPanicked {
+        name: String,
+    },
+    /// 構文エラーや例外。`detail` はスクリプト由来なので、画面では文章としてだけ出す。
+    PluginScript {
+        name: String,
+        detail: String,
+    },
+    PluginLimit {
+        name: String,
+        limit: PluginLimit,
+    },
+    PluginResult {
+        name: String,
+        problem: OutputProblem,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginLimit {
+    ScriptTime,
+    TotalTime,
+    Memory,
+    ApiCalls,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]

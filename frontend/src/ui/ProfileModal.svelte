@@ -15,6 +15,8 @@
   import ReportUserDialog from "./ReportUserDialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { portal } from "../lib/portal";
+  import { actionsFor, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { clampMenuTop, visibleBottom } from "../lib/popoverPosition";
   import { MoreHorizontal } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
 
@@ -48,7 +50,16 @@
   let confirmBlock = $state(false);
   let reportOpen = $state(false);
   let notice = $state<string | null>(null);
+  const pluginItems = $derived(actionsFor("user"));
+
+  function runUserPlugin(item: PluginMenuItem) {
+    userMenuOpen = false;
+    if (profileState.status !== "ready") return;
+    void runPlugin(accountId, item, { type: "user", userId: profileState.profile.user.id });
+  }
+
   const USER_MENU_W = 220;
+  let userMenuH = $state(0);
   $effect(() => {
     if (!userMenuOpen || !userMenuAnchor) return;
     const r = userMenuAnchor.getBoundingClientRect();
@@ -390,11 +401,14 @@
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
                 class="fixed"
-                style={`left:${userMenuPos.left}px;top:${userMenuPos.top}px`}
+                style={`left:${userMenuPos.left}px;top:${clampMenuTop(userMenuPos.top, userMenuH, visibleBottom())}px`}
+                bind:clientHeight={userMenuH}
                 onclick={(e) => e.stopPropagation()}
                 role="presentation"
               >
                 <UserMenu
+                  {pluginItems}
+                  onplugin={runUserPlugin}
                   muted={profile.isMuted}
                   onmute={mute}
                   onunmute={unmute}

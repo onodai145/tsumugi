@@ -75,3 +75,8 @@ export function watchInsets(onChange: () => void): () => void {
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   return () => observer.disconnect();
 }
+
+/// メニューの上端。`top` に置くと `bottom` を超える場合は、収まる位置まで上げる(上端は 8px)。
+export function clampMenuTop(top: number, menuHeight: number, bottom: number): number {
+  return Math.max(8, Math.min(top, bottom - menuHeight - 8));
+}

@@ -36,6 +36,7 @@
 | `tauri-apps-plugins-workspace-LICENSE_MIT.txt` | https://github.com/tauri-apps/plugins-workspace (`07cc14f742fc`) の直下。npm の `@tauri-apps/plugin-*` は `LICENSE.spdx`(メタ情報)しか配布していない |
 | `MPL-2.0.txt` | https://www.mozilla.org/media/MPL/2.0/index.txt(`servo/stylo` は直下にファイルがない) |
 | `MIT-without-holder.txt` | MIT の許諾文から、著作権者の行を除いたもの |
+| `DelSkayn-rquickjs-LICENSE.txt` | https://github.com/DelSkayn/rquickjs (`65683b3eb73a`) の直下 |
 
 `MIT-without-holder.txt` を使うもの(上流に、そのクレートの著作権者の行を持つ本文がない。クレートに `authors` があれば画面に併記される(`objc2` の多くのクレートにはない)):
 

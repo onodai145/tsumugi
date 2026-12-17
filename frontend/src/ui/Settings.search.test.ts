@@ -35,6 +35,7 @@ const SECTION_COMPONENTS: Record<SectionId, Comp[]> = {
   reaction: [[() => import("./settings/ReactionSection.svelte")]],
   externalIntegration: [[() => import("./settings/ExternalIntegrationSection.svelte")]],
   mcp: [[() => import("./settings/McpSection.svelte")]],
+  plugins: [[() => import("./settings/PluginSection.svelte")]],
   data: [[() => import("./settings/DataSection.svelte")], [() => import("./settings/CacheBackendSettings.svelte")]],
   notify: [[() => import("./settings/NotifySection.svelte")]],
   speech: [[() => import("./settings/SpeechSection.svelte")]],

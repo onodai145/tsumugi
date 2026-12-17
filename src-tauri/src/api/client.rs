@@ -123,6 +123,40 @@ impl MisskeyClient {
         ))
     }
 
+    /// `post` と同じだが、応答を `max` バイトまでしか読まず、JSON のまま返す(プラグインの中継、Issue #559)。
+    pub async fn post_limited(&self, endpoint: &str, body: &Value, max: usize) -> Result<Value> {
+        let value = self.build_body(body)?;
+        let url = format!("{}/{}", self.api_base, endpoint.trim_start_matches('/'));
+        let started = std::time::Instant::now();
+        let mut resp = self.http.post(&url).json(&value).send().await?;
+        let status = resp.status();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if bytes.len() + chunk.len() > max {
+                return Err(Error::Api(format!("{endpoint}: response too large")));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        log::debug!(
+            target: "api",
+            "[{}] {endpoint} -> {status} ({} bytes, {}ms)",
+            self.host,
+            bytes.len(),
+            started.elapsed().as_millis()
+        );
+        if status.is_success() {
+            if bytes.is_empty() {
+                return Ok(Value::Null);
+            }
+            return Ok(serde_json::from_slice(&bytes)?);
+        }
+        Err(Self::map_error(
+            endpoint,
+            status,
+            String::from_utf8(bytes).ok(),
+        ))
+    }
+
     /// `body`（任意の Serialize）を JSON オブジェクト化し、token があれば `i` を差し込む。
     fn build_body<B: Serialize>(&self, body: &B) -> Result<Value> {
         let mut value = serde_json::to_value(body)?;
@@ -352,5 +386,43 @@ mod tests {
             }
             other => panic!("expected NotFound, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn post_limited_returns_raw_json_and_refuses_large_bodies() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/small"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "x": 1 })))
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/large"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!("y".repeat(200))))
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/empty"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&mock)
+            .await;
+
+        let c = MisskeyClient::new_with_api_base(reqwest::Client::new(), mock.uri(), None);
+        let body = json!({});
+        assert_eq!(
+            c.post_limited("small", &body, 100).await.unwrap(),
+            json!({ "x": 1 })
+        );
+        assert_eq!(
+            c.post_limited("empty", &body, 100).await.unwrap(),
+            Value::Null
+        );
+        assert!(matches!(
+            c.post_limited("large", &body, 100).await,
+            Err(Error::Api(m)) if m.contains("too large")
+        ));
     }
 }

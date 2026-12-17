@@ -11,7 +11,7 @@
   import { commands, unwrap, unwrapAcc, formatError, vibrate, fileErrorMessage, type UiMessage } from "../lib/ipc";
   import { isMobilePlatform } from "../lib/platform";
   import type { GrantedFile } from "../bindings/tauri.gen";
-  import { CalendarClock, FileText, ImagePlus, ListChecks, SmilePlus, X } from "@lucide/svelte";
+  import { CalendarClock, FileText, ImagePlus, ListChecks, Puzzle, SmilePlus, X } from "@lucide/svelte";
   import { portal } from "../lib/portal";
   import { onDestroy, tick } from "svelte";
   import ReactionPicker from "../input/ReactionPicker.svelte";
@@ -27,6 +27,7 @@
   import { localScheduleNotice, type ScheduledListItem } from "../lib/scheduledList";
   import ScheduledModal from "./ScheduledModal.svelte";
   import DateTimeInput from "./DateTimeInput.svelte";
+  import { actionsFor, isRunning, notify, pluginNotice, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
   import type {
     NoteDraft_Deserialize as NoteDraft,
     VisibilityInput,
@@ -133,6 +134,56 @@
   let showEmojiPicker = $state(false);
   let emojiPickerTrigger = $state<HTMLElement | null>(null);
   let emojiPickerPos = $state<ReturnType<typeof placeReactionPicker> | null>(null);
+  const composePluginItems = $derived(actionsFor("compose"));
+  let showPluginMenu = $state(false);
+  let pluginMenuTrigger = $state<HTMLElement | null>(null);
+  let pluginMenuPos = $state<({ left: number } & VerticalPlacement) | null>(null);
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+
+  function togglePluginMenu() {
+    if (showPluginMenu) {
+      showPluginMenu = false;
+      return;
+    }
+    const r = pluginMenuTrigger?.getBoundingClientRect();
+    if (r) {
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - 220 - 8));
+      pluginMenuPos = { left, ...placeVertically(r, 240) };
+    }
+    showPluginMenu = true;
+  }
+
+  /// 投稿のたびに増やす。本文が空の投稿(投票だけなど)は、前後で入力欄の内容が同じになる。
+  let postCount = 0;
+
+  function composeSnapshot(): string {
+    return JSON.stringify([postCount, accountId, text, useCw, cw, replyTo?.id ?? null, quoteOf?.id ?? null]);
+  }
+
+  async function runComposePlugin(item: PluginMenuItem) {
+    showPluginMenu = false;
+    if (!accountId) return;
+    const before = composeSnapshot();
+    const result = await runPlugin(accountId, item, { type: "compose", text, cw: useCw ? cw : "" });
+    const next = result?.compose;
+    if (!next) return;
+    // 実行中に利用者が書き換えた(投稿した、投稿中、閉じた)内容は、結果で上書きしない。
+    if (destroyed || busy || composeSnapshot() !== before) {
+      // プラグインの message(runPlugin が通知した分)を、この通知で消さない。
+      const shown = result?.message ? `${pluginNotice(item, result.message)}\n` : "";
+      notify(`${shown}${t("compose_plugin_changed")}`, true);
+      return;
+    }
+    if (next.text != null) text = next.text;
+    if (next.cw != null) {
+      cw = next.cw;
+      useCw = next.cw !== "";
+    }
+  }
+
   let showDraftMenu = $state(false);
   let draftMenuTrigger = $state<HTMLElement | null>(null);
   let draftMenuPos = $state<({ left: number } & VerticalPlacement) | null>(null);
@@ -871,6 +922,7 @@
         void unwrapAcc(accountId, commands.deleteDraft(accountId, draftToDelete)).catch(() => {});
       }
       loadedDraftId = null;
+      postCount += 1;
       text = "";
       cw = "";
       useCw = false;
@@ -1218,6 +1270,18 @@
           ><ListChecks size={16} class="size-4" />{t("compose_scheduled_list")}</Button>
         {/if}
       {/if}
+      {#if composePluginItems.length > 0}
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          title={t("compose_plugins")}
+          data-testid="compose-plugins"
+          bind:ref={pluginMenuTrigger}
+          onclick={togglePluginMenu}
+          disabled={busy || !accountId}><Puzzle size={16} class="size-4" /></Button
+        >
+      {/if}
       <Button
         type="button"
         variant="outline"
@@ -1311,6 +1375,32 @@
           {/each}
         </div>
       {/if}
+    </div>
+  </div>
+{/if}
+
+{#if showPluginMenu && pluginMenuPos}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showPluginMenu = false)} role="presentation">
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="fixed max-h-[40vh] w-[220px] overflow-y-auto rounded-lg border border-border bg-background p-1 shadow-[0_8px_24px_rgba(0,0,0,0.25)]"
+      style={placementStyle(pluginMenuPos.left, pluginMenuPos)}
+      onclick={(e) => e.stopPropagation()}
+      role="menu"
+      tabindex="-1"
+    >
+      {#each composePluginItems as item (item.key)}
+        <button
+          class="block w-full truncate rounded-md px-2.5 py-[7px] text-left font-[inherit] text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50"
+          type="button"
+          title={item.pluginName}
+          disabled={isRunning(item.key)}
+          onclick={() => runComposePlugin(item)}>{item.label}</button
+        >
+      {/each}
     </div>
   </div>
 {/if}

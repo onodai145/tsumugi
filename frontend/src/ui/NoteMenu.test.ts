@@ -62,3 +62,47 @@ describe("NoteMenu のクリップ操作の途中失敗(Issue #615)", () => {
     await waitFor(() => expect(app.errorModal).not.toBeNull());
   });
 });
+
+const { plugins } = await import("../lib/plugins.svelte");
+
+describe("プラグインの操作(Issue #559)", () => {
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.running = [];
+    plugins.notice = null;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "note", label: "Do it" }],
+      },
+    ];
+  });
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  it("ノートの ID を渡して実行し、メニューを閉じる", async () => {
+    // マウント時の翻訳可否の問い合わせには、実行結果を返さない。
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "run_plugin_action" ? { message: null, compose: null } : null),
+    );
+    const onclose = vi.fn();
+    const { getByText } = render(NoteMenu, { accountId: "acc1", note, onclose });
+    await fireEvent.click(getByText("Do it"));
+    expect(onclose).toHaveBeenCalled();
+    expect(calls("run_plugin_action")[0][1]).toEqual({
+      accountId: "acc1",
+      pluginId: "p",
+      actionId: "a",
+      target: { type: "note", noteId: "n1" },
+    });
+  });
+
+  it("操作が無ければ出さない", () => {
+    plugins.list = [];
+    const { queryByText } = render(NoteMenu, { accountId: "acc1", note, onclose: () => {} });
+    expect(queryByText("Do it")).toBeNull();
+  });
+});
