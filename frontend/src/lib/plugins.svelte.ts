@@ -8,7 +8,7 @@ import {
   type PluginRunResult,
   type PluginTarget,
 } from "./ipc";
-import { pluginAction, type PluginKeyAction, type PluginKind } from "./keymap";
+import { isReservedEditChord, pluginAction, type PluginKeyAction, type PluginKind } from "./keymap";
 
 export interface PluginMenuItem {
   /// `プラグインID/操作ID`
@@ -77,6 +77,7 @@ export function pluginKeyItem(
   overrides: Record<string, string>,
   on: PluginKind,
 ): PluginMenuItem | null {
+  if (isReservedEditChord(chord)) return null; // 保存されていても、文字の編集を奪わない
   return actionsFor(on).find((i) => overrides[pluginAction(i.pluginId, i.actionId)] === chord) ?? null;
 }
 

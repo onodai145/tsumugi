@@ -153,6 +153,8 @@
     // 入力中に動かせるのは、プラグインの操作だけ。組み込みの操作は、これまでどおり動かさない。
     if (typing && !isPluginAction(action)) return;
     e.preventDefault();
+    // プラグインの操作は、押しっぱなしで繰り返さない(書き込みのある操作が何度も動かないように)。組み込みの操作は繰り返す。
+    if (e.repeat && isPluginAction(action)) return;
     app.runKeyAction(action);
   }
 

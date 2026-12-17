@@ -1280,6 +1280,17 @@ describe("プラグインの操作(Issue #559)", () => {
       }
     });
 
+    it("押しっぱなし(repeat)では繰り返さない(キーは処理済みにする)", async () => {
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true });
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true, repeat: true });
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "run_plugin_action")).toHaveLength(1),
+      );
+    });
+
     it("割り当てていないキーや、修飾キーなしのキーでは実行しない", async () => {
       app.ui = { ...app.ui, keymap: { "plugin:p/a": "k" } }; // 修飾キーなしの割り当て(保存済みの不正な値)
       mockRun(Promise.resolve({ message: null, compose: null }));

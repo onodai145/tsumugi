@@ -212,6 +212,24 @@ describe("App のプラグインの操作のキー(Issue #559)", () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 
+  it("キーの押しっぱなし(repeat)では、プラグインの操作を繰り返さない", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const first = press(document.body, "k", { ctrlKey: true });
+    const held = press(document.body, "k", { ctrlKey: true, repeat: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(first.defaultPrevented).toBe(true);
+    expect(held.defaultPrevented).toBe(true);
+  });
+
+  it("組み込みの操作は、押しっぱなしでも繰り返す(j で連続して進む)", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    press(document.body, "j");
+    press(document.body, "j", { repeat: true });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it("すでに処理された(defaultPrevented の)キーは実行しない", () => {
     const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
     render(App);

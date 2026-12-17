@@ -120,6 +120,12 @@ describe("キーからの引き当て", () => {
     expect(pluginKeyItem("h", overrides, "note")).toBeNull();
   });
 
+  it("pluginKeyItem: 予約済みのキー(保存されていても)は返さない", () => {
+    plugins.list = two();
+    expect(pluginKeyItem("ctrl+c", { "plugin:p/a": "ctrl+c" }, "note")).toBeNull();
+    expect(pluginKeyItem("ctrl+Enter", { "plugin:p/c": "ctrl+Enter" }, "compose")).toBeNull();
+  });
+
   it("findPluginAction: ID から見つける。無効なものは null", () => {
     plugins.list = two();
     expect(findPluginAction("p", "u")?.on).toBe("user");

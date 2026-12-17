@@ -83,7 +83,8 @@ export function buildKeymap(
   for (const a of ACTIONS) m.set(effectiveChord(a.action, overrides), a.action);
   for (const name of livePlugins) {
     const chord = overrides[name];
-    if (chord && isPluginAction(name)) m.set(chord, name);
+    // 予約済みのキーは、保存されていても(インポートなどで)動かさない。文字の編集を奪わないため。
+    if (chord && isPluginAction(name) && !isReservedEditChord(chord)) m.set(chord, name);
   }
   return m;
 }

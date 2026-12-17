@@ -195,6 +195,7 @@
     if (!item) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return; // 押しっぱなしで繰り返さない
     void runComposePlugin(item);
   }
 

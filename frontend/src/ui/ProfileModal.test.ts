@@ -942,6 +942,16 @@ describe("ProfileModal のプラグインの操作(Issue #559)", () => {
       );
     });
 
+    it("押しっぱなし(repeat)では繰り返さない", async () => {
+      withPlugin();
+      await open();
+      await fireEvent.keyDown(window, { key: "g" });
+      await fireEvent.keyDown(window, { key: "g", repeat: true });
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "run_plugin_action")).toHaveLength(1),
+      );
+    });
+
     it("ノートの操作のキーでは実行しない", async () => {
       withPlugin();
       await open();

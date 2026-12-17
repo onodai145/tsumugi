@@ -202,6 +202,16 @@ describe("buildKeymap のプラグインの操作", () => {
     expect(buildKeymap(overrides, new Set(["plugin:p/a"])).get("j")).toBe("note.next");
   });
 
+  it("文字編集・投稿の予約済みのキーは、保存されていても含めない", () => {
+    const m = buildKeymap(
+      { "plugin:p/a": "ctrl+c", "plugin:q/b": "meta+Enter", "plugin:r/c": "ctrl+k" },
+      ["plugin:p/a", "plugin:q/b", "plugin:r/c"],
+    );
+    expect(m.has("ctrl+c")).toBe(false);
+    expect(m.has("meta+Enter")).toBe(false);
+    expect(m.get("ctrl+k")).toBe("plugin:r/c");
+  });
+
   it("同じキーが衝突したら、プラグインの操作が後勝ち", () => {
     const m = buildKeymap({ "plugin:p/a": "j" }, new Set(["plugin:p/a"]));
     expect(m.get("j")).toBe("plugin:p/a");
