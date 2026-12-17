@@ -2,10 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIONS,
   buildKeymap,
+  chordProblem,
   defaultKeymap,
   effectiveChord,
   eventToChord,
+  hasModifier,
   isModifierOnly,
+  isPluginAction,
+  isReservedEditChord,
+  isTyping,
+  parsePluginAction,
+  pluginAction,
   prettyChord,
 } from "./keymap";
 
@@ -95,5 +102,108 @@ describe("isModifierOnly", () => {
 
   it("returns false for a regular key", () => {
     expect(isModifierOnly(key("j"))).toBe(false);
+  });
+});
+
+describe("プラグインの操作名", () => {
+  it("組み立てと分解が往復する", () => {
+    const a = pluginAction("read-later", "save");
+    expect(a).toBe("plugin:read-later/save");
+    expect(parsePluginAction(a)).toEqual({ pluginId: "read-later", actionId: "save" });
+    expect(isPluginAction(a)).toBe(true);
+  });
+
+  it("プラグインの操作名でないものは null / false", () => {
+    expect(parsePluginAction("note.next")).toBeNull();
+    expect(parsePluginAction("plugin:a")).toBeNull();
+    expect(parsePluginAction("plugin:a/b/c")).toBeNull();
+    expect(parsePluginAction("plugin:/b")).toBeNull();
+    expect(isPluginAction("note.next")).toBe(false);
+  });
+});
+
+describe("hasModifier", () => {
+  it("ctrl・alt・meta だけを修飾キーとして数える", () => {
+    expect(hasModifier("ctrl+k")).toBe(true);
+    expect(hasModifier("alt+k")).toBe(true);
+    expect(hasModifier("meta+k")).toBe(true);
+    expect(hasModifier("ctrl+shift+k")).toBe(true);
+    expect(hasModifier("ctrl++")).toBe(true);
+  });
+
+  it("shift だけ、または修飾なしは false", () => {
+    expect(hasModifier("shift+k")).toBe(false);
+    expect(hasModifier("k")).toBe(false);
+    expect(hasModifier("+")).toBe(false);
+  });
+});
+
+describe("isReservedEditChord", () => {
+  it("文字編集と投稿のキーは予約済み(shift が付いても同じ)", () => {
+    for (const c of ["ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "meta+c", "meta+v", "ctrl+shift+z"]) {
+      expect(isReservedEditChord(c), c).toBe(true);
+    }
+    expect(isReservedEditChord("ctrl+Enter")).toBe(true);
+    expect(isReservedEditChord("meta+Enter")).toBe(true);
+    expect(isReservedEditChord("ctrl+shift+Enter")).toBe(true);
+  });
+
+  it("それ以外は予約されない", () => {
+    expect(isReservedEditChord("ctrl+k")).toBe(false);
+    expect(isReservedEditChord("alt+c")).toBe(false);
+    expect(isReservedEditChord("c")).toBe(false);
+    expect(isReservedEditChord("Enter")).toBe(false);
+  });
+});
+
+describe("chordProblem", () => {
+  it("投稿欄の操作は修飾キーなしを拒否する", () => {
+    expect(chordProblem("g", "compose")).toBe("needs-modifier");
+    expect(chordProblem("shift+g", "compose")).toBe("needs-modifier");
+    expect(chordProblem("ctrl+g", "compose")).toBeNull();
+  });
+
+  it("ノートとユーザーの操作は、修飾キーなしでもよい", () => {
+    expect(chordProblem("g", "note")).toBeNull();
+    expect(chordProblem("g", "user")).toBeNull();
+  });
+
+  it("予約済みのキーは、どの種類でも拒否する", () => {
+    expect(chordProblem("ctrl+c", "note")).toBe("edit-reserved");
+    expect(chordProblem("ctrl+c", "compose")).toBe("edit-reserved");
+    expect(chordProblem("ctrl+Enter", "user")).toBe("edit-reserved");
+  });
+});
+
+describe("isTyping", () => {
+  it("入力要素は true、それ以外と null は false", () => {
+    expect(isTyping(document.createElement("input"))).toBe(true);
+    expect(isTyping(document.createElement("textarea"))).toBe(true);
+    expect(isTyping(document.createElement("select"))).toBe(true);
+    expect(isTyping(document.createElement("div"))).toBe(false);
+    expect(isTyping(null)).toBe(false);
+  });
+});
+
+describe("buildKeymap のプラグインの操作", () => {
+  const overrides = { "plugin:p/a": "ctrl+k", "plugin:q/b": "ctrl+l" };
+
+  it("生きているプラグインの操作だけを含める", () => {
+    const m = buildKeymap(overrides, new Set(["plugin:p/a"]));
+    expect(m.get("ctrl+k")).toBe("plugin:p/a");
+    expect(m.has("ctrl+l")).toBe(false);
+  });
+
+  it("生きている集合を渡さなければ、プラグインの操作は含まれない", () => {
+    expect(buildKeymap(overrides).has("ctrl+k")).toBe(false);
+  });
+
+  it("組み込みの操作はそのまま残る", () => {
+    expect(buildKeymap(overrides, new Set(["plugin:p/a"])).get("j")).toBe("note.next");
+  });
+
+  it("同じキーが衝突したら、プラグインの操作が後勝ち", () => {
+    const m = buildKeymap({ "plugin:p/a": "j" }, new Set(["plugin:p/a"]));
+    expect(m.get("j")).toBe("plugin:p/a");
   });
 });
