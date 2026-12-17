@@ -126,6 +126,38 @@ describe("KeysSection のプラグインの操作(Issue #559)", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("無効なプラグインの保存済みのキーとも、重複を拒否する", async () => {
+    app.ui = { ...app.ui, keymap: { "plugin:off/x": "ctrl+k" } };
+    const save = vi.spyOn(app, "setKeymap").mockResolvedValue();
+    const r = render(KeysSection);
+    await assign(rowOf(r, "P: Note one"), "k", { ctrlKey: true });
+    await waitFor(() => expect(r.getByText(t("settings_keys_conflict", { label: "Off: Hidden" }))).toBeTruthy());
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("削除したプラグインの保存済みのキーとも、重複を拒否する(ID で示す)", async () => {
+    app.ui = { ...app.ui, keymap: { "plugin:gone/z": "ctrl+l" } };
+    const save = vi.spyOn(app, "setKeymap").mockResolvedValue();
+    const r = render(KeysSection);
+    await assign(rowOf(r, "P: Note one"), "l", { ctrlKey: true });
+    await waitFor(() => expect(r.getByText(t("settings_keys_conflict", { label: "gone/z" }))).toBeTruthy());
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("「すべて既定に戻す」は、見えない(無効なプラグインの)割り当てを残す", async () => {
+    app.ui = { ...app.ui, keymap: { "plugin:off/x": "ctrl+k", "note.next": "w" } };
+    const save = vi.spyOn(app, "setKeymap").mockResolvedValue();
+    const r = render(KeysSection);
+    await fireEvent.click(r.getByRole("button", { name: t("settings_keys_reset_all") }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ "plugin:off/x": "ctrl+k" }));
+  });
+
+  it("見える割り当てが無ければ、「すべて既定に戻す」は押せない", () => {
+    app.ui = { ...app.ui, keymap: { "plugin:off/x": "ctrl+k" } };
+    const r = render(KeysSection);
+    expect((r.getByRole("button", { name: t("settings_keys_reset_all") }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("組み込みの操作の割り当ては、今までどおり動く", async () => {
     const save = vi.spyOn(app, "setKeymap").mockResolvedValue();
     const r = render(KeysSection);

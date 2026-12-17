@@ -1291,6 +1291,16 @@ describe("プラグインの操作(Issue #559)", () => {
       );
     });
 
+    it("アカウントが未選択なら、実行せずに通知する", async () => {
+      app.accounts = [];
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      await fireEvent.keyDown(getByTestId("compose-textarea"), { key: "k", ctrlKey: true });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+      expect(plugins.notice?.error).toBe(true);
+      expect(plugins.notice?.text).toBe(t("compose_plugin_no_account"));
+    });
+
     it("割り当てていないキーや、修飾キーなしのキーでは実行しない", async () => {
       app.ui = { ...app.ui, keymap: { "plugin:p/a": "k" } }; // 修飾キーなしの割り当て(保存済みの不正な値)
       mockRun(Promise.resolve({ message: null, compose: null }));

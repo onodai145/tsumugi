@@ -64,6 +64,8 @@
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || profileState.status !== "ready") return;
+      // 確認・通報などのダイアログがプロフィールの上に開いている間は動かさない(aria-modal が自分の分より多い。Issue #570 と同じ考え方)。
+      if (document.querySelectorAll('[aria-modal="true"]').length > 1) return;
       const chord = eventToChord(e);
       if (isTyping(document.activeElement) && !hasModifier(chord)) return; // 入力を奪わない
       const item = pluginKeyItem(chord, app.ui.keymap ?? {}, "user");

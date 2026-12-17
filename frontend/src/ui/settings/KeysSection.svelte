@@ -7,12 +7,14 @@
     effectiveChord,
     eventToChord,
     isModifierOnly,
+    isPluginAction,
+    parsePluginAction,
     pluginAction,
     prettyChord,
     type KeyAction,
     type PluginKind,
   } from "../../lib/keymap";
-  import { livePluginItems } from "../../lib/plugins.svelte";
+  import { livePluginItems, plugins } from "../../lib/plugins.svelte";
   import { Button } from "$lib/components/ui/button";
 
   /// 一覧の 1 行。`on` はプラグインの操作の対象の種類(組み込みの操作は null)。
@@ -46,6 +48,26 @@
       };
     }),
   );
+
+  // 一覧に出ない(無効・削除したプラグインの)保存済みの割り当て。残すが、重複の確認には含める。
+  function hiddenLabel(action: string): string {
+    const p = parsePluginAction(action);
+    if (!p) return action;
+    const plugin = plugins.list.find((x) => x.id === p.pluginId);
+    const a = plugin?.actions.find((x) => x.id === p.actionId);
+    return plugin && a
+      ? t("settings_keys_plugin_label", { plugin: plugin.name, action: a.label })
+      : `${p.pluginId}/${p.actionId}`;
+  }
+  const hiddenPluginRows = $derived<Row[]>(
+    Object.entries(overrides).flatMap(([name, chord]) =>
+      isPluginAction(name) && !pluginRows.some((r) => r.action === name)
+        ? [{ action: name, label: hiddenLabel(name), chord, custom: true, on: null } satisfies Row]
+        : [],
+    ),
+  );
+  // 「すべて既定に戻す」で戻せる(一覧に見えている)割り当てがあるか。
+  const hasVisibleCustom = $derived(builtinRows.some((r) => r.custom) || pluginRows.some((r) => r.custom));
 
   // 追加で固定の操作（キーマップ外・変更不可）
   const fixed = $derived<{ combo: string; desc: string }[]>([
@@ -95,7 +117,9 @@
       }
     }
     // 重複チェック（他アクションの実効キーと衝突しないか）
-    const conflict = [...builtinRows, ...pluginRows].find((r) => r.action !== row.action && r.chord === chord);
+    const conflict = [...builtinRows, ...pluginRows, ...hiddenPluginRows].find(
+      (r) => r.action !== row.action && r.chord === chord,
+    );
     if (conflict) {
       err = t("settings_keys_conflict", { label: conflict.label });
       return;
@@ -114,7 +138,8 @@
     await save(next);
   }
   async function resetAll() {
-    await save({});
+    // 見えない(無効・削除したプラグインの)割り当ては残す。再び有効にしたとき、元のキーで動く。
+    await save(Object.fromEntries(hiddenPluginRows.flatMap((r) => (r.chord ? [[r.action, r.chord]] : []))));
   }
 
   async function save(next: Record<string, string>) {
@@ -132,7 +157,7 @@
 
 <div id="field-keys-bindings" class="mb-2 flex items-center justify-between">
   <h3 class="m-0 text-base font-semibold">{t("settings_section_keys")}</h3>
-  <Button type="button" variant="outline" size="xs" disabled={busy || Object.keys(overrides).length === 0} onclick={resetAll}>
+  <Button type="button" variant="outline" size="xs" disabled={busy || !hasVisibleCustom} onclick={resetAll}>
     {t("settings_keys_reset_all")}
   </Button>
 </div>

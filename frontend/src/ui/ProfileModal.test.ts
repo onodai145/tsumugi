@@ -952,6 +952,20 @@ describe("ProfileModal のプラグインの操作(Issue #559)", () => {
       );
     });
 
+    it("プロフィールの上に別のダイアログ(aria-modal)が開いている間は実行しない", async () => {
+      withPlugin();
+      await open();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+      try {
+        await fireEvent.keyDown(window, { key: "g" });
+        expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+      } finally {
+        dialog.remove();
+      }
+    });
+
     it("ノートの操作のキーでは実行しない", async () => {
       withPlugin();
       await open();

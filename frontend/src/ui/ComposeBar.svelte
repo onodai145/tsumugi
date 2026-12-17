@@ -166,7 +166,10 @@
 
   async function runComposePlugin(item: PluginMenuItem) {
     showPluginMenu = false;
-    if (!accountId) return;
+    if (!accountId) {
+      notify(t("compose_plugin_no_account"), true);
+      return;
+    }
     const before = composeSnapshot();
     const result = await runPlugin(accountId, item, { type: "compose", text, cw: useCw ? cw : "" });
     const next = result?.compose;
