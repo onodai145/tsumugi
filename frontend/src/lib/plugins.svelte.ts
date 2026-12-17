@@ -8,6 +8,7 @@ import {
   type PluginRunResult,
   type PluginTarget,
 } from "./ipc";
+import { pluginAction, type PluginKeyAction, type PluginKind } from "./keymap";
 
 export interface PluginMenuItem {
   /// `プラグインID/操作ID`
@@ -55,6 +56,32 @@ export function actionsFor(on: PluginTarget["type"]): PluginMenuItem[] {
           pluginName: p.name,
         })),
     );
+}
+
+export type LivePluginItem = PluginMenuItem & { on: PluginKind };
+
+const KINDS: PluginKind[] = ["note", "user", "compose"];
+
+/// 今動かせるプラグインの操作(全体スイッチがオン、プラグインが有効で問題なし)。キーの割り当ての行とキーマップの元。
+export function livePluginItems(): LivePluginItem[] {
+  return KINDS.flatMap((on) => actionsFor(on).map((i) => ({ ...i, on })));
+}
+
+export function livePluginActions(): Set<PluginKeyAction> {
+  return new Set(livePluginItems().map((i) => pluginAction(i.pluginId, i.actionId)));
+}
+
+/// このキーが割り当てられている、`on` 種類の操作。
+export function pluginKeyItem(
+  chord: string,
+  overrides: Record<string, string>,
+  on: PluginKind,
+): PluginMenuItem | null {
+  return actionsFor(on).find((i) => overrides[pluginAction(i.pluginId, i.actionId)] === chord) ?? null;
+}
+
+export function findPluginAction(pluginId: string, actionId: string): LivePluginItem | null {
+  return livePluginItems().find((i) => i.pluginId === pluginId && i.actionId === actionId) ?? null;
 }
 
 export function isRunning(key: string): boolean {
