@@ -91,12 +91,13 @@ QuickJS を `wasm32-wasip1` にしたものを**ゲスト**とし、アプリ側
 
 - ゲストは、CI の 1 つのジョブ(Linux)でビルドし、成果物として保存する。他のジョブ(`cargo test`、clippy、Android のビルド)とリリースは、それをダウンロードして、`src-tauri/plugin-guest/dist/guest.wasm`(git の管理外)に置く。バイナリはコミットしない
 - 本体の `build.rs` が、ファイルを `include_bytes!` で読む。無ければ、作り方(スクリプトと必要な道具)を言って止まる
-- 手元の開発は、`scripts/build-plugin-guest.sh` で初回に約 30 秒かけて作る。wasm32 を出せる clang と、rustup のターゲット `wasm32-wasip1` が要る。macOS の標準の clang は wasm32 を出せない見込みで、Windows とあわせて**未確認**(Homebrew の LLVM などが要りうる)
-- AUR のソースビルド(`tsumugi`、`tsumugi-git`)は、`makedepends` に clang と wasm32 のターゲットが要る
+- ゲストの C(QuickJS)は、**wasi-sdk 24.0** の clang と wasi-libc でビルドする。システムの clang は要らない。`rquickjs-sys` 0.15.0 は、環境変数 `WASI_SDK` が無いと、wasi-sdk を GitHub から `curl` で取得して**検証せずに**使う(ゲストの試作が「設定なしで通った」のはこのため)。配布物に入る道具なので、これには任せず、`scripts/build-plugin-guest.sh` が版(24.0)と SHA-256 を固定して取得・検証し、`WASI_SDK` に渡す。ハッシュを固定するのは Linux と macOS(x86_64、arm64)。Windows は、自分で入れた wasi-sdk 24.0 を `WASI_SDK` に渡す(ハッシュは未固定、ビルドは未確認)
+- 手元の開発は、`scripts/build-plugin-guest.sh` で初回に作る(wasi-sdk の取得は約 110〜120 MB、ゲストのビルドは約 30 秒)。必要な道具は `curl`、`tar`、rustup のターゲット `wasm32-wasip1`。macOS と Windows での実行は未確認
+- AUR のソースビルド(`tsumugi`、`tsumugi-git`)は、ビルド中の取得が望ましくない。wasi-sdk を `source` にチェックサム付きで足す形にするのが筋だが、扱いは**未確定**(リリース前に決める)
 - wasm の SHA-256 を、リリースのビルドのログに残す
 - ゲストのビルドの再現性(同じソースから同じバイト列になるか)は未確認。コミットしないので必須ではないが、確かめて分かったことは spec に追記する
 - 副産物として、本体の crate から `rquickjs` を外せる。Android の `bindgen` の指定(`BINDGEN_EXTRA_CLANG_ARGS_<target>`、CI の該当ステップ)が不要になる(llama.cpp 側は別。CLAUDE.md は QuickJS の部分だけ直す)。`rust-alloc` / `allocator` を有効にしてはいけない、という注意は、ゲストの crate に移す
-- ライセンス: `wasmi` は `cargo-about` が拾う。ゲストの中身(QuickJS-NG と wasi-libc)はバイナリに入るので、`licenses/supplement.json` に手で足す。wasi-libc の本文と条件は**未調査**
+- ライセンス: `wasmi` は `cargo-about` が拾う。ゲストの中身(QuickJS-NG、`rquickjs`、wasi-libc)はバイナリに入るので、`licenses/supplement.json` の `components` に手で足す。wasi-sdk のアーカイブには wasi-libc のライセンス本文が入っていないので、wasi-libc のリポジトリ(wasi-sdk 24 が指すコミット)から取る。本文と条件は計画で調べる
 
 ## テスト
 
@@ -121,5 +122,6 @@ QuickJS を `wasm32-wasip1` にしたものを**ゲスト**とし、アプリ側
 - **Android の armv7**: wasmi は `cargo check` が通っただけで、実行は未確認。速度は未測定
 - **アプリのサイズ**: ゲストが約 846 KB 増える
 - **開発の手間**: 全開発者がゲストを作る(または CI の成果物を取る)必要がある。macOS と Windows での手順は未確認
+- **ビルドの道具の信頼**: wasi-sdk(clang と wasi-libc)がゲストの中身を決める。版とハッシュを固定して検証するが、ハッシュは公式の配布元から自分で取得して計算したもので(公式のチェックサムは見当たらなかった)、初回の取得を信頼している
 - ゲストの QuickJS は、上流の修正を取り込むたびに、ゲストの再ビルドが要る。いまと同じく、`rquickjs` のリリースを待つ形のまま
 - 同じプロセス内の分離であり、wasmi の欠陥と境界の実装ミスへの歯止めは無い
