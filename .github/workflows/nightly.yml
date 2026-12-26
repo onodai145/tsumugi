@@ -108,7 +108,7 @@ jobs:
   # ファイル名だけ NIGHTLY_TAG ベースに、releaseCommitish/prerelease/releaseDraftを
   # nightly向けに変えている。
   build:
-    needs: [check, cleanup, release]
+    needs: [check, cleanup, release, plugin-guest]
     if: needs.check.outputs.should_run == 'true'
     strategy:
       fail-fast: false
@@ -127,6 +127,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
 
       # Windows の既定の CARGO_HOME だと、llama-cpp-rs の git 依存のサブモジュール（llama.cpp、最長 195 文字の
       # パス）のチェックアウトが MAX_PATH（260）を超えて失敗する（Issue #603）。短いパスへ移す（release.yml と同じ）。
@@ -222,12 +223,13 @@ jobs:
   # release.ymlのandroidジョブと同じビルド・署名手順。ファイル名とtag_name/
   # target_commitish/prerelease/draftのみnightly向けに変えている。
   android:
-    needs: [check, cleanup, release]
+    needs: [check, cleanup, release, plugin-guest]
     if: needs.check.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     environment: "Android Build"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
 
       - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v4
         with:
@@ -319,11 +321,6 @@ jobs:
           # 無いと SDK 内で最新の NDK を使う。リンク先(r27c)と別の版でコンパイルすると、端末の起動時にクラッシュする。
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
-          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           # llama.cpp は、指定が無いと API 28 でコンパイルされる。アプリの minSdk(26)に揃える。
           ANDROID_PLATFORM: android-26
         run: cargo tauri android build
@@ -333,11 +330,6 @@ jobs:
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
-          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           ANDROID_PLATFORM: android-26
         run: cargo tauri android build --split-per-abi
 
@@ -391,3 +383,7 @@ jobs:
             tsumugi-${{ env.NIGHTLY_TAG }}-android-armeabi-v7a.apk
             tsumugi-${{ env.NIGHTLY_TAG }}-android-x86.apk
             tsumugi-${{ env.NIGHTLY_TAG }}-android-x86_64.apk
+
+  # プラグインのゲスト(wasm、Issue #559)。Rust をビルドするジョブが成果物を使う。
+  plugin-guest:
+    uses: ./.github/workflows/plugin-guest.yml

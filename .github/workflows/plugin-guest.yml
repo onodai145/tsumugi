@@ -1,0 +1,37 @@
+name: plugin-guest
+
+# プラグインのゲスト(wasm、Issue #559)をビルドして、成果物 `plugin-guest` に置く。
+# 他のワークフローが `uses: ./.github/workflows/plugin-guest.yml` で呼び、成果物を使うジョブは
+# `./.github/actions/fetch-plugin-guest` で取り出す。バイナリはリポジトリに置かない。
+# wasi-sdk の版とハッシュは scripts/build-plugin-guest.sh が固定して検証する。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      # dtolnay/rust-toolchain@stable is an intentionally moving branch that always
+      # resolves the current stable Rust release, so it is left unpinned by design.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - name: Build the guest
+        run: scripts/build-plugin-guest.sh
+
+      - name: Show the hash
+        run: sha256sum src-tauri/plugin-guest/dist/guest.wasm | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plugin-guest
+          path: src-tauri/plugin-guest/dist/guest.wasm
+          if-no-files-found: error
+          retention-days: 7
