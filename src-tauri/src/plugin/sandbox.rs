@@ -624,4 +624,53 @@ mod tests {
         );
         assert!(sandbox.slices > 1);
     }
+
+    /// 悪意のあるゲストを想定する: ポインタと長さは信用せず、ホストは落ちずにその呼び出しを失敗にする。
+    #[test]
+    fn hostile_pointers_and_lengths_fail_the_call_without_hurting_the_host() {
+        let cases: [(i32, i32, i32, i32); 5] = [
+            (-16, 64, 0, 0),     // 末尾の外(0xFFFFFFF0)
+            (0, i32::MAX, 0, 0), // 巨大な長さ
+            (0, -1, 0, 0),       // 0xFFFFFFFF
+            (65_500, 100, 0, 0), // メモリ(1 ページ = 65536)をまたぐ
+            (0, 4, -8, 100),     // 引数の 2 つ目が範囲外
+        ];
+        for (a, b, c, d) in cases {
+            let (mut sandbox, mut budget) = wat_sandbox(Limits::default());
+            let r = sandbox.call::<(i32, i32, i32, i32), i32>("api", (a, b, c, d), &mut budget);
+            assert_eq!(r, Err(RunError::Panicked), "{a} {b} {c} {d}");
+            assert!(sandbox.take_calls().is_empty(), "{a} {b} {c} {d}");
+        }
+        let (mut sandbox, mut budget) = wat_sandbox(Limits::default());
+        assert_eq!(
+            sandbox.call::<(i32, i32), i32>("get", (-16, 64), &mut budget),
+            Err(RunError::Panicked)
+        );
+        // 応答の書き込み先が範囲外のときも、同じ(trap のあとのインスタンスは使い回さず、作り直す)。
+        let (mut sandbox, mut budget) = wat_sandbox(Limits::default());
+        let n = sandbox
+            .call::<(i32, i32), i32>("get", (0, 0), &mut budget)
+            .unwrap();
+        assert!(n > 0);
+        assert_eq!(
+            sandbox.call::<i32, ()>("reply", -16, &mut budget),
+            Err(RunError::Panicked)
+        );
+    }
+
+    #[test]
+    fn a_trap_in_the_guest_is_a_panicked_run_and_the_next_run_works() {
+        let (mut sandbox, mut budget) = wat_sandbox(Limits::default());
+        assert_eq!(
+            sandbox.call::<(), ()>("boom", (), &mut budget),
+            Err(RunError::Panicked)
+        );
+        let (mut next, mut budget) = rig(Limits::default());
+        next.init(&action("return {}"), &Limits::default(), &mut budget)
+            .unwrap();
+        assert_eq!(
+            next.start("a", "{}", &mut budget),
+            Ok(Outcome::Done("{}".into()))
+        );
+    }
 }

@@ -404,4 +404,97 @@ mod tests {
         assert_eq!(r, Err(RunError::Cancelled));
         assert!(host.calls.lock().unwrap().is_empty());
     }
+
+    /// ゲストの中の名前が、スクリプトから見えない。
+    #[tokio::test]
+    async fn the_guest_internals_are_not_reachable_from_the_script() {
+        let r = run("return { message: ['__begin','__get','__set','settle','run','alloc','memory','WebAssembly','Module'].filter(n => typeof globalThis[n] !== 'undefined').join(',') }").await;
+        assert_eq!(r.unwrap(), r#"{"message":""}"#);
+    }
+
+    /// 1 回目に代入したものが、2 回目に見えない(実行ごとに、ゲストを作り直す)。
+    #[tokio::test]
+    async fn runs_do_not_share_state() {
+        run("globalThis.leaked = 1; return {}").await.unwrap();
+        assert_eq!(
+            run("return { message: typeof globalThis.leaked }")
+                .await
+                .unwrap(),
+            r#"{"message":"undefined"}"#
+        );
+    }
+
+    /// 上流が「アプリ全体を落とす」と書いた入力。ゲストの中なら、1 回の失敗か成功で済み、次の実行が動く。
+    #[tokio::test]
+    async fn an_input_that_aborts_native_quickjs_does_not_hurt_the_host() {
+        let r = run("Error.stackTraceLimit = {}; Error.stackTraceLimit = 10; return {}").await;
+        eprintln!("stackTraceLimit input: {r:?}");
+        assert_eq!(run("return {}").await.unwrap(), "{}");
+    }
+
+    /// 日本語と絵文字(UTF-8 の複数バイト、サロゲートペア)が、コード、保存領域、戻り値で壊れない。
+    #[tokio::test]
+    async fn non_ascii_text_survives_the_boundary() {
+        // コードの中の文字は、実行時には本物の UTF-8(Rust のエスケープで書いて、直書きを避ける)。
+        let literal = "\u{65e5}\u{672c}\u{8a9e}\u{1f600}";
+        let code = action(&format!(
+            "await tsumugi.storage.set('k', '{literal}'); \
+             return {{ message: await tsumugi.storage.get('k'), units: '\\ud83d\\ude00'.length }}"
+        ));
+        let (r, _) = run_code(code, Limits::default()).await;
+        assert_eq!(
+            r.unwrap(),
+            format!(r#"{{"message":"{literal}","units":2}}"#)
+        );
+    }
+
+    struct BigHost;
+
+    impl Host for BigHost {
+        fn api(&self, _endpoint: String, _params: String) -> HostFuture {
+            Box::pin(async { format!(r#"{{"ok":"{}"}}"#, "x".repeat(1024 * 1024)) })
+        }
+        fn storage_get(&self, _key: String) -> String {
+            r#"{"ok":null}"#.into()
+        }
+        fn storage_set(&self, _key: String, _value: String) -> String {
+            r#"{"ok":null}"#.into()
+        }
+    }
+
+    /// `MAX_RESPONSE_BYTES`(1 MiB)いっぱいの応答が、ゲストの境界を越える。
+    #[tokio::test]
+    async fn a_one_mebibyte_reply_crosses_the_boundary() {
+        let r = execute(
+            action("const r = await tsumugi.api('x'); return { message: String(r.length) }"),
+            "a".into(),
+            "{}".into(),
+            Arc::new(BigHost),
+            Limits::default(),
+            Cancel::default(),
+        )
+        .await;
+        assert_eq!(r.unwrap(), r#"{"message":"1048576"}"#);
+    }
+
+    /// 速度の回帰の検知用。測った値の 10 倍以上の余裕を持たせる。
+    #[tokio::test]
+    async fn startup_and_json_work_stay_within_a_loose_budget() {
+        let t = std::time::Instant::now();
+        run("return {}").await.unwrap();
+        assert!(
+            t.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            t.elapsed()
+        );
+        let t = std::time::Instant::now();
+        run("const a = []; for (let i = 0; i < 200; i++) a.push({ id: 'n' + i, text: 'x'.repeat(50), n: i }); return { message: String(JSON.parse(JSON.stringify(a)).length) }")
+            .await
+            .unwrap();
+        assert!(
+            t.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            t.elapsed()
+        );
+    }
 }
