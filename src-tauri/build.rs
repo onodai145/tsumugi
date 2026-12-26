@@ -33,7 +33,20 @@ fn watch_git_head() {
     }
 }
 
+/// プラグインのゲスト(wasm、Issue #559)が無いと、`include_bytes!` が分かりにくい失敗になる。作り方を言って止める。
+fn check_plugin_guest() {
+    let path = "plugin-guest/dist/guest.wasm";
+    if !std::path::Path::new(path).exists() {
+        panic!(
+            "{path} がありません。`scripts/build-plugin-guest.sh` で作るか、CI の成果物 `plugin-guest` を置いてください \
+             (docs/superpowers/specs/2026-12-26-issue-559-plugin-wasm-isolation-design.md)"
+        );
+    }
+    println!("cargo:rerun-if-changed={path}");
+}
+
 fn main() {
+    check_plugin_guest();
     println!("cargo:rerun-if-changed=llama_target.rs");
     println!("cargo:rustc-check-cfg=cfg(llama_target)");
     let feature = std::env::var_os("CARGO_FEATURE_LOCAL_TRANSLATE").is_some();
