@@ -752,7 +752,6 @@ jobs:
 
   # プラグインのゲスト(wasm、Issue #559)。Rust をビルドするジョブが成果物を使う。
   plugin-guest:
-    needs: changes
-    # ドキュメントだけの変更では動かさない。依存のジョブは、これが skipped でも動く(各ジョブの if を見る)。
-    if: needs.changes.outputs.code == 'true'
+    # `plugin-guest / build` は必須チェックにする(Issue #559)。ジョブごと止めるとチェックが報告されず、
+    # マージがブロックされるので、ドキュメントだけの変更でも動かす(冒頭の changes の説明と同じ理由)。
     uses: ./.github/workflows/plugin-guest.yml
