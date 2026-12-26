@@ -5,7 +5,6 @@
     "toml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/toml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" }
   },
   "rustTextOverrides": {
-    "https://github.com/DelSkayn/rquickjs.git": ["licenses/overrides/DelSkayn-rquickjs-LICENSE.txt"],
     "https://github.com/DoumanAsh/clipboard-win": ["licenses/overrides/DoumanAsh-clipboard-win-LICENSE.txt"],
     "https://github.com/OpenByteDev/dlopen2": ["licenses/overrides/OpenByteDev-dlopen2-LICENSE.txt"],
     "https://github.com/SeaQL/sea-query": ["licenses/overrides/SeaQL-sea-query-LICENSE-APACHE.txt", "licenses/overrides/SeaQL-sea-query-LICENSE-MIT.txt"],
@@ -52,6 +51,8 @@
     { "name": "Wayland protocol definitions", "license": "MIT", "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols", "files": ["licenses/texts/wayland-protocols-COPYING.txt"] },
     { "name": "SQLite", "license": "Public Domain", "url": "https://www.sqlite.org/", "files": ["licenses/texts/sqlite.txt"] },
     { "name": "libc++ (Android)", "license": "Apache-2.0 WITH LLVM-exception", "url": "https://libcxx.llvm.org/", "files": ["licenses/texts/Apache-2.0-with-LLVM-exception.txt"] },
-    { "name": "QuickJS-NG (rquickjs)", "license": "MIT", "url": "https://github.com/quickjs-ng/quickjs", "files": ["licenses/texts/quickjs-ng-LICENSE.txt"] }
+    { "name": "QuickJS-NG (rquickjs)", "license": "MIT", "url": "https://github.com/quickjs-ng/quickjs", "files": ["licenses/texts/quickjs-ng-LICENSE.txt"] },
+    { "name": "rquickjs (plugin guest)", "license": "MIT", "url": "https://github.com/DelSkayn/rquickjs", "files": ["licenses/overrides/DelSkayn-rquickjs-LICENSE.txt"] },
+    { "name": "wasi-libc (plugin guest)", "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (musl: MIT, cloudlibc: BSD-2-Clause, dlmalloc: CC0)", "url": "https://github.com/WebAssembly/wasi-libc", "files": ["licenses/texts/wasi-libc-LICENSE.txt", "licenses/texts/wasi-libc-LICENSE-MIT.txt", "licenses/texts/wasi-libc-LICENSE-APACHE-LLVM.txt", "licenses/texts/wasi-libc-musl-COPYRIGHT.txt", "licenses/texts/wasi-libc-cloudlibc-LICENSE.txt"] }
   ]
 }

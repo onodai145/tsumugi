@@ -50,7 +50,7 @@ QuickJS を `wasm32-wasip1` にしたものを**ゲスト**とし、アプリ側
 
 ### WASI
 
-ゲストが必要とする 9 個(`environ_get`、`environ_sizes_get`、`clock_time_get`、`fd_close`、`fd_fdstat_get`、`fd_seek`、`fd_write`、`proc_exit`、`random_get`)だけを、ホストが自前で実装する。
+ゲストが必要とする 10 個(`environ_get`、`environ_sizes_get`、`clock_time_get`、`fd_close`、`fd_fdstat_get`、`fd_seek`、`fd_write`、`proc_exit`、`random_get`、`sched_yield`)だけを、ホストが自前で実装する。
 
 - ファイル、ソケット、環境変数は渡さない。`fd_write` は捨てる。`environ_*` は空
 - 時刻(`clock_time_get`)と乱数(`random_get`)だけを実物にする
@@ -125,3 +125,18 @@ QuickJS を `wasm32-wasip1` にしたものを**ゲスト**とし、アプリ側
 - **ビルドの道具の信頼**: wasi-sdk(clang と wasi-libc)がゲストの中身を決める。版とハッシュを固定して検証するが、ハッシュは公式の配布元から自分で取得して計算したもので(公式のチェックサムは見当たらなかった)、初回の取得を信頼している
 - ゲストの QuickJS は、上流の修正を取り込むたびに、ゲストの再ビルドが要る。いまと同じく、`rquickjs` のリリースを待つ形のまま
 - 同じプロセス内の分離であり、wasmi の欠陥と境界の実装ミスへの歯止めは無い
+
+## 実装の結果
+
+実装で分かったこと(計画: `docs/superpowers/plans/2026-12-26-issue-559-plugin-wasm-isolation.md`)。
+
+- **WASI は 10 個。** 設計は 9 個だったが、ゲストは `sched_yield`(dlmalloc が使う)も要求した。`sandbox.rs` のテスト `the_guest_imports_only_the_expected_functions` が検出した。何もしない関数(0 を返す)として実装した。このテストは、ゲストの import が増えたら必ず落ちる
+- **ゲストの大きさ**は約 883 KB。同じ環境・同じパスで 2 回ビルドして、SHA-256 が一致した(`f9d020b5…`)。パスや OS が違うときの一致は未確認
+- **燃料の 1 単位**(`FUEL_SLICE` = 200 万)は、最適化したデバッグ版で約 6.8 ms。取り消しと時間の上限は、この間隔で確かめる(100 ms の上限に 15 単位)
+- **遅さ。** wasm の中の QuickJS は、ネイティブより桁違いに遅い(空ループ 1 回が約 0.28 µs、`push` 10 万回が約 85 ms、デバッグ版で測った)。スクリプトの時間の上限(5 秒)で動かせる計算量は、その分だけ減る。API 応答の整形程度のプラグインでは問題にならない(起動は数 ms、JSON 200 件の往復は数十 ms)。リリース版の速度と、Android(armv7 を含む)の速度は未測定
+- **デバッグ版の wasmi。** 最適化なしだと燃料の 1 単位が約 420 ms で、時間の上限の確認が粗くなる。`Cargo.toml` の `[profile.dev.package.wasmi*]` で、最適化(opt-level 3)と `debug-assertions` / `overflow-checks` の無効化をしている。後者で、さらに約 5 倍速くなる
+- **`Error.stackTraceLimit` の入力**(ネイティブの QuickJS では、上流の記述どおりならアプリ全体が落ちる)は、ゲストの中では `Ok` で終わり、次の実行も動いた。インスタンスを捨てるので、状態も残らない
+- **ホストとゲストの境界。** 範囲外、巨大、オーバーフローするポインタと長さは、いずれもその呼び出しの失敗(`Panicked`)になり、ホストは落ちず、API 呼び出しも登録されない。1 MiB の応答、日本語と絵文字(サロゲートペア)の往復も通る
+- **wasi-libc のライセンス。** wasi-sdk 24 のアーカイブには本文が無いので、wasi-sdk 24 が指すコミット(`b9ef79d7dbd4`)の `LICENSE`、`LICENSE-MIT`、`LICENSE-APACHE-LLVM`、musl の `COPYRIGHT`(MIT)、cloudlibc の `LICENSE`(BSD-2-Clause)を `licenses/texts/` に置いた。どれも許容的で、条件は通知の再掲。dlmalloc は CC0 で通知は要らない
+- **ゲストの Rust クレートの通知。** `cargo-about` は本体の `Cargo.lock` だけを見る。ゲストの実行時のクレートのうち、本体に名前が無いのは `rquickjs` 系だけで、`components` に足した。他は、別のバージョンで既に通知されている(同じ許容的ライセンス)。ゲストの `Cargo.lock` は走査していないので、ゲストだけにあるクレートが増えたら、手で足す
+- **CI は未確認。** `plugin-guest` ジョブ、成果物の受け渡し(upload-artifact v7 と download-artifact v8 の組み合わせ)、Windows と macOS のジョブ、Android のビルドは、push して初めて確かめられる
