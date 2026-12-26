@@ -32,9 +32,8 @@ cc = "1"
 
 [dependencies]
 serde_json = "1.0"
-# プラグイン(Issue #559)の実行エンジン。`parallel` / `rust-alloc` / `allocator` は有効にしない
-# (`rust-alloc` / `allocator` を有効にすると、メモリ上限が黙って効かなくなる)。
-rquickjs = { version = "=0.15.0", features = ["futures"] }
+# プラグインの実行(Issue #559)。QuickJS を wasm にしたゲストを動かす。純 Rust のインタープリタで、JIT が無い(Android でも動く)。
+wasmi = "=2.0.6"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.7", features = ["protocol-asset", "specta"] }
@@ -141,8 +140,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-# Android には rquickjs の生成済みバインディングが無いので、ビルド時に作る(libclang と NDK の sysroot が要る)。
-rquickjs = { version = "=0.15.0", features = ["futures", "bindgen"] }
+# プラグインのゲストへ渡す乱数(plugin/sandbox.rs)。デスクトップは別の節で入っている。
+getrandom = "0.3"
 android-native-keyring-store = "1.0.0"
 jni = "0.22"
 # rustls-platform-verifier の JNI 初期化に、tao が初期化済みの Application コンテキストを借りる(tls.rs)。
@@ -161,6 +160,7 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 gtk = "0.18"
 
 [dev-dependencies]
+wat = "1"
 # i18n_guard.rs がソースをトークンに分けて、日本語の直書きを探す(Issue #782)。
 proc-macro2 = "1"
 testcontainers-modules = { version = "0.15.0", features = ["mysql", "postgres"] }
@@ -177,3 +177,23 @@ tauri = { version = "2.12.7", features = ["test"] }
 # wsola は最適化しないと、デバッグ版で引き伸ばしが音声 1 秒あたり 100ms 以上かかる(最適化すると約 12ms、PC)。
 [profile.dev.package.wsola]
 opt-level = 3
+
+# wasmi は、最適化と debug_assert / オーバーフロー検査の無効化をしないと、デバッグ版でプラグインの実行が桁違いに遅い
+# (燃料 200 万の 1 単位が約 420ms、最適化だけで約 7ms、検査も切ると 空ループが約 5 倍速い)。
+# 取り消しと時間の上限の確認の間隔が伸び、テストも遅くなる。ゲストの wasm(QuickJS)はこの上で動く(Issue #559)。
+[profile.dev.package.wasmi]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+[profile.dev.package.wasmi_collections]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false

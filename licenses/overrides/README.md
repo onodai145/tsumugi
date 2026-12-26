@@ -6,6 +6,9 @@
 
 | ファイル | 取得元(コミット) |
 |---|---|
+| `bytecodealliance-wasm-tools-LICENSE-APACHE.txt` | https://github.com/bytecodealliance/wasm-tools (`e66235859a6e`) の直下(wasmparser。クレートにファイルが無い) |
+| `bytecodealliance-wasm-tools-LICENSE-Apache-2.0_WITH_LLVM-exception.txt` | https://github.com/bytecodealliance/wasm-tools (`e66235859a6e`) の直下 |
+| `bytecodealliance-wasm-tools-LICENSE-MIT.txt` | https://github.com/bytecodealliance/wasm-tools (`e66235859a6e`) の直下(著作権者の行は、上流のファイルに無い) |
 | `DoumanAsh-clipboard-win-LICENSE.txt` | https://github.com/DoumanAsh/clipboard-win (`3b27cf2bfd1a`) の直下 |
 | `OpenByteDev-dlopen2-LICENSE.txt` | https://github.com/OpenByteDev/dlopen2 (`cc80e4a0a90d`) の直下 |
 | `SeaQL-sea-query-LICENSE-APACHE.txt` | https://github.com/SeaQL/sea-query (`f4f75ea470ce`) の直下 |
@@ -36,7 +39,9 @@
 | `tauri-apps-plugins-workspace-LICENSE_MIT.txt` | https://github.com/tauri-apps/plugins-workspace (`07cc14f742fc`) の直下。npm の `@tauri-apps/plugin-*` は `LICENSE.spdx`(メタ情報)しか配布していない |
 | `MPL-2.0.txt` | https://www.mozilla.org/media/MPL/2.0/index.txt(`servo/stylo` は直下にファイルがない) |
 | `MIT-without-holder.txt` | MIT の許諾文から、著作権者の行を除いたもの |
-| `DelSkayn-rquickjs-LICENSE.txt` | https://github.com/DelSkayn/rquickjs (`65683b3eb73a`) の直下 |
+| `DelSkayn-rquickjs-LICENSE.txt` | https://github.com/DelSkayn/rquickjs (`65683b3eb73a`) の直下。プラグインのゲスト(`src-tauri/plugin-guest`)に入るので、`rustTextOverrides` ではなく `components` から参照する |
+| `wasmi-labs-wasmi-LICENSE-APACHE.txt` | https://github.com/wasmi-labs/wasmi (`73043945031c`) の直下(wasmi / wasmi_core / wasmi_ir / wasmi_collections。クレートにファイルが無い) |
+| `wasmi-labs-wasmi-LICENSE-MIT.txt` | https://github.com/wasmi-labs/wasmi (`73043945031c`) の直下 |
 
 `MIT-without-holder.txt` を使うもの(上流に、そのクレートの著作権者の行を持つ本文がない。クレートに `authors` があれば画面に併記される(`objc2` の多くのクレートにはない)):
 

@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   check:
+    needs: plugin-guest
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +34,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
 
       # Windows の既定の CARGO_HOME（C:\Users\<名前>\.cargo）だと、llama-cpp-rs の git 依存のサブモジュール
       # （llama.cpp、最長 195 文字のパスを含む）のチェックアウトが MAX_PATH（260）を超えて、`path too long` で失敗する
@@ -81,3 +83,7 @@ jobs:
           else
             cargo check --lib
           fi
+
+  # プラグインのゲスト(wasm、Issue #559)。Rust をビルドするジョブが成果物を使う。
+  plugin-guest:
+    uses: ./.github/workflows/plugin-guest.yml

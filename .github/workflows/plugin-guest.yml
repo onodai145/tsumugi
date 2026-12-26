@@ -1,0 +1,53 @@
+name: plugin-guest
+
+# プラグインのゲスト(wasm、Issue #559)をビルドして、成果物 `plugin-guest` に置く。
+# 他のワークフローが `uses: ./.github/workflows/plugin-guest.yml` で呼び、成果物を使うジョブは
+# `./.github/actions/fetch-plugin-guest` で取り出す。バイナリはリポジトリに置かない。
+# wasi-sdk の版とハッシュは scripts/build-plugin-guest.sh が固定して検証する。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      # 本体の clippy と同じ版に固定する(浮動の stable だと、新しい lint で無関係な PR が落ちる。Issue #707)。
+      - name: clippy の版を読む
+        id: toolchain
+        run: echo "version=$(cat src-tauri/clippy-toolchain)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.version }}
+          components: rustfmt, clippy
+          targets: wasm32-wasip1
+
+      - name: Build the guest
+        run: scripts/build-plugin-guest.sh
+
+      # ゲストの crate はワークスペースの外なので、本体の fmt と clippy には入らない。ビルドの後なので、wasi-sdk は取得済み。
+      - name: cargo fmt --check (guest)
+        run: cargo fmt --check --manifest-path src-tauri/plugin-guest/Cargo.toml
+
+      - name: cargo clippy (guest)
+        env:
+          WASI_SDK: ${{ github.workspace }}/src-tauri/plugin-guest/target/wasi-sdk-24.0
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/plugin-guest/target/cargo
+        run: cargo clippy --locked --manifest-path src-tauri/plugin-guest/Cargo.toml --target wasm32-wasip1 -- -D warnings
+
+      - name: Show the hash
+        run: sha256sum src-tauri/plugin-guest/dist/guest.wasm | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plugin-guest
+          path: src-tauri/plugin-guest/dist/guest.wasm
+          if-no-files-found: error
+          # リリースの失敗ジョブを、あとで「失敗したジョブだけ」再実行しても、成果物が残っているように長めにする(約 1 MB)。
+          retention-days: 30
