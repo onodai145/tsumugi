@@ -1,13 +1,15 @@
-//! QuickJS で 1 回分の操作を実行する(Issue #559)。権限は確かめない: すべて `Host` 側で確かめる。
+//! プラグインの 1 回分の操作を実行する(Issue #559)。権限は確かめない: すべて `Host` 側で確かめる。
+//! QuickJS は wasm のゲストの中で動く(`sandbox.rs`)。ここは、ゲストが登録したホストの API 呼び出しを
+//! 実行して結果を戻す、待ちの部分と、上限を持つ。
+//! 設計は `docs/superpowers/specs/2026-12-26-issue-559-plugin-wasm-isolation-design.md`。
 
-use rquickjs::function::Async;
-use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Function, Promise};
+use super::sandbox::{Budget, Outcome, Sandbox};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Notify;
 
 pub type HostFuture = Pin<Box<dyn Future<Output = String> + Send>>;
@@ -79,139 +81,16 @@ pub enum RunError {
     Cancelled,
     /// 実行待ちがいっぱい。
     Busy,
-    /// 実行スレッドが異常終了した。
+    /// 実行スレッドが異常終了した。ゲストが trap した場合も、この 1 回の失敗にする。
     Panicked,
 }
 
-#[derive(Default)]
-struct MeterState {
-    spent: Duration,
-    since: Option<Instant>,
-    stopped: Option<RunError>,
-}
-
-/// JS を実行している時間だけを数える。実行は future の `poll` の中でしか進まないので、
-/// `poll` にかかった時間を足せば、ホスト呼び出しの待ちが自然に除かれる。
-struct Meter {
-    state: Mutex<MeterState>,
-    limits: Limits,
-    started: Instant,
-    cancel: Cancel,
-    host: Arc<dyn Host>,
-}
-
-impl Meter {
-    /// QuickJS の割り込みハンドラ。一度 true を返したら、以後もずっと true(`try` で握りつぶせない)。
-    fn should_stop(&self) -> bool {
-        let mut s = self.state.lock().unwrap();
-        if s.stopped.is_some() {
-            return true;
-        }
-        let running = s.since.map(|t| t.elapsed()).unwrap_or_default();
-        s.stopped = if self.cancel.is_cancelled() {
-            Some(RunError::Cancelled)
-        } else if self.host.call_limit_hit() {
-            Some(RunError::ApiLimit)
-        } else if self.started.elapsed() > self.limits.total {
-            Some(RunError::TotalTimeout)
-        } else if s.spent + running > self.limits.script {
-            Some(RunError::ScriptTimeout)
-        } else {
-            None
-        };
-        s.stopped.is_some()
-    }
-
-    fn stopped(&self) -> Option<RunError> {
-        self.state.lock().unwrap().stopped.clone()
-    }
-}
-
-struct Metered<F> {
-    inner: Pin<Box<F>>,
-    meter: Arc<Meter>,
-}
-
-impl<F: Future> Future for Metered<F> {
-    type Output = F::Output;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        self.meter.state.lock().unwrap().since = Some(Instant::now());
-        let out = self.inner.as_mut().poll(cx);
-        let mut s = self.meter.state.lock().unwrap();
-        if let Some(t) = s.since.take() {
-            s.spent += t.elapsed();
-        }
-        out
-    }
-}
-
-/// スクリプトの失敗。メモリ超過は文言ではなく種類で見分ける(スクリプトが同じ文言を投げても区別する)。
-enum Thrown {
-    Memory,
-    Script(String),
-}
-
-/// 例外を失敗にする。QuickJS が上限で投げる `InternalError: out of memory` と、割り当ての失敗が
-/// メモリ超過。上限まで少しずつ確保すると、エラーオブジェクトを作れず `null` を投げることがある
-/// (実測。`throw null` と区別できないので、これもメモリ超過として扱う)。
-fn err(e: CaughtError<'_>) -> Thrown {
-    match &e {
-        CaughtError::Value(v) if v.is_null() => return Thrown::Memory,
-        CaughtError::Value(v) => {
-            if let Some(Ok(thrown)) = v.as_string().map(|s| s.to_string()) {
-                return Thrown::Script(thrown);
-            }
-        }
-        CaughtError::Error(rquickjs::Error::Allocation) => return Thrown::Memory,
-        CaughtError::Exception(x) => {
-            let name = x.as_object().get::<_, String>("name").unwrap_or_default();
-            if name == "InternalError" && x.message().as_deref() == Some("out of memory") {
-                return Thrown::Memory;
-            }
-        }
-        CaughtError::Error(_) => {}
-    }
-    Thrown::Script(e.to_string().lines().next().unwrap_or_default().to_string())
-}
-
-fn thrown_error(e: rquickjs::Error) -> Thrown {
-    match e {
-        rquickjs::Error::Allocation => Thrown::Memory,
-        e => Thrown::Script(e.to_string()),
-    }
-}
-
-/// スクリプトより先に評価する。ホスト関数を閉じ込めて `tsumugi` を作り、操作を実行する関数を返す。
-const PRELUDE: &str = r#"
-(() => {
-  const api = globalThis.__api, get = globalThis.__get, set = globalThis.__set;
-  delete globalThis.__api; delete globalThis.__get; delete globalThis.__set;
-  const stringify = JSON.stringify, parse = JSON.parse;
-  const actions = new Map();
-  const unwrap = (s) => { const r = parse(s); if ("err" in r) throw new Error(r.err); return r.ok; };
-  globalThis.tsumugi = Object.freeze({
-    action(id, handler) {
-      if (typeof handler !== "function") throw new TypeError("handler must be a function");
-      actions.set(String(id), handler);
-    },
-    api: async (endpoint, params) => unwrap(await api(String(endpoint), stringify(params ?? {}))),
-    storage: Object.freeze({
-      get: async (key) => unwrap(get(String(key))),
-      set: async (key, value) => { unwrap(set(String(key), stringify(value ?? null))); },
-    }),
-  });
-  return async (id, input) => {
-    const handler = actions.get(id);
-    if (!handler) throw new Error("action not registered: " + id);
-    const result = await handler(parse(input));
-    return stringify(result ?? {});
-  };
-})()
-"#;
-
 /// `code` を評価し、`action_id` の操作を `input`(JSON)で呼ぶ。戻り値は操作の結果の JSON。
-/// ランタイムは呼び出しのたびに作り直す。
+/// ゲスト(wasm のインスタンス)は呼び出しのたびに作り直す。
+///
+/// ゲストは、`tsumugi.api` の呼び出しを登録して Promise を返すだけで、結果を待たない。ここで、登録された
+/// 呼び出しを実行し、結果が届いた順にゲストへ戻して続きを動かす。操作が終わったあとも、`await` を忘れた
+/// 呼び出しは、最後まで実行する(回数は呼んだ時点で数えている)。
 pub async fn execute(
     code: String,
     action_id: String,
@@ -223,91 +102,46 @@ pub async fn execute(
     if cancel.is_cancelled() {
         return Err(RunError::Cancelled);
     }
-    let meter = Arc::new(Meter {
-        state: Mutex::new(MeterState::default()),
-        limits,
-        started: Instant::now(),
-        cancel: cancel.clone(),
-        host: host.clone(),
-    });
-    let fail = |e: Thrown| match (meter.stopped(), e) {
-        (Some(stop), _) => stop,
-        (None, Thrown::Memory) => RunError::Memory,
-        (None, Thrown::Script(e)) => RunError::Script(e),
-    };
-    let rt = AsyncRuntime::new().map_err(|e| fail(thrown_error(e)))?;
-    rt.set_memory_limit(limits.memory).await;
-    rt.set_max_stack_size(limits.stack).await;
-    let handler_meter = meter.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || handler_meter.should_stop())))
-        .await;
-    let context = AsyncContext::full(&rt)
-        .await
-        .map_err(|e| fail(thrown_error(e)))?;
-
-    let run = async {
-        let result = context
-            .async_with(async |ctx| -> Result<String, Thrown> {
-                let api_host = host.clone();
-                let api = Function::new(
-                    ctx.clone(),
-                    Async(move |endpoint: String, params: String| api_host.api(endpoint, params)),
-                )
-                .catch(&ctx)
-                .map_err(err)?;
-                let get_host = host.clone();
-                let get = Function::new(ctx.clone(), move |key: String| get_host.storage_get(key))
-                    .catch(&ctx)
-                    .map_err(err)?;
-                let set_host = host.clone();
-                let set = Function::new(ctx.clone(), move |key: String, value: String| {
-                    set_host.storage_set(key, value)
-                })
-                .catch(&ctx)
-                .map_err(err)?;
-                let globals = ctx.globals();
-                globals.set("__api", api).catch(&ctx).map_err(err)?;
-                globals.set("__get", get).catch(&ctx).map_err(err)?;
-                globals.set("__set", set).catch(&ctx).map_err(err)?;
-                let runner: Function = ctx.eval(PRELUDE).catch(&ctx).map_err(err)?;
-                ctx.eval::<(), _>(code.as_str()).catch(&ctx).map_err(err)?;
-                let promise: Promise = runner
-                    .call((action_id.as_str(), input.as_str()))
-                    .catch(&ctx)
-                    .map_err(err)?;
-                promise
-                    .into_future::<String>()
-                    .await
-                    .catch(&ctx)
-                    .map_err(err)
-            })
-            .await;
-        let result = match result {
-            Ok(r) => r,
-            Err(job) => Err(Thrown::Script(format!("{job:?}"))),
+    let mut budget = Budget::new(host.clone(), limits, cancel.clone());
+    let mut sandbox = Sandbox::new(host.clone(), &limits, &mut budget)?;
+    let mut outcome = sandbox.init(&code, &limits, &mut budget)?;
+    if outcome == Outcome::Running {
+        outcome = sandbox.start(&action_id, &input, &mut budget)?;
+    }
+    let mut pending = FuturesUnordered::new();
+    let mut finished: Option<Outcome> = None;
+    loop {
+        for (id, future) in sandbox.take_calls() {
+            pending.push(async move { (id, future.await) });
+        }
+        if finished.is_none() && outcome != Outcome::Running {
+            finished = Some(outcome.clone());
+        }
+        if finished.is_some() && pending.is_empty() {
+            break;
+        }
+        // 結果が届くのを待つ。届く物が無いとき(解決しない Promise)は、全体の上限まで待つ。
+        let remaining = limits.total.saturating_sub(budget.started.elapsed());
+        let next = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(RunError::Cancelled),
+            _ = tokio::time::sleep(remaining) => return Err(RunError::TotalTimeout),
+            next = pending.next(), if !pending.is_empty() => next,
         };
-        // `await` を忘れたホスト呼び出しも、最後まで実行する(操作が例外で終わっても。回数は呼んだ時点で数えている)。
-        let _ = rt.idle().await;
-        result
-    };
-    let metered = Metered {
-        inner: Box::pin(run),
-        meter: meter.clone(),
-    };
-    let outcome = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err(RunError::Cancelled),
-        r = metered => r,
-        _ = tokio::time::sleep(limits.total) => return Err(RunError::TotalTimeout),
-    };
+        let Some((id, reply)) = next else { continue };
+        let resolved = sandbox.resolve(id, &reply, &mut budget)?;
+        if finished.is_none() {
+            outcome = resolved;
+        }
+    }
     if host.call_limit_hit() {
         return Err(RunError::ApiLimit);
     }
-    // `idle` の間に上限に達した場合も、失敗にする。
-    match (outcome, meter.stopped()) {
-        (_, Some(stop)) => Err(stop),
-        (Ok(v), None) => Ok(v),
-        (Err(e), None) => Err(fail(e)),
+    match finished {
+        Some(Outcome::Done(json)) => Ok(json),
+        Some(Outcome::Script(message)) => Err(RunError::Script(message)),
+        Some(Outcome::Memory) => Err(RunError::Memory),
+        _ => Err(RunError::Panicked),
     }
 }
 

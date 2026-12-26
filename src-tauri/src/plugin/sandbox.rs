@@ -498,7 +498,7 @@ mod tests {
 
     fn wat_sandbox(limits: Limits) -> (Sandbox, Budget) {
         let shared = shared();
-        let module = Module::new(&shared.engine, &wat::parse_str(WAT).unwrap()).unwrap();
+        let module = Module::new(&shared.engine, wat::parse_str(WAT).unwrap()).unwrap();
         let host = fake();
         let mut budget = Budget::new(host.clone(), limits, Cancel::default());
         let sandbox = Sandbox::from_module(
