@@ -1,0 +1,25 @@
+[package]
+name = "tsumugi-plugin-guest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# プラグインのゲスト(Issue #559)。QuickJS を wasm32-wasip1 にしたもので、ホストは src-tauri/src/plugin/sandbox.rs。
+# 手順は scripts/build-plugin-guest.sh。ワークスペースの外(下の [workspace])に置いて、本体のビルドと分ける。
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# `rust-alloc` / `allocator` feature を有効にしない: QuickJS のメモリ上限が黙って効かなくなる
+# (engine.rs の memory_limit_is_enforced が検出する)。
+rquickjs = { version = "=0.15.0", features = ["futures"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# panic は abort(wasm の trap)にする。ホストは trap を RunError::Panicked にする。
+panic = "abort"
+strip = true
+
+[workspace]
