@@ -1233,6 +1233,93 @@ describe("プラグインの操作(Issue #559)", () => {
     return { ...r, area };
   }
 
+  describe("キーでの実行", () => {
+    beforeEach(() => {
+      app.ui = { ...app.ui, keymap: { "plugin:p/a": "ctrl+k" } };
+    });
+    afterEach(() => {
+      app.ui = { ...app.ui, keymap: {} };
+    });
+
+    it("入力中に、割り当てたキーで本文と CW を渡して実行する", async () => {
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+      await fireEvent.input(area, { target: { value: "before" } });
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true });
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith("run_plugin_action", {
+          accountId: "acc1",
+          pluginId: "p",
+          actionId: "a",
+          target: { type: "compose", text: "before", cw: "" },
+        }),
+      );
+    });
+
+    it("結果の本文で置き換える", async () => {
+      mockRun(Promise.resolve({ message: null, compose: { text: "after", cw: null } }));
+      const { getByTestId } = render(ComposeBar);
+      const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+      await fireEvent.input(area, { target: { value: "before" } });
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true });
+      await waitFor(() => expect(area.value).toBe("after"));
+    });
+
+    it("処理したキーは、ウィンドウ側へ伝えない", async () => {
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const onWindow = vi.fn();
+      window.addEventListener("keydown", onWindow);
+      try {
+        const { getByTestId } = render(ComposeBar);
+        const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+        await fireEvent.keyDown(area, { key: "k", ctrlKey: true });
+        expect(onWindow).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener("keydown", onWindow);
+      }
+    });
+
+    it("押しっぱなし(repeat)では繰り返さない(キーは処理済みにする)", async () => {
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true });
+      await fireEvent.keyDown(area, { key: "k", ctrlKey: true, repeat: true });
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "run_plugin_action")).toHaveLength(1),
+      );
+    });
+
+    it("アカウントが未選択なら、実行せずに通知する", async () => {
+      app.accounts = [];
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      await fireEvent.keyDown(getByTestId("compose-textarea"), { key: "k", ctrlKey: true });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+      expect(plugins.notice?.error).toBe(true);
+      expect(plugins.notice?.text).toBe(t("compose_plugin_no_account"));
+    });
+
+    it("割り当てていないキーや、修飾キーなしのキーでは実行しない", async () => {
+      app.ui = { ...app.ui, keymap: { "plugin:p/a": "k" } }; // 修飾キーなしの割り当て(保存済みの不正な値)
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      const area = getByTestId("compose-textarea") as HTMLTextAreaElement;
+      await fireEvent.keyDown(area, { key: "k" });
+      await fireEvent.keyDown(area, { key: "j", ctrlKey: true });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    });
+
+    it("無効なプラグインのキーでは実行しない", async () => {
+      plugins.list = [{ ...plugins.list[0], enabled: false }];
+      mockRun(Promise.resolve({ message: null, compose: null }));
+      const { getByTestId } = render(ComposeBar);
+      await fireEvent.keyDown(getByTestId("compose-textarea"), { key: "k", ctrlKey: true });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    });
+  });
+
   it("操作が無ければボタンを出さない", () => {
     plugins.list = [];
     const { queryByTestId } = render(ComposeBar);

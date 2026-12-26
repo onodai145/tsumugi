@@ -133,3 +133,123 @@ describe("App グローバルショートカットとモーダル(Issue #570)", 
     expect(run).toHaveBeenCalledWith("note.renote");
   });
 });
+
+const { plugins } = await import("./lib/plugins.svelte");
+
+describe("App のプラグインの操作のキー(Issue #559)", () => {
+  function press(target: EventTarget, key: string, init: KeyboardEventInit = {}) {
+    const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(ev);
+    return ev;
+  }
+
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [
+          { id: "a", on: "note", label: "A" },
+          { id: "b", on: "note", label: "B" },
+        ],
+      },
+    ];
+    app.ui = { ...app.ui, keymap: { "plugin:p/a": "ctrl+k", "plugin:p/b": "g" } };
+  });
+
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+    app.ui = { ...app.ui, keymap: {} };
+    document.querySelectorAll("input.test-input").forEach((e) => e.remove());
+  });
+
+  function focusedInput(): HTMLInputElement {
+    const input = document.createElement("input");
+    input.className = "test-input";
+    document.body.appendChild(input);
+    input.focus();
+    return input;
+  }
+
+  it("入力中でない: 割り当てたキーで実行される", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    press(document.body, "k", { ctrlKey: true });
+    expect(run).toHaveBeenCalledWith("plugin:p/a");
+  });
+
+  it("入力中: 修飾キー付きなら実行される", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    press(focusedInput(), "k", { ctrlKey: true });
+    expect(run).toHaveBeenCalledWith("plugin:p/a");
+  });
+
+  it("入力中: 修飾キーなしなら、入力を奪わず実行もしない", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const ev = press(focusedInput(), "g");
+    expect(run).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("入力中: 組み込みの操作は、修飾キー付きでも実行しない", () => {
+    app.ui = { ...app.ui, keymap: { "note.next": "ctrl+j" } };
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    press(focusedInput(), "j", { ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("無効なプラグインのキーは、実行せず、キーも飲み込まない", () => {
+    plugins.list = [{ ...plugins.list[0], enabled: false }];
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const ev = press(document.body, "k", { ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("キーの押しっぱなし(repeat)では、プラグインの操作を繰り返さない", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const first = press(document.body, "k", { ctrlKey: true });
+    const held = press(document.body, "k", { ctrlKey: true, repeat: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(first.defaultPrevented).toBe(true);
+    expect(held.defaultPrevented).toBe(true);
+  });
+
+  it("組み込みの操作は、押しっぱなしでも繰り返す(j で連続して進む)", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    press(document.body, "j");
+    press(document.body, "j", { repeat: true });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("すでに処理された(defaultPrevented の)キーは実行しない", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const input = focusedInput();
+    input.addEventListener("keydown", (e) => e.preventDefault());
+    press(input, "k", { ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("aria-modal のダイアログが表示されている間は、修飾キー付きでも実行しない", () => {
+    const run = vi.spyOn(app, "runKeyAction").mockImplementation(() => {});
+    render(App);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.appendChild(dialog);
+    try {
+      press(document.body, "k", { ctrlKey: true });
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+  });
+});

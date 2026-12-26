@@ -894,4 +894,107 @@ describe("ProfileModal のプラグインの操作(Issue #559)", () => {
     );
     expect(queryByText("Do it")).toBeNull();
   });
+
+  describe("キーでの実行", () => {
+    const withPlugin = () => {
+      plugins.enabled = true;
+      plugins.list = [
+        {
+          id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+          permissions: [], apiRead: [], apiWrite: [], problem: null,
+          actions: [
+            { id: "a", on: "user", label: "Do it" },
+            { id: "n", on: "note", label: "Note one" },
+          ],
+        },
+      ];
+      app.ui = { ...app.ui, keymap: { "plugin:p/a": "g", "plugin:p/n": "h" } };
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "get_user_profile") return Promise.resolve(profileResponse());
+        if (cmd === "get_user_notes") return Promise.resolve([]);
+        if (cmd === "run_plugin_action") return Promise.resolve({ message: null, compose: null });
+        return Promise.resolve(null);
+      });
+    };
+    afterEach(() => {
+      app.ui = { ...app.ui, keymap: {} };
+    });
+
+    async function open() {
+      const r = render(ProfileModal, {
+        props: { target: { userId: "u1" }, accountId: "acc1", onclose: () => {} },
+      });
+      await waitFor(() => r.getByRole("button", { name: "ユーザーメニュー" })); // プロフィールの読み込み完了
+      return r;
+    }
+
+    it("開いている間、割り当てたキーで、表示中のユーザーの ID を渡して実行する", async () => {
+      withPlugin();
+      await open();
+      await fireEvent.keyDown(window, { key: "g" });
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith("run_plugin_action", {
+          accountId: "acc1",
+          pluginId: "p",
+          actionId: "a",
+          target: { type: "user", userId: "u1" },
+        }),
+      );
+    });
+
+    it("押しっぱなし(repeat)では繰り返さない", async () => {
+      withPlugin();
+      await open();
+      await fireEvent.keyDown(window, { key: "g" });
+      await fireEvent.keyDown(window, { key: "g", repeat: true });
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "run_plugin_action")).toHaveLength(1),
+      );
+    });
+
+    it("プロフィールの上に別のダイアログ(aria-modal)が開いている間は実行しない", async () => {
+      withPlugin();
+      await open();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+      try {
+        await fireEvent.keyDown(window, { key: "g" });
+        expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+      } finally {
+        dialog.remove();
+      }
+    });
+
+    it("ノートの操作のキーでは実行しない", async () => {
+      withPlugin();
+      await open();
+      await fireEvent.keyDown(window, { key: "h" });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    });
+
+    it("文字入力中の、修飾キーなしのキーは奪わない", async () => {
+      withPlugin();
+      await open();
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
+      try {
+        const ev = new KeyboardEvent("keydown", { key: "g", bubbles: true, cancelable: true });
+        input.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+      } finally {
+        input.remove();
+      }
+    });
+
+    it("閉じたあとは、キーで実行しない", async () => {
+      withPlugin();
+      const { unmount } = await open();
+      unmount();
+      await fireEvent.keyDown(window, { key: "g" });
+      expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    });
+  });
 });

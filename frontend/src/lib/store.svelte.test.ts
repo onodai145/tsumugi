@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroupView, TabView } from "./store.svelte";
 import type { Account, ColumnKind, FilterQuery, Note, Notification, UiPrefs, User } from "../bindings/tauri.gen";
+import { t } from "./i18n";
 
 // store.svelte.ts が起動時に @tauri-apps/plugin-os の platform() を呼ぶため、
 // Tauri ランタイム外(jsdom/node)で import が失敗しないようスタブする（NoteCard.test.ts と同じ構成）。
@@ -2071,5 +2072,112 @@ describe("updateUiPrefs: 保存の直列化(Issue #614)", () => {
     const sent = prefsCalls()[0];
     expect(sent.backgroundPath).toBeNull();
     expect(app.ui.backgroundPath).toBeNull();
+  });
+});
+
+const { plugins } = await import("./plugins.svelte");
+
+describe("プラグインの操作のキー(Issue #559)", () => {
+  beforeEach(() => {
+    plugins.enabled = true;
+    plugins.running = [];
+    plugins.notice = null;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [
+          { id: "n", on: "note", label: "N" },
+          { id: "u", on: "user", label: "U" },
+          { id: "c", on: "compose", label: "C" },
+        ],
+      },
+    ];
+    app.focusedGroupId = "";
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "run_plugin_action" ? Promise.resolve({ message: null, compose: null }) : Promise.resolve(null),
+    );
+  });
+
+  afterEach(() => {
+    plugins.enabled = false;
+    plugins.list = [];
+    plugins.notice = null;
+  });
+
+  function focus(notes: Note[], selectedNoteId: string | null) {
+    app.groups = [makeGroup([makeNoteTab(notes, { selectedNoteId })])];
+    app.focusedGroupId = "group1";
+  }
+
+  it("ノートの操作は、選択中のノートの ID で実行される", async () => {
+    focus([makeNote({ id: "n1" }), makeNote({ id: "n2" })], "n2");
+    app.runKeyAction("plugin:p/n");
+    await vi.waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("run_plugin_action", {
+        accountId: ACCOUNT_ID,
+        pluginId: "p",
+        actionId: "n",
+        target: { type: "note", noteId: "n2" },
+      }),
+    );
+  });
+
+  it("純粋なリノートでは、中身のノートの ID で実行される", async () => {
+    const inner = makeNote({ id: "inner", user: makeUser({ id: "orig" }) });
+    focus([makeNote({ id: "wrap", text: null, renote: inner })], "wrap");
+    app.runKeyAction("plugin:p/n");
+    await vi.waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "run_plugin_action",
+        expect.objectContaining({ target: { type: "note", noteId: "inner" } }),
+      ),
+    );
+  });
+
+  it("ユーザーの操作は、選択中のノートの投稿者の ID で実行される", async () => {
+    focus([makeNote({ id: "n1", user: makeUser({ id: "author" }) })], "n1");
+    app.runKeyAction("plugin:p/u");
+    await vi.waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "run_plugin_action",
+        expect.objectContaining({ actionId: "u", target: { type: "user", userId: "author" } }),
+      ),
+    );
+  });
+
+  it("純粋なリノートでは、中身のノートの投稿者の ID で実行される", async () => {
+    const inner = makeNote({ id: "inner", user: makeUser({ id: "orig" }) });
+    focus([makeNote({ id: "wrap", text: null, renote: inner, user: makeUser({ id: "booster" }) })], "wrap");
+    app.runKeyAction("plugin:p/u");
+    await vi.waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "run_plugin_action",
+        expect.objectContaining({ target: { type: "user", userId: "orig" } }),
+      ),
+    );
+  });
+
+  it("選択できるノートが無ければ、実行せずに通知する", () => {
+    focus([], null);
+    app.runKeyAction("plugin:p/n");
+    expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    expect(plugins.notice?.error).toBe(true);
+    expect(plugins.notice?.text).toBe(t("plugin_key_no_note"));
+  });
+
+  it("投稿欄の操作は、ここでは実行せず、フォーカスが投稿欄の外だと通知する", () => {
+    focus([makeNote({ id: "n1" })], "n1");
+    app.runKeyAction("plugin:p/c");
+    expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    expect(plugins.notice?.text).toBe(t("plugin_key_no_compose"));
+  });
+
+  it("無効なプラグインの操作は、何もしない(通知もしない)", () => {
+    plugins.list = [{ ...plugins.list[0], enabled: false }];
+    focus([makeNote({ id: "n1" })], "n1");
+    app.runKeyAction("plugin:p/n");
+    expect(invokeMock).not.toHaveBeenCalledWith("run_plugin_action", expect.anything());
+    expect(plugins.notice).toBeNull();
   });
 });

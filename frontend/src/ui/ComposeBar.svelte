@@ -27,7 +27,8 @@
   import { localScheduleNotice, type ScheduledListItem } from "../lib/scheduledList";
   import ScheduledModal from "./ScheduledModal.svelte";
   import DateTimeInput from "./DateTimeInput.svelte";
-  import { actionsFor, isRunning, notify, pluginNotice, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { actionsFor, isRunning, notify, pluginKeyItem, pluginNotice, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { eventToChord, hasModifier } from "../lib/keymap";
   import type {
     NoteDraft_Deserialize as NoteDraft,
     VisibilityInput,
@@ -165,7 +166,10 @@
 
   async function runComposePlugin(item: PluginMenuItem) {
     showPluginMenu = false;
-    if (!accountId) return;
+    if (!accountId) {
+      notify(t("compose_plugin_no_account"), true);
+      return;
+    }
     const before = composeSnapshot();
     const result = await runPlugin(accountId, item, { type: "compose", text, cw: useCw ? cw : "" });
     const next = result?.compose;
@@ -182,6 +186,20 @@
       cw = next.cw;
       useCw = next.cw !== "";
     }
+  }
+
+  /// 割り当てたキー(修飾キー付き)で投稿欄の操作を動かす(Issue #559)。
+  /// 投稿欄の本文はこの画面の中だけにあるので、ここで受ける。処理したキーは、ウィンドウ側へ伝えない。
+  function onPluginKey(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
+    const chord = eventToChord(e);
+    if (!hasModifier(chord)) return;
+    const item = pluginKeyItem(chord, app.ui.keymap ?? {}, "compose");
+    if (!item) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return; // 押しっぱなしで繰り返さない
+    void runComposePlugin(item);
   }
 
   let showDraftMenu = $state(false);
@@ -1007,7 +1025,8 @@
   }}
 />
 
-<div class="flex flex-1 min-w-0 items-start gap-1.5">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="flex flex-1 min-w-0 items-start gap-1.5" onkeydown={onPluginKey}>
   <AccountSelect
     bind:value={
       () => accountId,
