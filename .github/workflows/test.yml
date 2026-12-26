@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # CI のビルドに debuginfo(既定は dev プロファイルで full)は要らない。target と rust-cache の容量・リンク時間を
+  # 減らす。行番号は panic のバックトレースに残す(Issue #736)。
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   # docs/**やMarkdownのみの変更ではrust-test/clippy/frontend-check/android-buildの
   # 実処理をスキップするためのdiff判定。これらは必須ステータスチェックに
