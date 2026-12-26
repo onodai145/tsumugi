@@ -5,10 +5,10 @@
     "toml": { "license": "TextMate bundle license", "url": "https://github.com/textmate/toml.tmbundle", "file": "licenses/texts/textmate-bundle-LICENSE.txt" }
   },
   "rustTextOverrides": {
-    "https://github.com/DelSkayn/rquickjs.git": ["licenses/overrides/DelSkayn-rquickjs-LICENSE.txt"],
     "https://github.com/DoumanAsh/clipboard-win": ["licenses/overrides/DoumanAsh-clipboard-win-LICENSE.txt"],
     "https://github.com/OpenByteDev/dlopen2": ["licenses/overrides/OpenByteDev-dlopen2-LICENSE.txt"],
     "https://github.com/SeaQL/sea-query": ["licenses/overrides/SeaQL-sea-query-LICENSE-APACHE.txt", "licenses/overrides/SeaQL-sea-query-LICENSE-MIT.txt"],
+    "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser": ["licenses/overrides/bytecodealliance-wasm-tools-LICENSE-APACHE.txt", "licenses/overrides/bytecodealliance-wasm-tools-LICENSE-Apache-2.0_WITH_LLVM-exception.txt", "licenses/overrides/bytecodealliance-wasm-tools-LICENSE-MIT.txt"],
     "https://github.com/dropbox/rust-alloc-no-stdlib": ["licenses/overrides/dropbox-rust-alloc-no-stdlib-LICENSE.txt"],
     "https://github.com/h4llow3En/mac-notification-sys": ["licenses/overrides/h4llow3En-mac-notification-sys-LICENSE-Apache.txt", "licenses/overrides/h4llow3En-mac-notification-sys-LICENSE-MIT.txt"],
     "https://github.com/jhheider/pdcst": ["licenses/overrides/MIT-without-holder.txt"],
@@ -24,6 +24,7 @@
     "https://github.com/specta-rs/specta": ["licenses/overrides/specta-rs-specta-LICENSE.txt"],
     "https://github.com/specta-rs/tauri-specta": ["licenses/overrides/specta-rs-tauri-specta-LICENSE.txt"],
     "https://github.com/utilityai/llama-cpp-rs": ["licenses/overrides/utilityai-llama-cpp-rs-LICENSE-APACHE.txt", "licenses/overrides/utilityai-llama-cpp-rs-LICENSE-MIT.txt"],
+    "https://github.com/wasmi-labs/wasmi": ["licenses/overrides/wasmi-labs-wasmi-LICENSE-APACHE.txt", "licenses/overrides/wasmi-labs-wasmi-LICENSE-MIT.txt"],
     "https://github.com/whatisinternet/inflector": ["licenses/overrides/whatisinternet-inflector-LICENSE.md"],
     "https://github.com/wravery/webview2-rs": ["licenses/overrides/wravery-webview2-rs-LICENSE.txt"]
   },
@@ -52,6 +53,8 @@
     { "name": "Wayland protocol definitions", "license": "MIT", "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols", "files": ["licenses/texts/wayland-protocols-COPYING.txt"] },
     { "name": "SQLite", "license": "Public Domain", "url": "https://www.sqlite.org/", "files": ["licenses/texts/sqlite.txt"] },
     { "name": "libc++ (Android)", "license": "Apache-2.0 WITH LLVM-exception", "url": "https://libcxx.llvm.org/", "files": ["licenses/texts/Apache-2.0-with-LLVM-exception.txt"] },
-    { "name": "QuickJS-NG (rquickjs)", "license": "MIT", "url": "https://github.com/quickjs-ng/quickjs", "files": ["licenses/texts/quickjs-ng-LICENSE.txt"] }
+    { "name": "QuickJS-NG (rquickjs)", "license": "MIT", "url": "https://github.com/quickjs-ng/quickjs", "files": ["licenses/texts/quickjs-ng-LICENSE.txt"] },
+    { "name": "rquickjs (plugin guest)", "license": "MIT", "url": "https://github.com/DelSkayn/rquickjs", "files": ["licenses/overrides/DelSkayn-rquickjs-LICENSE.txt"] },
+    { "name": "wasi-libc (plugin guest)", "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (musl: MIT, cloudlibc: BSD-2-Clause, dlmalloc: CC0)", "url": "https://github.com/WebAssembly/wasi-libc", "files": ["licenses/texts/wasi-libc-LICENSE.txt", "licenses/texts/wasi-libc-LICENSE-MIT.txt", "licenses/texts/wasi-libc-LICENSE-APACHE-LLVM.txt", "licenses/texts/wasi-libc-musl-COPYRIGHT.txt", "licenses/texts/wasi-libc-cloudlibc-LICENSE.txt"] }
   ]
 }

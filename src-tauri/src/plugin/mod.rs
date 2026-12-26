@@ -9,6 +9,7 @@ pub mod install;
 pub mod manifest;
 pub mod output;
 pub mod runtime;
+pub mod sandbox;
 pub mod settings;
 pub mod store;
 

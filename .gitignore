@@ -1,5 +1,7 @@
 # Rust
 /src-tauri/target
+/src-tauri/plugin-guest/target
+/src-tauri/plugin-guest/dist
 /src-tauri/lcov.info
 /target
 

@@ -41,13 +41,18 @@ jobs:
               - '!**/*.md'
 
   rust-test:
-    needs: changes
+    needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     # ubuntu-latest は 26.04 への切り替え中(actions/runner-images#14748)。切り替え先のランナーで
     # apt-get のステップが止まり続けたため、apt で Tauri の依存を入れるジョブは 24.04 に固定する(Issue #594)。
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
+        if: needs.changes.outputs.code == 'true'
 
       # dtolnay/rust-toolchain@stable is an intentionally moving branch that always
       # resolves the current stable Rust release, so it is left unpinned by design.
@@ -123,11 +128,16 @@ jobs:
   # clippy は版を固定して -D warnings にする(Issue #707)。浮動の stable だと、Rust の新版で lint が増えたときに
   # 無関係な PR の CI が落ちる。版は src-tauri/clippy-toolchain(pre-push のフックも読む)。
   clippy:
-    needs: changes
+    needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
+        if: needs.changes.outputs.code == 'true'
 
       - name: Install system dependencies (Tauri v2 Linux)
         if: needs.changes.outputs.code == 'true'
@@ -199,8 +209,6 @@ jobs:
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
-          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           ANDROID_PLATFORM: android-26
         run: |
           bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -211,11 +219,16 @@ jobs:
           cargo "+$(cat clippy-toolchain)" clippy --lib --target aarch64-linux-android -- -D warnings
 
   rust-coverage:
-    needs: changes
+    needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
+        if: needs.changes.outputs.code == 'true'
 
       - name: Install system dependencies (Tauri v2 Linux)
         if: needs.changes.outputs.code == 'true'
@@ -374,11 +387,16 @@ jobs:
   # 外側の`xvfb-run -a pnpm e2e`(design docが指定する固定のエントリポイント)用に
   # xvfbも別途要る。
   e2e:
-    needs: changes
+    needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
+        if: needs.changes.outputs.code == 'true'
 
       - name: Install system dependencies (Tauri v2 Linux + WebKitWebDriver + Xvfb + D-Bus/keyring)
         if: needs.changes.outputs.code == 'true'
@@ -593,10 +611,15 @@ jobs:
 
   # Android ターゲットがコンパイル・リンクできるかの検証のみ(署名やアーティファクト配布はしない)。
   android-build:
-    needs: changes
+    needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: ./.github/actions/fetch-plugin-guest
+        if: needs.changes.outputs.code == 'true'
 
       - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v4
         if: needs.changes.outputs.code == 'true'
@@ -679,11 +702,6 @@ jobs:
           # 無いと SDK 内で最新の NDK を使う。リンク先(r27c)と別の版でコンパイルすると、端末の起動時にクラッシュする。
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          # rquickjs-sys(プラグイン、Issue #559)の bindgen は NDK の sysroot を知らないので指定する。
-          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
-          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
           # llama.cpp は、指定が無いと API 28 でコンパイルされる。アプリの minSdk(26)に揃える。
           ANDROID_PLATFORM: android-26
         run: cargo tauri android build --debug --target aarch64 --target armv7 --target i686 --target x86_64
@@ -731,3 +749,9 @@ jobs:
         run: |
           scripts/check-apk-libcxx-shared.test.sh
           scripts/check-apk-libcxx-shared.sh src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+
+  # プラグインのゲスト(wasm、Issue #559)。Rust をビルドするジョブが成果物を使う。
+  plugin-guest:
+    # `plugin-guest / build` は必須チェックにする(Issue #559)。ジョブごと止めるとチェックが報告されず、
+    # マージがブロックされるので、ドキュメントだけの変更でも動かす(冒頭の changes の説明と同じ理由)。
+    uses: ./.github/workflows/plugin-guest.yml
