@@ -42,6 +42,9 @@ jobs:
 
   rust-test:
     needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     # ubuntu-latest は 26.04 への切り替え中(actions/runner-images#14748)。切り替え先のランナーで
     # apt-get のステップが止まり続けたため、apt で Tauri の依存を入れるジョブは 24.04 に固定する(Issue #594)。
     runs-on: ubuntu-24.04
@@ -126,6 +129,9 @@ jobs:
   # 無関係な PR の CI が落ちる。版は src-tauri/clippy-toolchain(pre-push のフックも読む)。
   clippy:
     needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
@@ -214,6 +220,9 @@ jobs:
 
   rust-coverage:
     needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
@@ -379,6 +388,9 @@ jobs:
   # xvfbも別途要る。
   e2e:
     needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-24.04 # rust-test と同じ理由で固定(Issue #594)
     timeout-minutes: 45
     steps:
@@ -600,6 +612,9 @@ jobs:
   # Android ターゲットがコンパイル・リンクできるかの検証のみ(署名やアーティファクト配布はしない)。
   android-build:
     needs: [changes, plugin-guest]
+    # plugin-guest が失敗したとき、依存のジョブが skipped になって必須チェックを成功扱いですり抜けないよう、
+    # 先にジョブを動かして、取り出しのステップで失敗させる(Issue #559)。changes が失敗したときは、動かさない。
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
