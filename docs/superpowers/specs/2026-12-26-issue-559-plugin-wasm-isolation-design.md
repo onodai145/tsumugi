@@ -93,7 +93,7 @@ QuickJS を `wasm32-wasip1` にしたものを**ゲスト**とし、アプリ側
 - 本体の `build.rs` が、ファイルを `include_bytes!` で読む。無ければ、作り方(スクリプトと必要な道具)を言って止まる
 - ゲストの C(QuickJS)は、**wasi-sdk 24.0** の clang と wasi-libc でビルドする。システムの clang は要らない。`rquickjs-sys` 0.15.0 は、環境変数 `WASI_SDK` が無いと、wasi-sdk を GitHub から `curl` で取得して**検証せずに**使う(ゲストの試作が「設定なしで通った」のはこのため)。配布物に入る道具なので、これには任せず、`scripts/build-plugin-guest.sh` が版(24.0)と SHA-256 を固定して取得・検証し、`WASI_SDK` に渡す。ハッシュを固定するのは Linux と macOS(x86_64、arm64)。Windows は、自分で入れた wasi-sdk 24.0 を `WASI_SDK` に渡す(ハッシュは未固定、ビルドは未確認)
 - 手元の開発は、`scripts/build-plugin-guest.sh` で初回に作る(wasi-sdk の取得は約 110〜120 MB、ゲストのビルドは約 30 秒)。必要な道具は `curl`、`tar`、rustup のターゲット `wasm32-wasip1`。macOS と Windows での実行は未確認
-- AUR のソースビルド(`tsumugi`、`tsumugi-git`)は、ビルド中の取得が望ましくない。wasi-sdk を `source` にチェックサム付きで足す形にするのが筋だが、扱いは**未確定**(リリース前に決める)
+- AUR のソースビルド: `tsumugi-git` の PKGBUILD は、wasi-sdk 24.0 をチェックサム付きの `source`(アーキテクチャごと)に足し、`prepare()` でゲストの crate を `cargo fetch --locked` し、`build()` で `WASI_SDK` を展開先に向けて `scripts/build-plugin-guest.sh` を動かす。`makedepends` に `rust-wasm`(wasm32-wasip1 を含む)を足した。`makepkg -o`(取得・検証・展開・`prepare()`)と、オフラインでのゲストのビルドまでは、作業用のコピーで確かめた。空の `CARGO_HOME` では、`prepare()` の取得が無いと失敗する。`cargo tauri build` を含む `makepkg` の通しは未確認。**`tsumugi`(タグのソース)は、ゲストを含む最初のリリースまで変えない**(今のタグのソースにはスクリプトが無く、足すと壊れる)。そのリリースの `update-pkgbuild` の PR と合わせて、同じ変更を `tsumugi` にも入れる。
 - wasm の SHA-256 を、リリースのビルドのログに残す
 - ゲストのビルドの再現性(同じソースから同じバイト列になるか)は未確認。コミットしないので必須ではないが、確かめて分かったことは spec に追記する
 - 副産物として、本体の crate から `rquickjs` を外せる。Android の `bindgen` の指定(`BINDGEN_EXTRA_CLANG_ARGS_<target>`、CI の該当ステップ)が不要になる(llama.cpp 側は別。CLAUDE.md は QuickJS の部分だけ直す)。`rust-alloc` / `allocator` を有効にしてはいけない、という注意は、ゲストの crate に移す
