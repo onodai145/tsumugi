@@ -32,6 +32,10 @@ federation/following federation/users
 """.split()
 
 # 権限があっても呼べないもの。理由は spec の表を参照。
+# API の定義(openapi のスナップショット)を更新したときは、新しく許可される API に、サーバーが
+# 引数で決まる相手へ自分で問い合わせるもの(リモートユーザーの解決、URL の取得など)が無いか、
+# 本家の実装で確かめ直す。引数だけを断るものは `src-tauri/src/plugin/host.rs` の
+# `refuse_server_side_fetch` にある(spec の「残るリスク」)。
 BLOCKED_PREFIXES = ("i/webhooks/", "i/registry/", "auth/", "app/", "miauth/")
 BLOCKED = {
     "notes/drafts/create", "notes/drafts/update",
