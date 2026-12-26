@@ -1,5 +1,5 @@
 //! プラグインのゲスト(Issue #559)。QuickJS を動かし、ホスト(`src-tauri/src/plugin/sandbox.rs`)から
-//! `init` → `start` → (`resolve` と `step` の繰り返し)で駆動される。ゲストはホスト関数の中で待たない:
+//! `init` → `start` → (`resolve` の繰り返し)で駆動される。ゲストはホスト関数の中で待たない:
 //! `tsumugi.api` はホストに呼び出しを登録して Promise を返し、ホストが結果を `resolve` で戻す。
 //!
 //! 境界で渡すのは UTF-8 の文字列だけ。`outcome` は 0 = 実行中、1 = 完了(`out` に結果の JSON)、
@@ -129,13 +129,7 @@ fn err(e: CaughtError<'_>) -> Thrown {
         }
         CaughtError::Error(_) => {}
     }
-    Thrown::Script(
-        e.to_string()
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .to_string(),
-    )
+    Thrown::Script(e.to_string().lines().next().unwrap_or_default().to_string())
 }
 
 fn thrown_error(e: rquickjs::Error) -> Thrown {
@@ -157,10 +151,13 @@ fn block_on<F: Future>(f: F) -> F::Output {
     }
 }
 
-/// ホストが渡した文字列を読む。ホストは UTF-8 だけを渡す。
-fn input(ptr: *const u8, len: usize) -> String {
-    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    String::from_utf8_lossy(bytes).into_owned()
+/// ホストが `alloc` で確保して書いた文字列を読み、その領域を解放する(1 回の `alloc` につき 1 回だけ呼ぶ)。
+/// ホストは UTF-8 だけを渡す。
+fn input(ptr: *mut u8, len: usize) -> String {
+    let text =
+        String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len) }).into_owned();
+    unsafe { std::alloc::dealloc(ptr, alloc_layout(len)) };
+    text
 }
 
 /// 直前のホスト関数が用意した応答を取り出す。
@@ -170,12 +167,14 @@ fn reply(len: usize) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+/// `alloc` と `input` が同じ領域の大きさを導く(0 バイトでも 1 バイト確保する)。
+fn alloc_layout(n: usize) -> std::alloc::Layout {
+    std::alloc::Layout::from_size_align(n.max(1), 1).expect("a byte layout is valid")
+}
+
 #[no_mangle]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
-    let mut v = Vec::<u8>::with_capacity(n.max(1));
-    let p = v.as_mut_ptr();
-    std::mem::forget(v);
-    p
+    unsafe { std::alloc::alloc(alloc_layout(n)) }
 }
 
 #[no_mangle]
@@ -189,7 +188,7 @@ pub extern "C" fn out_len() -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn init(code: *const u8, code_len: usize, memory: usize, stack: usize) -> i32 {
+pub extern "C" fn init(code: *mut u8, code_len: usize, memory: usize, stack: usize) -> i32 {
     let code = input(code, code_len);
     block_on(async move {
         let rt = match AsyncRuntime::new() {
@@ -281,9 +280,9 @@ async fn settle_state(state: &State) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn start(
-    action: *const u8,
+    action: *mut u8,
     action_len: usize,
-    input_ptr: *const u8,
+    input_ptr: *mut u8,
     input_len: usize,
 ) -> i32 {
     let action = input(action, action_len);
@@ -314,17 +313,7 @@ pub extern "C" fn start(
 }
 
 #[no_mangle]
-pub extern "C" fn step() -> i32 {
-    block_on(async {
-        match state() {
-            Some(state) => settle_state(&state).await,
-            None => finish(Thrown::Script("guest is not initialized".into())),
-        }
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn resolve(id: u32, reply_ptr: *const u8, reply_len: usize) -> i32 {
+pub extern "C" fn resolve(id: u32, reply_ptr: *mut u8, reply_len: usize) -> i32 {
     let text = input(reply_ptr, reply_len);
     block_on(async move {
         let Some(state) = state() else {

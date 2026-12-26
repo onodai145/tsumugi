@@ -34,15 +34,18 @@ if [ -z "${WASI_SDK:-}" ]; then
       ;;
   esac
   cache="$guest/target/wasi-sdk-$sdk_version"
-  if [ ! -x "$cache/bin/clang" ]; then
+  # 展開が終わった印(.verified)がなければ、取得し直す(途中で止まった展開を、再利用しない)。
+  if [ ! -f "$cache/.verified" ]; then
     mkdir -p "$guest/target"
     archive="$guest/target/wasi-sdk-$sdk_version-$sdk_name.tar.gz"
     curl --fail --silent --show-error --location -o "$archive" \
       "https://github.com/WebAssembly/wasi-sdk/releases/download/$sdk_tag/wasi-sdk-$sdk_version-$sdk_name.tar.gz"
     echo "$sdk_sha  $archive" | sha256 -c - || { rm -f "$archive"; echo "wasi-sdk のハッシュが一致しません" >&2; exit 1; }
-    rm -rf "$cache"
-    mkdir -p "$cache"
-    tar -xzf "$archive" --strip-components 1 -C "$cache"
+    rm -rf "$cache" "$cache.tmp"
+    mkdir -p "$cache.tmp"
+    tar -xzf "$archive" --strip-components 1 -C "$cache.tmp"
+    touch "$cache.tmp/.verified"
+    mv "$cache.tmp" "$cache"
   fi
   export WASI_SDK="$cache"
 fi

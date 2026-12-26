@@ -114,7 +114,7 @@ fn build_linker(engine: &Engine) -> Linker<Data> {
     let mut l = <Linker<Data>>::new(engine);
     let ok = "host function names are unique";
 
-    // --- WASI: 必要な 9 個だけ。ファイル、ソケット、環境変数は渡さない。
+    // --- WASI: 必要な 10 個だけ。ファイル、ソケット、環境変数は渡さない。
     l.func_wrap(
         WASI,
         "environ_sizes_get",
@@ -346,6 +346,10 @@ impl Sandbox {
         params: P,
         budget: &mut Budget,
     ) -> Result<R, RunError> {
+        // 1 単位で終わる呼び出しが続いても、上限を超えたあとは動かさない。
+        if let Some(stop) = budget.check() {
+            return Err(stop);
+        }
         let func: TypedFunc<P, R> = self
             .instance
             .get_typed_func(&self.store, name)
@@ -672,5 +676,38 @@ mod tests {
             next.start("a", "{}", &mut budget),
             Ok(Outcome::Done("{}".into()))
         );
+    }
+
+    /// 上限を超えたあとは、1 単位の燃料で終わる呼び出しでも、実行の前に止まる(燃料が尽きるまで気づかない、を避ける)。
+    #[test]
+    fn a_call_is_refused_once_the_script_time_is_already_spent() {
+        let (mut sandbox, mut budget) = wat_sandbox(short());
+        budget.spent = Duration::from_secs(1);
+        assert_eq!(
+            sandbox.call::<(i32, i32), i32>("get", (0, 0), &mut budget),
+            Err(RunError::ScriptTimeout)
+        );
+        let (mut sandbox, mut budget) = wat_sandbox(short());
+        assert!(sandbox
+            .call::<(i32, i32), i32>("get", (0, 0), &mut budget)
+            .is_ok());
+    }
+
+    /// ゲストに渡した入力は、使い終わったら解放される(解放しないと、繰り返しでゲストのメモリを使い切る)。
+    #[test]
+    fn inputs_handed_to_the_guest_are_freed() {
+        let (mut sandbox, mut budget) = rig(Limits::default());
+        sandbox
+            .init(&action("return {}"), &Limits::default(), &mut budget)
+            .unwrap();
+        let big = "x".repeat(1024 * 1024);
+        // 解放しないと 120 MiB になり、ゲストの線形メモリの上限(約 96 MiB)を超えて失敗する。
+        for i in 0..120 {
+            assert_eq!(
+                sandbox.resolve(9999, &big, &mut budget),
+                Ok(Outcome::Running),
+                "round {i}"
+            );
+        }
     }
 }

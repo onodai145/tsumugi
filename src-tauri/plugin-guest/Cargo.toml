@@ -6,6 +6,8 @@ publish = false
 
 # プラグインのゲスト(Issue #559)。QuickJS を wasm32-wasip1 にしたもので、ホストは src-tauri/src/plugin/sandbox.rs。
 # 手順は scripts/build-plugin-guest.sh。ワークスペースの外(下の [workspace])に置いて、本体のビルドと分ける。
+# 直接 `cargo build` しない: 環境変数 WASI_SDK が無いと、rquickjs-sys が wasi-sdk を検証せずに取得して使う。
+# 必ず scripts/build-plugin-guest.sh から(版とハッシュを固定して検証し、WASI_SDK に渡す)。
 [lib]
 crate-type = ["cdylib"]
 

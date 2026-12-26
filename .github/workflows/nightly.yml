@@ -386,4 +386,6 @@ jobs:
 
   # プラグインのゲスト(wasm、Issue #559)。Rust をビルドするジョブが成果物を使う。
   plugin-guest:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
     uses: ./.github/workflows/plugin-guest.yml
