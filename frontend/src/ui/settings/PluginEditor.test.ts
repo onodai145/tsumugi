@@ -87,9 +87,12 @@ describe("PluginEditor", () => {
       history.back();
       await findByText("破棄する");
       const confirm = getAllByRole("dialog").at(-1)!;
+      // 今の履歴は確認ダイアログが積んだもの。残ると決めると、これを戻してから次の戻る用を積む。
+      const dialogEntry = history.state.tsumugiModal as number;
       await fireEvent.click(within(confirm).getByText("キャンセル"));
       await waitFor(() => expect(queryByText("破棄する")).toBeNull());
-      await new Promise((r) => setTimeout(r, 50));
+      // 時間で待つと、履歴の移動が終わる前に次の戻るを出してしまうことがある。
+      await waitFor(() => expect(history.state?.tsumugiModal).toBeGreaterThan(dialogEntry));
       history.back();
       await findByText("破棄する");
       expect(onclose).not.toHaveBeenCalled();

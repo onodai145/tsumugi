@@ -696,9 +696,15 @@ mod tests {
     /// ゲストに渡した入力は、使い終わったら解放される(解放しないと、繰り返しでゲストのメモリを使い切る)。
     #[test]
     fn inputs_handed_to_the_guest_are_freed() {
-        let (mut sandbox, mut budget) = rig(Limits::default());
+        // 見たいのはメモリの解放なので、時間では打ち切らない(カバレッジ計測の下では遅く、既定の 5 秒を超える)。
+        let limits = Limits {
+            script: Duration::from_secs(600),
+            total: Duration::from_secs(600),
+            ..Limits::default()
+        };
+        let (mut sandbox, mut budget) = rig(limits);
         sandbox
-            .init(&action("return {}"), &Limits::default(), &mut budget)
+            .init(&action("return {}"), &limits, &mut budget)
             .unwrap();
         let big = "x".repeat(1024 * 1024);
         // 解放しないと 120 MiB になり、ゲストの線形メモリの上限(約 96 MiB)を超えて失敗する。
