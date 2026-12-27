@@ -29,6 +29,7 @@
   import { openProfile } from "../lib/profileModal.svelte";
   import { clampMenuTop, placeReactionPicker, visibleBottom, watchInsets } from "../lib/popoverPosition";
   import { formatDateTime } from "../lib/format";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   // ノートは content-visibility:auto で contain され fixed の包含ブロック＆クリップ源に
   // なるため、ピッカーは body 直下へ portal して封じ込めを脱出させる。
@@ -276,6 +277,14 @@
       clearTimeout(hoverHideTimer);
       hoverHideTimer = null;
     }
+  }
+  // モバイルの戻る操作で一覧を閉じる(Issue #825)。待っている表示も取り消す。
+  function closeHover() {
+    if (hoverShowTimer) clearTimeout(hoverShowTimer);
+    keepHover();
+    hoverShowTimer = null;
+    hoverTarget = null;
+    hoverBtn = null;
   }
 
   let hoverPos = $state<{ left: number; top: number } | null>(null);
@@ -659,7 +668,7 @@
             {#if showPicker && pickerPos}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (app.reactPicker = null)} role="presentation">
+              <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (app.reactPicker = null)} onclick={() => (app.reactPicker = null)} role="presentation">
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
@@ -731,6 +740,7 @@
         top={hoverPos.top}
         {emojiMap}
         {instanceHost}
+        onclose={closeHover}
       />
     </div>
   {/if}

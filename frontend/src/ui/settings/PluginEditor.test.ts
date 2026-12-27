@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
+import { settleHistory } from "../../test-history";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -16,6 +17,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 
 const { default: PluginEditor } = await import("./PluginEditor.svelte");
 const { app } = await import("../../lib/store.svelte");
+const { pushModalHistory } = await import("../../lib/modalHistory");
 
 const calls = (cmd: string) => invokeMock.mock.calls.filter((c) => c[0] === cmd);
 
@@ -78,26 +80,30 @@ describe("PluginEditor", () => {
 
   /// モバイルの戻る操作は、履歴を 1 つ消費する。確認で残った後の次の戻るでも、
   /// 下の設定画面が閉じて書きかけが消えないようにする。
-  it("モバイルで、戻る操作を 2 回しても確認が出る", async () => {
+  it("モバイルで、戻る操作を 2 回しても確認が出て、下の画面は閉じない", async () => {
     const before = app.ui.uiMode;
     app.ui.uiMode = "mobile";
+    const settle = settleHistory;
+    const below = vi.fn(); // 下の設定画面の代わり
+    const releaseBelow = pushModalHistory(below);
     try {
       const { findByText, queryByText, getAllByRole, onclose } = open();
       type("changed");
       history.back();
       await findByText("破棄する");
       const confirm = getAllByRole("dialog").at(-1)!;
-      // 今の履歴は確認ダイアログが積んだもの。残ると決めると、これを戻してから次の戻る用を積む。
-      const dialogEntry = history.state.tsumugiModal as number;
       await fireEvent.click(within(confirm).getByText("キャンセル"));
       await waitFor(() => expect(queryByText("破棄する")).toBeNull());
-      // 時間で待つと、履歴の移動が終わる前に次の戻るを出してしまうことがある。
-      await waitFor(() => expect(history.state?.tsumugiModal).toBeGreaterThan(dialogEntry));
+      await settle();
       history.back();
       await findByText("破棄する");
       expect(onclose).not.toHaveBeenCalled();
+      expect(below).not.toHaveBeenCalled();
     } finally {
+      cleanup();
+      releaseBelow();
       app.ui.uiMode = before;
+      await settle();
     }
   });
 });

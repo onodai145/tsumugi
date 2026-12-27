@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import type { Note } from "../bindings/tauri.gen";
+import { settleHistory } from "../test-history";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -109,7 +110,7 @@ describe("プラグインの操作(Issue #559)", () => {
 });
 
 describe("NoteMenu のモバイル履歴(Issue #823)", () => {
-  const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+  const settle = settleHistory;
   const mobile = () => {
     app.ui = { ...app.ui, uiMode: "mobile" };
   };

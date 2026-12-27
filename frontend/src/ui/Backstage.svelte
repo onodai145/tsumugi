@@ -10,6 +10,7 @@
   import { formatHitRate } from "../lib/debugMetrics";
   import { formatNumber } from "../lib/format";
   import type { DebugMetrics } from "../bindings/tauri.gen";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   let { onReauth }: { onReauth: (accountId: string) => void } = $props();
 
@@ -74,7 +75,7 @@
 
 <div class="flex flex-col flex-none border-t border-border bg-card">
   {#if open}
-    <div class="flex gap-1 border-b border-border bg-card px-2.5 pt-1.5">
+    <div class="flex gap-1 border-b border-border bg-card px-2.5 pt-1.5" use:closeOnBack={() => (open = false)}>
       <Button
         variant={panelView === "log" ? "secondary" : "ghost"}
         size="xs"

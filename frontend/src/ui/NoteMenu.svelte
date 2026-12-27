@@ -91,9 +91,7 @@
     confirmDeleteOpen = true;
   }
 
-  // 確認とメニューは、サーバーの応答を待たずに同時に閉じる。間に await を挟むと、戻る操作の
-  // 履歴を戻す history.go() が 2 回に分かれ、1 回目の移動が終わる前に出た 2 回目が失われる
-  // ことがある(Issue #823)。
+  // 確認とメニューは、サーバーの応答を待たずに同時に閉じる(Issue #823)。
   async function confirmDelete() {
     const [account, id] = [accountId, note.id];
     confirmDeleteOpen = false;

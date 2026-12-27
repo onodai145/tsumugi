@@ -29,6 +29,7 @@
   import DateTimeInput from "./DateTimeInput.svelte";
   import { actionsFor, isRunning, notify, pluginKeyItem, pluginNotice, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
   import { eventToChord, hasModifier } from "../lib/keymap";
+  import { closeOnBack } from "../lib/closeOnBack";
   import type {
     NoteDraft_Deserialize as NoteDraft,
     VisibilityInput,
@@ -1328,7 +1329,7 @@
 {#if showAttachMenu && attachMenuPos}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showAttachMenu = false)} role="presentation">
+  <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (showAttachMenu = false)} onclick={() => (showAttachMenu = false)} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -1359,7 +1360,7 @@
 {#if showDraftMenu && draftMenuPos}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showDraftMenu = false)} role="presentation">
+  <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (showDraftMenu = false)} onclick={() => (showDraftMenu = false)} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -1401,7 +1402,7 @@
 {#if showPluginMenu && pluginMenuPos}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showPluginMenu = false)} role="presentation">
+  <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (showPluginMenu = false)} onclick={() => (showPluginMenu = false)} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -1427,7 +1428,7 @@
 {#if showEmojiPicker && emojiPickerPos && accountId}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (showEmojiPicker = false)} role="presentation">
+  <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (showEmojiPicker = false)} onclick={() => (showEmojiPicker = false)} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div

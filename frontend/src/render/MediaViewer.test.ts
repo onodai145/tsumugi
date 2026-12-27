@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import type { DriveFile } from "../bindings/tauri.gen";
+import { settleHistory } from "../test-history";
 
 // store.svelte.ts が起動時に @tauri-apps/plugin-os の platform() を呼ぶため、
 // Tauri ランタイム外(jsdom)で import が失敗しないようスタブする(NoteCard.test.ts等と同様)。
@@ -42,7 +43,7 @@ function file(overrides: Partial<DriveFile>): DriveFile {
 }
 
 // history.back()/go()のpopstateは非同期なので、イベントループを少し回して待つ
-const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+const settle = settleHistory;
 
 afterEach(async () => {
   cleanup();

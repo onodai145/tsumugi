@@ -4,6 +4,9 @@ import VisibilitySelect from "./VisibilitySelect.svelte";
 import ReactionAcceptanceSelect from "./ReactionAcceptanceSelect.svelte";
 import Dropdown from "./Dropdown.svelte";
 
+// 選択の部品は store を読み込み、store は読み込み時に platform() を呼ぶ。
+vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
+
 // モバイルの投稿画面ではボタン群が画面下端(キーボード直上)に並ぶ。メニューが下向きに
 // 出て画面外/キーボードの裏に隠れないよう、下に空きが無いときはアンカーの上に出す。
 function rectAt(top: number, height = 30): DOMRect {

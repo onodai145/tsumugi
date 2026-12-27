@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
+import { settleHistory } from "../test-history";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -17,7 +18,7 @@ const { default: Modal } = await import("./Modal.svelte");
 const { default: ModalFocusHost } = await import("./ModalFocusHost.test.host.svelte");
 const { app } = await import("../lib/store.svelte");
 
-const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+const settle = settleHistory;
 
 function textSnippet(text: string) {
   return createRawSnippet(() => ({
