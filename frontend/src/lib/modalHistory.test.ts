@@ -72,16 +72,18 @@ describe("modalHistory", () => {
     expect(a.onclose).toHaveBeenCalledTimes(1);
   });
 
-  it("同一tickに2枚閉じるとhistory.go(-2)を1回だけ発行し、二重にoncloseせず、その後のpushは即時に行われる", async () => {
+  it("同一tickに2枚閉じると1段ずつ戻し、二重にoncloseせず、その後のpushは即時に行われる", async () => {
+    const start = depth();
     const go = vi.spyOn(history, "go");
     const a = open();
     const b = open();
     b.release();
     a.release();
     await flushMicrotasks();
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(go).toHaveBeenCalledWith(-2);
+    expect(go.mock.calls).toEqual([[-1]]); // 着地するまで次は出さない
     await settle();
+    expect(go.mock.calls).toEqual([[-1], [-1]]);
+    expect(depth()).toBe(start);
     expect(a.onclose).not.toHaveBeenCalled();
     expect(b.onclose).not.toHaveBeenCalled();
     const push = vi.spyOn(history, "pushState");
@@ -177,6 +179,35 @@ describe("modalHistory", () => {
     await settle();
     expect(a.onclose).toHaveBeenCalledTimes(1);
     expect(b.onclose).not.toHaveBeenCalled();
+  });
+
+  it("2枚を閉じる移動より先に利用者の戻るが着地しても、その戻るで閉じる画面は1枚だけ", async () => {
+    const start = depth();
+    const a = open();
+    const b = open();
+    const c = open();
+    const d = open();
+    // jsdom は go の行き先を呼んだ時点で決めるので、出した順に現在地から適用する形を手で作る。
+    const moves = [-1]; // 先に始まっていた利用者の戻る
+    vi.spyOn(history, "go").mockImplementation((delta) => void moves.push(delta ?? 0));
+    const landAll = () => {
+      while (moves.length) {
+        history.replaceState({ tsumugiModal: depth() + moves.shift()! }, "");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      }
+    };
+    d.release();
+    c.release();
+    await flushMicrotasks();
+    landAll();
+    expect(b.onclose).toHaveBeenCalledTimes(1);
+    expect(a.onclose).not.toHaveBeenCalled();
+    expect(depth()).toBe(start + 1);
+    // 後のテストに移動中の状態を残さない
+    a.release();
+    await flushMicrotasks();
+    landAll();
+    expect(depth()).toBe(start);
   });
 
   it("onclose が閉じるのを断っても(release しない)、余分に積まない", async () => {

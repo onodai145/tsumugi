@@ -40,7 +40,9 @@ function sync() {
   if (current > target) {
     inFlight = true;
     goTimer = setTimeout(onGoTimeout, GO_TIMEOUT_MS);
-    history.go(target - current);
+    // 1 段ずつ戻す。利用者の戻るが先に着地すると go の着地と取り違えるので、まとめて戻すと
+    // 出し直した分が重なって、残すはずの画面まで閉じる。足りない分は着地のたびに出す。
+    history.go(-1);
     return;
   }
   for (let d = current + 1; d <= target; d++) history.pushState({ tsumugiModal: d }, "");
