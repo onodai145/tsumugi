@@ -14,4 +14,6 @@ pub mod settings;
 pub mod store;
 
 #[cfg(test)]
+mod sample_tests;
+#[cfg(test)]
 pub mod testutil;
