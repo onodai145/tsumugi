@@ -100,7 +100,7 @@ describe("App モバイル版の投稿ボタンとタブバーの位置(Issue #5
   it("タブバーが下なら、投稿ボタンはタブバーの右端(メニューボタン)に重ならないよう持ち上げる", () => {
     app.ui = { ...app.ui, uiMode: "mobile", tabBarPosition: "bottom" };
     const { getByTitle } = render(App);
-    expect(getByTitle("投稿").className).toContain("bottom-[calc(60px+var(--safe-bottom))]");
+    expect(getByTitle("投稿").className).toContain("bottom-[calc(68px+var(--safe-bottom))]");
   });
 });
 

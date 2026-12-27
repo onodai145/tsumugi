@@ -399,7 +399,7 @@
     >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="flex min-w-0 flex-1 flex-wrap items-stretch gap-px"
+        class={["flex min-w-0 flex-1 flex-wrap items-stretch gap-px", tabBarBottom ? "pb-1" : "pt-1"]}
         data-tabbar-group-id={group.id}
         ondragover={(e) => {
           if (app.draggingTabId) {
@@ -431,13 +431,22 @@
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class={[
-              "flex cursor-grab items-center active:cursor-grabbing select-none [touch-action:none] [-webkit-touch-callout:none]",
+              "flex cursor-grab items-center border border-border active:cursor-grabbing select-none [touch-action:none] [-webkit-touch-callout:none]",
+              // タブの形(Issue #772): 本文側の辺を開け、選択中だけ本文と同じ背景にして
+              // タブバーの区切り線に1px被せることで、本文とつながって見せる。アクセント線は本文と反対側。
+              tabBarBottom ? "rounded-b-md border-t-0" : "rounded-t-md border-b-0",
               {
-                "shadow-[inset_0_-2px_0_var(--color-primary)]": item.id === group.activeTabId && !tabBarBottom,
-                "shadow-[inset_0_2px_0_var(--color-primary)]": item.id === group.activeTabId && tabBarBottom,
+                "col-bg": item.id === group.activeTabId,
+                // 被せた1pxは内側の余白で戻す(戻さないと、行に選択中タブしか無いカラムだけ1px低くなる)。
+                "-mb-px pb-px": item.id === group.activeTabId && !tabBarBottom,
+                "-mt-px pt-px": item.id === group.activeTabId && tabBarBottom,
+                "shadow-[inset_0_2px_0_var(--color-primary)]":
+                  item.id === group.activeTabId && !tabBarBottom && touchDraggingTabId !== item.id,
+                "shadow-[inset_0_-2px_0_var(--color-primary)]":
+                  item.id === group.activeTabId && tabBarBottom && touchDraggingTabId !== item.id,
                 "relative z-20 scale-105 shadow-[0_8px_24px_rgba(0,0,0,0.25)] pointer-events-none": touchDraggingTabId === item.id,
+                "opacity-40": app.draggingTabId === item.id,
               },
-              app.draggingTabId === item.id ? "opacity-40" : item.id !== group.activeTabId ? "opacity-65" : "",
             ]}
             style:transform={touchDraggingTabId === item.id ? `translateX(${touchDragDeltaX}px)` : undefined}
             data-tab-id={item.id}
@@ -462,7 +471,10 @@
             onpointercancel={onTabPointerCancel}
           >
             <button
-              class="flex items-center gap-1 whitespace-nowrap border-none bg-transparent px-1.5 py-0.5 text-xs text-foreground"
+              class={[
+                "flex items-center gap-1 whitespace-nowrap border-none bg-transparent px-1.5 py-1.5 text-xs",
+                item.id === group.activeTabId ? "text-foreground" : "text-muted-foreground",
+              ]}
               onclick={() => app.setActiveTab(group.id, item.id)}
               ondblclick={() => onEditTab(item)}
               title={t("column_tab_title", { name: tabName(item) })}
@@ -488,7 +500,7 @@
       <Button
         variant="ghost"
         size="icon-xs"
-        class={["flex-none text-muted-foreground", tabBarBottom ? "self-end" : "self-start"]}
+        class={["flex-none text-muted-foreground", tabBarBottom ? "mb-1.5 self-end" : "mt-1.5 self-start"]}
         title={t("common_menu")}
         onclick={toggleMenu}
         bind:ref={menuTrigger}
