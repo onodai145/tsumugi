@@ -7,6 +7,7 @@
   import { Star, Paperclip, ChevronRight, Trash2, Copy, Repeat2, ArrowDownToLine, Languages, Puzzle } from "@lucide/svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import { actionsFor, isRunning, runPlugin, type PluginMenuItem } from "../lib/plugins.svelte";
+  import { pushModalHistory } from "../lib/modalHistory";
 
   let {
     accountId,
@@ -35,6 +36,13 @@
   );
   let confirmDeleteOpen = $state(false);
   let confirmUndoRenoteOpen = $state(false);
+
+  // モバイルでは戻る操作でメニューを閉じる(Issue #823)。このコンポーネントは開いている間だけ
+  // 存在する。削除などの確認ダイアログは後から積むので、確認、メニューの順に閉じる。
+  $effect(() => {
+    if (!app.useMobileUi()) return;
+    return pushModalHistory(() => onclose());
+  });
 
   // 接続先サーバーで翻訳が使えるか(Issue #440)。取得できるまでは項目を出さない。
   let translatorAvailable = $state(false);
@@ -83,13 +91,14 @@
     confirmDeleteOpen = true;
   }
 
+  // 確認とメニューは、サーバーの応答を待たずに同時に閉じる。間に await を挟むと、戻る操作の
+  // 履歴を戻す history.go() が 2 回に分かれ、1 回目の移動が終わる前に出た 2 回目が失われる
+  // ことがある(Issue #823)。
   async function confirmDelete() {
+    const [account, id] = [accountId, note.id];
     confirmDeleteOpen = false;
-    try {
-      await app.deleteNote(accountId, note.id);
-    } finally {
-      onclose();
-    }
+    onclose();
+    await app.deleteNote(account, id);
   }
 
   function requestUndoRenote() {
@@ -97,12 +106,10 @@
   }
 
   async function confirmUndoRenote() {
+    const [account, id] = [accountId, pureRenoteOf!.id];
     confirmUndoRenoteOpen = false;
-    try {
-      await app.deleteNote(accountId, pureRenoteOf!.id);
-    } finally {
-      onclose();
-    }
+    onclose();
+    await app.deleteNote(account, id);
   }
 
   function openClipSubmenu() {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import type { Note } from "../bindings/tauri.gen";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
@@ -104,5 +105,96 @@ describe("プラグインの操作(Issue #559)", () => {
     plugins.list = [];
     const { queryByText } = render(NoteMenu, { accountId: "acc1", note, onclose: () => {} });
     expect(queryByText("Do it")).toBeNull();
+  });
+});
+
+describe("NoteMenu のモバイル履歴(Issue #823)", () => {
+  const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+  const mobile = () => {
+    app.ui = { ...app.ui, uiMode: "mobile" };
+  };
+
+  afterEach(async () => {
+    cleanup();
+    app.ui = { ...app.ui, uiMode: "auto" };
+    // 履歴を戻すhistory.go()によるpopstateを次のテストに持ち越さない
+    await settle();
+    vi.restoreAllMocks();
+  });
+
+  it("モバイルでは開くと履歴を1つ積み、戻るでメニューを閉じる", async () => {
+    mobile();
+    const push = vi.spyOn(history, "pushState");
+    const onclose = vi.fn();
+    render(NoteMenu, { accountId: "acc1", note, onclose });
+    await tick();
+    expect(push).toHaveBeenCalledTimes(1);
+
+    history.back();
+    await settle();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("項目を選ぶなどで閉じると、積んだ履歴を戻す", async () => {
+    mobile();
+    const go = vi.spyOn(history, "go");
+    const { unmount } = render(NoteMenu, { accountId: "acc1", note, onclose: vi.fn() });
+    await tick();
+    unmount();
+    await Promise.resolve();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith(-1);
+  });
+
+  it("削除の確認を出しているときの戻るは、確認、メニューの順に閉じる", async () => {
+    mobile();
+    app.accounts = [{ id: "acc1", userId: "u2" }] as unknown as typeof app.accounts;
+    const onclose = vi.fn();
+    const { getByText, queryByText } = render(NoteMenu, { accountId: "acc1", note, onclose });
+    await tick();
+    await fireEvent.click(getByText("削除"));
+    await tick();
+
+    history.back();
+    await settle();
+    expect(queryByText("投稿の削除")).toBeNull();
+    expect(onclose).not.toHaveBeenCalled();
+
+    history.back();
+    await settle();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["削除", "削除する", "n1"],
+    ["Renote取り消し", "取り消す", "renote1"],
+  ])("%s を実行すると、積んだ 2 つの履歴がどちらも戻る", async (item, confirm, deletedId) => {
+    mobile();
+    app.accounts = [{ id: "acc1", userId: "u2" }] as unknown as typeof app.accounts;
+    invokeMock.mockResolvedValue(null);
+    const pureRenoteOf = item === "削除" ? undefined : ({ ...note, id: "renote1" } as Note);
+    // 前のテストが残した履歴を基準にしないよう、現在の状態を空にする。
+    history.replaceState(null, "");
+    const onclose = vi.fn();
+    const { getByText, unmount } = render(NoteMenu, { accountId: "acc1", note, pureRenoteOf, onclose });
+    // NoteCard と同じく、閉じる指示を受けたらメニューを外す。
+    onclose.mockImplementation(() => unmount());
+    await tick();
+    await fireEvent.click(getByText(item));
+    await tick();
+    await fireEvent.click(getByText(confirm));
+    await settle();
+
+    expect(calls("delete_note_cmd")).toEqual([["delete_note_cmd", { accountId: "acc1", noteId: deletedId }]]);
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(history.state).toBeNull();
+  });
+
+  it("PC の画面では履歴を積まない", async () => {
+    app.ui = { ...app.ui, uiMode: "desktop" };
+    const push = vi.spyOn(history, "pushState");
+    render(NoteMenu, { accountId: "acc1", note, onclose: vi.fn() });
+    await tick();
+    expect(push).not.toHaveBeenCalled();
   });
 });
