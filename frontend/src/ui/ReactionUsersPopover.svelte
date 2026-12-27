@@ -7,6 +7,7 @@
   import { reactionEmoji, proxiedEmojiMap } from "../lib/emoji";
   import { fetchReactionUsers } from "../lib/reactionUsersCache";
   import Avatar from "./Avatar.svelte";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   let {
     accountId,
@@ -17,6 +18,7 @@
     top,
     emojiMap = {},
     instanceHost,
+    onclose,
   }: {
     accountId: string;
     noteId: string;
@@ -26,6 +28,8 @@
     top: number;
     emojiMap?: Record<string, string>;
     instanceHost?: string;
+    /// モバイルの戻る操作で閉じるときに呼ぶ(Issue #825)。
+    onclose: () => void;
   } = $props();
 
   const emoji = $derived(reactionKey ? reactionEmoji(reactionKey, emojiMap, instanceHost) : null);
@@ -64,7 +68,7 @@
 </script>
 
 {#if !hideWhenEmpty}
-  <div class="fixed z-[1010] min-w-[160px] max-w-[240px] max-h-[280px] overflow-y-auto rounded-md border border-border bg-muted p-1 shadow-[0_4px_16px_rgba(0,0,0,0.25)]" style={`left:${left}px;top:${top}px`}>
+  <div class="fixed z-[1010] min-w-[160px] max-w-[240px] max-h-[280px] overflow-y-auto rounded-md border border-border bg-muted p-1 shadow-[0_4px_16px_rgba(0,0,0,0.25)]" style={`left:${left}px;top:${top}px`} data-testid="reaction-users-popover" use:closeOnBack={onclose}>
     {#if failed}
       <div class="px-2 py-1.5 text-sm text-muted-foreground">{t("note_reaction_users_failed")}</div>
     {:else if users === null}

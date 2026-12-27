@@ -25,6 +25,8 @@ const { default: Backstage } = await import("./Backstage.svelte");
 const { default: ProfileModal } = await import("./ProfileModal.svelte");
 const { default: ComposeBar } = await import("./ComposeBar.svelte");
 const { plugins } = await import("../lib/plugins.svelte");
+const { default: NoteCard } = await import("./NoteCard.svelte");
+import type { Note } from "../bindings/tauri.gen";
 
 const account = {
   id: "a1",
@@ -277,5 +279,79 @@ describe("投稿欄のメニュー(Issue #825)", () => {
     await settle();
     // メニューは消え、同じ文言を見出しに持つドライブの画面が開いている。
     await expectClosedByBack(() => r.queryByText("ドライブから選択"));
+  });
+});
+
+describe("ノートのポップアップ(Issue #825)", () => {
+  const note = (overrides: Partial<Note> = {}) =>
+    ({
+      id: "n1", createdAt: 0, text: "hello", cw: null, visibility: "public", localOnly: false,
+      user: {
+        id: "u1", username: "alice", host: null, name: "Alice", avatarUrl: null,
+        isBot: false, isCat: false, followersCount: 0, followingCount: 0, notesCount: 0,
+      },
+      replyId: null, replyUserId: null, reply: null, renoteId: null, renote: null, files: [], poll: null,
+      tags: [], mentions: [], emojis: {}, channelId: null, via: null, lang: null, reactions: {},
+      reactionCount: 0, renoteCount: 0, replyCount: 0, myReaction: null, isRenotedByMe: false,
+      isFavoritedByMe: false, isPinned: false, ...overrides,
+    }) as Note;
+  const picker = () => $('input[placeholder="絵文字を検索…"]');
+  const userList = () => $('[data-testid="reaction-users-popover"]');
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  afterEach(() => {
+    cleanup();
+    app.reactPicker = null;
+  });
+
+  it("リアクションの選択", async () => {
+    const r = render(NoteCard, { props: { note: note(), accountId: "a1" } });
+    await fireEvent.click(r.getByRole("button", { name: "リアクション" }));
+    await expectClosedByBack(picker);
+  });
+
+  it("選択を開いたままノートが消えても、履歴は残らない", async () => {
+    const r = render(NoteCard, { props: { note: note(), accountId: "a1" } });
+    await fireEvent.click(r.getByRole("button", { name: "リアクション" }));
+    await waitFor(() => expect(picker()).not.toBeNull());
+    await settle();
+    r.unmount();
+    await settle();
+    await back();
+    expect(below).toHaveBeenCalledTimes(1);
+  });
+
+  it("リアクションしたユーザーの一覧", async () => {
+    const r = render(NoteCard, { props: { note: note({ reactions: { "👍": 1 } }), accountId: "a1" } });
+    await fireEvent.mouseEnter(r.getByTestId("note-reaction-wrap"));
+    await expectClosedByBack(userList);
+  });
+
+  it("一覧を出してから画面を開くと、一覧が遅れて消えても画面は開いたまま", async () => {
+    const r = render(NoteCard, { props: { note: note({ reactions: { "👍": 1 } }), accountId: "a1" } });
+    const wrap = r.getByTestId("note-reaction-wrap");
+    await fireEvent.mouseEnter(wrap);
+    await waitFor(() => expect(userList()).not.toBeNull());
+    await settle();
+    const composeClose = vi.fn(); // 投稿画面の代わり
+    const releaseCompose = pushModalHistory(composeClose);
+    await fireEvent.mouseLeave(wrap);
+    await wait(200);
+    await settle();
+    expect(userList()).toBeNull();
+    expect(composeClose).not.toHaveBeenCalled();
+    await back();
+    expect(composeClose).toHaveBeenCalledTimes(1);
+    expect(below).not.toHaveBeenCalled();
+    releaseCompose();
+  });
+
+  it("何も表示していない Renote の一覧は、戻る操作を受け取らない", async () => {
+    const r = render(NoteCard, { props: { note: note(), accountId: "a1" } });
+    await fireEvent.mouseEnter(r.getByRole("button", { name: "Renote" }));
+    await wait(200);
+    await settle();
+    await back();
+    expect(below).toHaveBeenCalledTimes(1);
   });
 });
