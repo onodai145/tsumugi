@@ -25,8 +25,9 @@
     compact?: boolean;
   } = $props();
 
+  const mobile = $derived(app.useMobileUi());
   // モバイルUIでは全画面ページとして表示する(Issue #450)。
-  const fullscreen = $derived(!compact && app.useMobileUi());
+  const fullscreen = $derived(!compact && mobile);
 
   const bodyClass = $derived(
     fullscreen
@@ -73,10 +74,11 @@
     return () => observer.disconnect();
   });
 
-  // 全画面表示中だけ履歴を1つ積み、戻るジェスチャ/ボタンで閉じられるようにする。
-  // アンマウント時・全画面でなくなった時にreleaseが呼ばれて履歴を戻す。
+  // モバイルUIでは、箱型(compact)も含めて履歴を1つ積み、戻るジェスチャ/ボタンで閉じられるようにする(Issue #830)。
+  // アンマウント時・モバイルUIでなくなった時にreleaseが呼ばれて履歴を戻す。
+  // app.useMobileUi()をここで直接呼ばない: app.uiが差し替わるたびに積み直され、閉じる順番が入れ替わる。
   $effect(() => {
-    if (!fullscreen) return;
+    if (!mobile) return;
     return pushModalHistory(() => onclose());
   });
 </script>

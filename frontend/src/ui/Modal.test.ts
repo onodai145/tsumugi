@@ -17,6 +17,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 const { default: Modal } = await import("./Modal.svelte");
 const { default: ModalFocusHost } = await import("./ModalFocusHost.test.host.svelte");
 const { app } = await import("../lib/store.svelte");
+const { pushModalHistory } = await import("../lib/modalHistory");
 
 const settle = settleHistory;
 
@@ -195,7 +196,7 @@ describe("Modal モバイル全画面(Issue #450)", () => {
     expect(getByText("hi")).toBe(before);
   });
 
-  it("compactはモバイルでも箱型で、履歴に触れない", async () => {
+  it("compactはモバイルでも箱型で、履歴を1つ積み、アンマウントで戻す(Issue #830)", async () => {
     mobile();
     const push = vi.spyOn(history, "pushState");
     const go = vi.spyOn(history, "go");
@@ -205,19 +206,65 @@ describe("Modal モバイル全画面(Issue #450)", () => {
     });
     await tick();
     expect(getByRole("dialog").className).toMatch(/rounded-xl/);
+    expect(push).toHaveBeenCalledTimes(1);
     await fireEvent.click(getByRole("presentation"));
     expect(onclose).toHaveBeenCalledTimes(1);
+    unmount();
+    await Promise.resolve();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith(-1);
+  });
+
+  it("compactは戻る操作でoncloseが呼ばれる(Issue #830)", async () => {
+    mobile();
+    const onclose = vi.fn();
+    render(Modal, { props: { title: "エラー", onclose, children: textSnippet("hi"), compact: true } });
+    await tick();
+    history.back();
+    await settle();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("PC版のcompactは履歴に触れない", async () => {
+    const push = vi.spyOn(history, "pushState");
+    const go = vi.spyOn(history, "go");
+    const { unmount } = render(Modal, {
+      props: { title: "エラー", onclose: () => {}, children: textSnippet("hi"), compact: true },
+    });
+    await tick();
     unmount();
     await Promise.resolve();
     expect(push).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
   });
 
-  it("全画面モーダルの上でcompactを開閉しても下の履歴は壊れない", async () => {
+  it("全画面モーダルの上のcompactは、戻る操作でcompactだけが閉じる(Issue #830)", async () => {
+    mobile();
+    const lowerClose = vi.fn();
+    render(Modal, { props: { title: "設定", onclose: lowerClose, children: textSnippet("base") } });
+    await tick();
+    const upperClose = vi.fn();
+    const upper = render(Modal, {
+      props: { title: "エラー", onclose: upperClose, children: textSnippet("err"), compact: true },
+    });
+    await tick();
+    history.back();
+    await settle();
+    expect(upperClose).toHaveBeenCalledTimes(1);
+    expect(lowerClose).not.toHaveBeenCalled();
+    upper.unmount();
+    await settle();
+    history.back();
+    await settle();
+    expect(lowerClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("全画面モーダルの上でcompactを閉じても下の画面は閉じない", async () => {
     mobile();
     const go = vi.spyOn(history, "go");
+    const lowerClose = vi.fn();
     const base = render(Modal, {
-      props: { title: "設定", onclose: () => {}, children: textSnippet("base") },
+      props: { title: "設定", onclose: lowerClose, children: textSnippet("base") },
     });
     await tick();
     const err = render(Modal, {
@@ -225,11 +272,29 @@ describe("Modal モバイル全画面(Issue #450)", () => {
     });
     await tick();
     err.unmount();
-    await Promise.resolve();
-    expect(go).not.toHaveBeenCalled();
-    base.unmount();
-    await Promise.resolve();
+    await settle();
     expect(go).toHaveBeenCalledTimes(1);
+    expect(lowerClose).not.toHaveBeenCalled();
+    base.unmount();
+    await settle();
+    expect(go).toHaveBeenCalledTimes(2);
+  });
+
+  it("app.uiが差し替わっても履歴の順番は変わらない(Issue #830)", async () => {
+    mobile();
+    const lowerClose = vi.fn();
+    render(Modal, { props: { title: "エラー", onclose: lowerClose, children: textSnippet("hi"), compact: true } });
+    await tick();
+    const upperClose = vi.fn();
+    const release = pushModalHistory(upperClose);
+    app.ui = { ...app.ui };
+    await tick();
+    await settle();
+    history.back();
+    await settle();
+    expect(upperClose).toHaveBeenCalledTimes(1);
+    expect(lowerClose).not.toHaveBeenCalled();
+    release();
   });
 
   it("全画面本文の下余白にセーフエリアとキーボード高さ(--keyboard-inset)を含める", async () => {
