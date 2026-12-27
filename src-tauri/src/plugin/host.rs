@@ -64,6 +64,7 @@ impl PluginHost {
         if endpoint.name == "notes/create" && !map.get("visibility").is_some_and(Value::is_string) {
             return Err("notes/create needs visibility".into());
         }
+        refuse_server_side_fetch(endpoint.name, map)?;
         let write = endpoint.access == Access::Write;
         let mut calls = self.calls.lock().unwrap();
         if calls.0 >= MAX_CALLS || (write && calls.1 >= MAX_WRITES) {
@@ -73,6 +74,32 @@ impl PluginHost {
         calls.0 += 1;
         calls.1 += u32::from(write);
         Ok((endpoint, body))
+    }
+}
+
+/// サーバーが、引数で決まる相手へ自分で問い合わせる指定を断る(Issue #559)。
+/// 読んだ内容を引数に入れると、相手のホスト名や URL を通して外へ出せてしまう。
+/// 形式の検査では足りない(ホスト名のラベルでも運べる)ので、指定そのものを禁じる。
+/// 許可の表を更新するときは、他にも無いか本家の実装で確かめ直す(`scripts/gen-plugin-endpoints.py`)。
+fn refuse_server_side_fetch(
+    endpoint: &str,
+    params: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    let refused = match endpoint {
+        // `host` を付けると、DB に無いユーザーを webfinger で取りに行く
+        "users/show" => params
+            .get("host")
+            .is_some_and(|v| !v.is_null())
+            .then_some("host"),
+        // `alsoKnownAs` は webfinger で、`fields` の `https://` の値はリンクの検証で取りに行く
+        "i/update" => ["alsoKnownAs", "fields"]
+            .into_iter()
+            .find(|k| params.contains_key(*k)),
+        _ => None,
+    };
+    match refused {
+        Some(k) => Err(format!("{endpoint}: {k} is not allowed")),
+        None => Ok(()),
     }
 }
 
@@ -194,6 +221,77 @@ mod tests {
             .get("err")
             .is_some());
         assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+
+    /// サーバーが引数のホストやURLへ自分で取りに行く指定は、内容の持ち出しに使える(Issue #559)。
+    #[tokio::test]
+    async fn refuses_params_that_make_the_server_fetch_from_a_chosen_host() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["users/show", "i/update"], Cancel::default());
+        for (name, params) in [
+            (
+                "users/show",
+                json!({ "username": "secret-data", "host": "attacker.example" }),
+            ),
+            ("users/show", json!({ "username": "a", "host": "" })),
+            (
+                "i/update",
+                json!({ "alsoKnownAs": ["secret@attacker.example"] }),
+            ),
+            ("i/update", json!({ "alsoKnownAs": [] })),
+            (
+                "i/update",
+                json!({ "fields": [{ "name": "a", "value": "https://attacker.example/x" }] }),
+            ),
+            ("i/update", json!({ "fields": [] })),
+        ] {
+            assert!(
+                call(&h, name, params.clone()).await.get("err").is_some(),
+                "{name} {params}"
+            );
+        }
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn allows_the_local_forms_of_those_apis() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["users/show", "i/update"], Cancel::default());
+        for (name, params) in [
+            ("users/show", json!({ "username": "alice" })),
+            ("users/show", json!({ "username": "alice", "host": null })),
+            ("users/show", json!({ "userId": "u1" })),
+            (
+                "i/update",
+                json!({ "name": "new name", "description": "d" }),
+            ),
+        ] {
+            assert!(
+                call(&h, name, params.clone()).await.get("ok").is_some(),
+                "{name} {params}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_call_does_not_use_up_the_call_count() {
+        let mock = server().await;
+        let h = host(mock.uri(), &["users/show", "notes/show"], Cancel::default());
+        for _ in 0..(MAX_CALLS + 5) {
+            assert!(call(
+                &h,
+                "users/show",
+                json!({ "username": "a", "host": "x.example" })
+            )
+            .await
+            .get("err")
+            .is_some());
+        }
+        assert!(call(&h, "notes/show", json!({ "noteId": "n" }))
+            .await
+            .get("ok")
+            .is_some());
+        assert!(!h.call_limit_hit());
     }
 
     #[tokio::test]
