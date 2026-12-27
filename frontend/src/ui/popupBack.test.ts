@@ -22,6 +22,9 @@ const { default: ReactionAcceptanceSelect } = await import("./ReactionAcceptance
 const { default: AccountSelect } = await import("./AccountSelect.svelte");
 const { default: Column } = await import("./Column.svelte");
 const { default: Backstage } = await import("./Backstage.svelte");
+const { default: ProfileModal } = await import("./ProfileModal.svelte");
+const { default: ComposeBar } = await import("./ComposeBar.svelte");
+const { plugins } = await import("../lib/plugins.svelte");
 
 const account = {
   id: "a1",
@@ -191,5 +194,88 @@ describe("戻る操作でポップアップを閉じる(Issue #825)", () => {
     await fireEvent.click(r.getByTestId("dd"));
     await settle();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("プロフィールのユーザーメニュー(Issue #825)", () => {
+  it("戻るでメニューだけ閉じ、次の戻るでプロフィールが閉じる", async () => {
+    const profile = {
+      user: {
+        id: "u1", username: "alice", host: null, name: "Alice", avatarUrl: null, avatarBlurhash: null,
+        isBot: false, isCat: false, followersCount: 0, followingCount: 0, notesCount: 0,
+        emojis: {}, bio: null, bannerUrl: null,
+      },
+      isFollowing: false, isMuted: false, isBlocking: false, isRenoteMuted: false,
+      profileUrl: null, isSelf: false,
+    };
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "get_user_profile" ? profile : cmd === "get_user_notes" ? [] : null),
+    );
+    const onclose = vi.fn();
+    const r = render(ProfileModal, { props: { target: { userId: "u1" }, accountId: "a1", onclose } });
+    await fireEvent.click(await r.findByRole("button", { name: "ユーザーメニュー" }));
+    const menu = () => $('[data-testid="user-menu"]');
+    await waitFor(() => expect(menu()).not.toBeNull());
+    await settle();
+
+    await back();
+    expect(menu()).toBeNull();
+    expect(onclose).not.toHaveBeenCalled();
+    await back();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("投稿欄のメニュー(Issue #825)", () => {
+  beforeEach(() => {
+    app.booting = false;
+  });
+  afterEach(() => {
+    cleanup();
+    app.booting = true;
+    plugins.enabled = false;
+    plugins.list = [];
+  });
+
+  it("添付", async () => {
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByTitle("画像を添付"));
+    await expectClosedByBack(() => r.queryByText("ドライブから選択"));
+  });
+
+  it("下書き", async () => {
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByTitle("下書き"));
+    await expectClosedByBack(() => r.queryByText("現在の内容を下書き保存"));
+  });
+
+  it("絵文字", async () => {
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByTitle("絵文字を挿入"));
+    await expectClosedByBack(() => r.queryByPlaceholderText("絵文字を検索…"));
+  });
+
+  it("プラグイン", async () => {
+    plugins.enabled = true;
+    plugins.list = [
+      {
+        id: "p", name: "P", version: "1", author: "", description: "", enabled: true,
+        permissions: [], apiRead: [], apiWrite: [], problem: null,
+        actions: [{ id: "a", on: "compose", label: "Do it" }],
+      },
+    ];
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByTestId("compose-plugins"));
+    await expectClosedByBack(() => r.queryByText("Do it"));
+  });
+
+  it("添付からドライブを開くと、ドライブは開いたままで、戻るで閉じる", async () => {
+    const r = render(ComposeBar);
+    await fireEvent.click(r.getByTitle("画像を添付"));
+    await settle();
+    await fireEvent.click(r.getByText("ドライブから選択"));
+    await settle();
+    // メニューは消え、同じ文言を見出しに持つドライブの画面が開いている。
+    await expectClosedByBack(() => r.queryByText("ドライブから選択"));
   });
 });

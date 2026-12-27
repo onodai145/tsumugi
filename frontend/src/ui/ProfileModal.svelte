@@ -20,6 +20,7 @@
   import { clampMenuTop, visibleBottom } from "../lib/popoverPosition";
   import { MoreHorizontal } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   let { target, accountId, onclose }: { target: ProfileTarget; accountId: string; onclose: () => void } =
     $props();
@@ -417,7 +418,7 @@
           {#if userMenuOpen && userMenuPos}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (userMenuOpen = false)} role="presentation">
+            <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (userMenuOpen = false)} onclick={() => (userMenuOpen = false)} role="presentation">
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
