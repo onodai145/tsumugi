@@ -333,12 +333,19 @@ mod tests {
     /// `rquickjs` の feature の組み合わせ次第でメモリ上限は黙って効かなくなるので、ここで見張る。
     #[tokio::test]
     async fn memory_limit_is_enforced() {
+        // 見るのはメモリの上限。カバレッジ計測の下では実行が遅く、既定の 5 秒では先に時間の上限に達するので広げる。
+        let limits = Limits {
+            script: Duration::from_secs(600),
+            total: Duration::from_secs(600),
+            ..Limits::default()
+        };
         for body in [
             "return { message: 'x'.repeat(100 * 1024 * 1024) }",
             "const a = []; while (true) a.push('x'.repeat(1024) + a.length)",
             "let a = null; while (true) a = { a, v: [1,2,3] }",
         ] {
-            assert_eq!(run(body).await, Err(RunError::Memory), "{body}");
+            let r = run_code(action(body), limits).await.0;
+            assert_eq!(r, Err(RunError::Memory), "{body}");
         }
     }
 

@@ -124,6 +124,11 @@ impl Sample {
             .unwrap_or_else(|e| panic!("{action}: {e:?} {json}"))
     }
 
+    /// `read-later` が保存した一覧。
+    fn stored_items(&self) -> Vec<Value> {
+        serde_json::from_str(&self.host.storage.lock().unwrap()["items"]).unwrap()
+    }
+
     fn calls(&self) -> Vec<(String, Value)> {
         self.host.calls.lock().unwrap().clone()
     }
@@ -345,38 +350,40 @@ async fn read_later() {
         )
     );
 
-    // 50 件を超えた分は、古いものから消える。
-    for i in 0..55 {
-        s.run("save", note(json!({ "id": format!("x{i}") }))).await;
-    }
-    let out = s.run("list", note(json!({}))).await;
-    let list = out.clipboard.unwrap();
-    assert_eq!(list.lines().count(), 50);
-    assert!(list.starts_with("- [@bob@remote.example](https://misskey.example/notes/x54)"));
-
-    // 長い本文や CW でも、保存領域の上限に収まる。
+    // 長い CW と長い本文の 2 件を保存し、その 2 件を繰り返して上限の 50 件がある状態を作る。
+    // (保存を 50 回実行すると、テストが重くなる。)
     let long = "😀".repeat(3000);
-    for i in 0..50 {
-        let cw = if i % 2 == 0 {
-            json!(long.clone())
-        } else {
-            Value::Null
-        };
-        s.run(
-            "save",
-            note(json!({ "id": format!("y{i}"), "cw": cw, "text": long.clone() })),
-        )
-        .await;
+    for (id, cw) in [("long-cw", json!(long)), ("long-text", Value::Null)] {
+        s.run("save", note(json!({ "id": id, "cw": cw, "text": long })))
+            .await;
     }
-    let stored: usize = s
-        .host
+    let mut items = s.stored_items();
+    let longest = [items[0].clone(), items[1].clone()];
+    items = (0..50)
+        .map(|i| {
+            let mut item = longest[i % 2].clone();
+            item["url"] = json!(format!("https://misskey.example/notes/x{i}"));
+            item
+        })
+        .collect();
+    s.host
         .storage
         .lock()
         .unwrap()
-        .values()
-        .map(String::len)
-        .sum();
+        .insert("items".into(), Value::from(items).to_string());
+
+    // 50 件を超えた分は、古いもの(末尾)から消える。
+    let out = s.run("save", note(json!({ "id": "newest" }))).await;
+    assert_eq!(out.message.as_deref(), Some("保存しました(50 件)"));
+    let items = s.stored_items();
+    assert_eq!(items[0]["url"], "https://misskey.example/notes/newest");
+    assert_eq!(items[49]["url"], "https://misskey.example/notes/x48");
+    // 長い本文や CW で 50 件あっても、保存領域の上限に収まる。
+    let stored = Value::from(items).to_string().len();
     assert!(stored <= 64 * 1024, "{stored} bytes");
+
+    let out = s.run("list", note(json!({}))).await;
+    assert_eq!(out.clipboard.unwrap().lines().count(), 50);
 }
 
 #[tokio::test]
