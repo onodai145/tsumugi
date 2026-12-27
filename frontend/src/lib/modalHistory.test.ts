@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { settleHistory } from "../test-history";
 
 // history.back()のpopstateは非同期なので、イベントループを少し回して待つ
-const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+const settle = settleHistory;
 // release直後に積まれるマイクロタスク(history.goの一括発行)を流す
 const flushMicrotasks = () => Promise.resolve();
 
@@ -187,7 +188,7 @@ describe("modalHistory", () => {
     const b = open();
     const c = open();
     const d = open();
-    // jsdom は go の行き先を呼んだ時点で決めるので、出した順に現在地から適用する形を手で作る。
+    // jsdom は、前の移動が適用される前の現在地から行き先を決めるので、出した順に適用する形を手で作る。
     const moves = [-1]; // 先に始まっていた利用者の戻る
     vi.spyOn(history, "go").mockImplementation((delta) => void moves.push(delta ?? 0));
     const landAll = () => {

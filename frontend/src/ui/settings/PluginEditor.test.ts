@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
+import { settleHistory } from "../../test-history";
 
 vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -82,7 +83,7 @@ describe("PluginEditor", () => {
   it("モバイルで、戻る操作を 2 回しても確認が出て、下の画面は閉じない", async () => {
     const before = app.ui.uiMode;
     app.ui.uiMode = "mobile";
-    const settle = () => new Promise<void>((r) => setTimeout(r, 30));
+    const settle = settleHistory;
     const below = vi.fn(); // 下の設定画面の代わり
     const releaseBelow = pushModalHistory(below);
     try {

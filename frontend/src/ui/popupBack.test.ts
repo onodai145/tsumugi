@@ -27,6 +27,7 @@ const { default: ComposeBar } = await import("./ComposeBar.svelte");
 const { plugins } = await import("../lib/plugins.svelte");
 const { default: NoteCard } = await import("./NoteCard.svelte");
 import type { Note } from "../bindings/tauri.gen";
+import { settleHistory } from "../test-history";
 
 const account = {
   id: "a1",
@@ -38,7 +39,7 @@ const account = {
   instance: null,
 } as unknown as (typeof app.accounts)[number];
 
-const settle = () => new Promise<void>((r) => setTimeout(r, 30));
+const settle = settleHistory;
 async function back() {
   history.back();
   await settle();

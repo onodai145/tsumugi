@@ -15,8 +15,9 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() =
 import ReportUserDialog from "./ReportUserDialog.svelte";
 import Modal from "./Modal.svelte";
 import { app } from "../lib/store.svelte";
+import { settleHistory } from "../test-history";
 
-const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+const settle = settleHistory;
 
 afterEach(async () => {
   cleanup();
