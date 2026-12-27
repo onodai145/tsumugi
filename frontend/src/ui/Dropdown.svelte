@@ -3,6 +3,7 @@
   // 汎用の値+ラベル ドロップダウン（テーマ適用・portal で overflow 脱出）。
   import { Button } from "$lib/components/ui/button";
   import { placeVertically, placementStyle, type VerticalPlacement } from "../lib/popoverPosition";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   let {
     value = $bindable(),
@@ -54,7 +55,7 @@
 {#if open && pos}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (open = false)} role="presentation">
+  <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (open = false)} onclick={() => (open = false)} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div

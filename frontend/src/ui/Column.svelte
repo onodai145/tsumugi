@@ -14,6 +14,7 @@
   import { vibrate } from "../lib/ipc";
   import { isMobilePlatform } from "../lib/platform";
   import { resolveColumnDragHint, type ColumnDragDirection } from "../lib/columnDragHint";
+  import { closeOnBack } from "../lib/closeOnBack";
 
   let {
     group,
@@ -515,7 +516,7 @@
   {#if menuOpen && menuPos}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="fixed inset-0 z-[1010]" use:portal onclick={() => (menuOpen = false)} role="presentation">
+    <div class="fixed inset-0 z-[1010]" use:portal use:closeOnBack={() => (menuOpen = false)} onclick={() => (menuOpen = false)} role="presentation">
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
