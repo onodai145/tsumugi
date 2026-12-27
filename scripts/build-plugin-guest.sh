@@ -51,6 +51,10 @@ if [ -z "${WASI_SDK:-}" ]; then
 fi
 
 export CARGO_TARGET_DIR="$guest/target/cargo"
+# 利用者の RUSTFLAGS を、wasm のゲストに渡さない。x86 向けの指定(makepkg.conf の -Ctarget-cpu=native など)は、
+# 大量の警告や、リンクの失敗の原因になる。空の CARGO_ENCODED_RUSTFLAGS は、RUSTFLAGS や Cargo の設定の
+# rustflags より優先される。
+export CARGO_ENCODED_RUSTFLAGS=""
 cargo build --release --locked --manifest-path "$guest/Cargo.toml" --target wasm32-wasip1
 mkdir -p "$guest/dist"
 cp "$CARGO_TARGET_DIR/wasm32-wasip1/release/tsumugi_plugin_guest.wasm" "$guest/dist/guest.wasm"
