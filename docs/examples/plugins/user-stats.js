@@ -9,11 +9,13 @@
 // Misskey の API は、ヘッダーの "api" に書いたものだけを tsumugi.api で呼べます。
 tsumugi.action("show", async ({ user }) => {
   const detail = await tsumugi.api("users/show", { userId: user.id });
-  const count = (value) => value ?? "非公開";
+  // 見せない設定の人数は、0 で返ります。公開でない設定で 0 のときは「非公開」と表示します。
+  const count = (value, visibility) =>
+    value === 0 && visibility !== "public" ? "非公開" : (value ?? "不明");
   return {
     message:
-      `@${user.username}: ノート ${count(detail.notesCount)}` +
-      ` / フォロー中 ${count(detail.followingCount)}` +
-      ` / フォロワー ${count(detail.followersCount)}`,
+      `@${user.username}: ノート ${detail.notesCount ?? "不明"}` +
+      ` / フォロー中 ${count(detail.followingCount, detail.followingVisibility)}` +
+      ` / フォロワー ${count(detail.followersCount, detail.followersVisibility)}`,
   };
 });

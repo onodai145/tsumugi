@@ -210,6 +210,8 @@ async fn compose_tools() {
         ("quote", compose("", "")),
         ("halfwidth", compose("abc あ！", "")),
         ("cw", compose("一行だけ", "")),
+        ("cw", compose("\n本文", "")),
+        ("cw", compose("　 \n本文", "")),
         ("cw", compose("見出し\n本文", "すでにある")),
     ] {
         let out = s.run(action, input.clone()).await;
@@ -242,18 +244,37 @@ async fn user_stats() {
         [("users/show".into(), json!({ "userId": "u2" }))]
     );
 
-    // 返らない項目は「非公開」と出す(`null` と表示しない)。
+    // 本家は、見えない人数を 0 で返す。公開でない設定で 0 なら「非公開」と出す。
+    // 公開でなくても数が返るとき(フォローしている相手など)は、その数を出す。
     let s = Sample::with_replies(
         "user-stats",
         [(
             "users/show",
-            Ok(json!({ "notesCount": 12, "followingCount": null })),
+            Ok(json!({
+                "notesCount": 12,
+                "followingCount": 0, "followingVisibility": "private",
+                "followersCount": 4, "followersVisibility": "followers",
+            })),
         )],
     );
     let out = s.run("show", json!({ "user": user })).await;
     assert_eq!(
         out.message.as_deref(),
-        Some("@bob: ノート 12 / フォロー中 非公開 / フォロワー 非公開")
+        Some("@bob: ノート 12 / フォロー中 非公開 / フォロワー 4")
+    );
+
+    // 公開の 0 は 0。返らない項目は「不明」(`null` や `undefined` と表示しない)。
+    let s = Sample::with_replies(
+        "user-stats",
+        [(
+            "users/show",
+            Ok(json!({ "followersCount": 0, "followersVisibility": "public" })),
+        )],
+    );
+    let out = s.run("show", json!({ "user": user })).await;
+    assert_eq!(
+        out.message.as_deref(),
+        Some("@bob: ノート 不明 / フォロー中 不明 / フォロワー 0")
     );
 }
 

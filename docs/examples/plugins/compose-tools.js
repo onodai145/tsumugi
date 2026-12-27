@@ -20,6 +20,8 @@ tsumugi.action("cw", async ({ compose }) => {
   if (compose.cw) return { message: "CW がすでに入っています" };
   const [first, ...rest] = compose.text.split("\n");
   if (rest.length === 0) return { message: "2 行以上の本文が必要です" };
+  // cw を空文字にすると「CW を外す」になり、1 行目が消えるだけになります。
+  if (!first.trim()) return { message: "1 行目が空です" };
   return { compose: { cw: first, text: rest.join("\n") } };
 });
 
