@@ -9,13 +9,22 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
          'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
 optdepends=('gst-plugins-bad: additional media formats')
-makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake' 'cargo-about>=0.8.4')
+makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake' 'cargo-about>=0.8.4' 'rust-wasm')
 # makepkg's LTO flags make the bundled C/C++ (ring, SQLite, llama.cpp) fail to link into Rust.
 options=('!lto')
 provides=('tsumugi')
 conflicts=('tsumugi-bin' 'tsumugi-git')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('d59264d4ba2d19a1756fe3a77afe88811fb499f7874370da5c883a2e90bdf228')
+# The plugin runtime runs QuickJS compiled to wasm (Issue #559). build.rs refuses to build without
+# src-tauri/plugin-guest/dist/guest.wasm, which scripts/build-plugin-guest.sh builds with wasi-sdk's
+# clang. Download wasi-sdk here (makepkg verifies the checksum) instead of letting rquickjs-sys fetch it
+# unverified during build(). Keep the version and checksums in step with scripts/build-plugin-guest.sh.
+# Releases up to v0.14.0 have no plugin guest, so prepare() and build() check for it before using it.
+source_x86_64=("wasi-sdk-24.0-x86_64-linux.tar.gz::https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-x86_64-linux.tar.gz")
+sha256sums_x86_64=('c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5')
+source_aarch64=("wasi-sdk-24.0-arm64-linux.tar.gz::https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24/wasi-sdk-24.0-arm64-linux.tar.gz")
+sha256sums_aarch64=('ae6c1417ea161e54bc54c0a168976af57a0c6e53078857886057a71a0d928646')
 
 prepare() {
   cd "$pkgname-$pkgver/frontend"
@@ -24,6 +33,11 @@ prepare() {
   cd "../src-tauri"
   # All targets: the license notices (cargo-about) resolve the whole dependency graph.
   cargo fetch --locked
+
+  # The plugin guest's crates (its own Cargo.lock, outside the main workspace); build() runs offline.
+  if [[ -f plugin-guest/Cargo.toml ]]; then
+    cargo fetch --locked --manifest-path plugin-guest/Cargo.toml
+  fi
 }
 
 build() {
@@ -34,6 +48,16 @@ build() {
   # stages one tree per version under bundle/deb. A tree left by an older version would be picked
   # by `find` in package(), so only the tree built now may exist.
   rm -rf "$srcdir/target/release/bundle/deb"
+
+  # Build the plugin guest with the wasi-sdk that makepkg downloaded and verified (extracted into $srcdir).
+  if [[ -f scripts/build-plugin-guest.sh ]]; then
+    local sdk
+    case "$CARCH" in
+      x86_64) sdk="$srcdir/wasi-sdk-24.0-x86_64-linux" ;;
+      aarch64) sdk="$srcdir/wasi-sdk-24.0-arm64-linux" ;;
+    esac
+    WASI_SDK="$sdk" scripts/build-plugin-guest.sh
+  fi
   cargo tauri build --bundles deb -- --frozen
 }
 
