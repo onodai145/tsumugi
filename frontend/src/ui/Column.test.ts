@@ -89,17 +89,18 @@ describe("Column タブバーの位置(Issue #577)", () => {
     expect(bar!.compareDocumentPosition(body!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("アクティブタブの強調線は、topでは下側・bottomでは上側(本文と反対側)に付く", () => {
+  it("アクティブタブの強調線は、topでは上側・bottomでは下側(本文と反対側)に付く", () => {
     const top = renderColumn();
     const topActive = top.container.querySelector<HTMLElement>('[data-tab-id="t1"]')!;
-    expect(topActive.className).toContain("inset_0_-2px");
+    expect(topActive.className).toContain("inset_0_2px");
+    expect(topActive.className).not.toContain("inset_0_-2px");
     cleanup();
 
     app.ui = { ...app.ui, tabBarPosition: "bottom" };
     const bottom = renderColumn();
     const bottomActive = bottom.container.querySelector<HTMLElement>('[data-tab-id="t1"]')!;
-    expect(bottomActive.className).toContain("inset_0_2px");
-    expect(bottomActive.className).not.toContain("inset_0_-2px");
+    expect(bottomActive.className).toContain("inset_0_-2px");
+    expect(bottomActive.className).not.toContain("inset_0_2px");
   });
 
   it("メニューは、topではボタンの下に、bottomではボタンの上に開く", async () => {
@@ -140,5 +141,54 @@ describe("Column タブバーの折り返し(Issue #111)", () => {
     const menu = getByTitle("メニュー");
     expect(menu.classList.contains("self-end")).toBe(true);
     expect(menu.classList.contains("self-start")).toBe(false);
+  });
+});
+
+describe("Column タブの形(Issue #772)", () => {
+  const tabEl = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!;
+
+  it("topでは全タブが上の角丸の輪郭を持ち、選択中だけが本文と同じ背景で区切り線に被さる", () => {
+    const { container } = renderColumn();
+    const active = tabEl(container, "t1");
+    const inactive = tabEl(container, "t2");
+    for (const el of [active, inactive]) {
+      expect(el.classList.contains("rounded-t-md")).toBe(true);
+      expect(el.classList.contains("border")).toBe(true);
+      expect(el.classList.contains("border-b-0")).toBe(true);
+    }
+    expect(active.classList.contains("col-bg")).toBe(true);
+    expect(active.classList.contains("-mb-px")).toBe(true);
+    // 被せる1pxを内側の余白で相殺する(行に選択中しか無いカラムだけ1px低くならないように)。
+    expect(active.classList.contains("pb-px")).toBe(true);
+    expect(inactive.classList.contains("pb-px")).toBe(false);
+    expect(inactive.classList.contains("col-bg")).toBe(false);
+    expect(inactive.classList.contains("-mb-px")).toBe(false);
+  });
+
+  it("bottomでは上下が反転する", () => {
+    app.ui = { ...app.ui, tabBarPosition: "bottom" };
+    const { container } = renderColumn();
+    const active = tabEl(container, "t1");
+    const inactive = tabEl(container, "t2");
+    for (const el of [active, inactive]) {
+      expect(el.classList.contains("rounded-b-md")).toBe(true);
+      expect(el.classList.contains("border-t-0")).toBe(true);
+      expect(el.classList.contains("rounded-t-md")).toBe(false);
+    }
+    expect(active.classList.contains("-mt-px")).toBe(true);
+    expect(active.classList.contains("pt-px")).toBe(true);
+    expect(active.classList.contains("pb-px")).toBe(false);
+    expect(active.classList.contains("-mb-px")).toBe(false);
+    expect(inactive.classList.contains("-mt-px")).toBe(false);
+  });
+
+  it("非選択タブは半透明にせず、文字を薄い色にする", () => {
+    const { container } = renderColumn();
+    const name = (id: string) => tabEl(container, id).querySelector<HTMLElement>('[data-testid="column-tab-name"]')!;
+    expect(tabEl(container, "t2").classList.contains("opacity-65")).toBe(false);
+    expect(name("t2").classList.contains("text-muted-foreground")).toBe(true);
+    expect(name("t2").classList.contains("text-foreground")).toBe(false);
+    expect(name("t1").classList.contains("text-foreground")).toBe(true);
+    expect(name("t1").classList.contains("text-muted-foreground")).toBe(false);
   });
 });
