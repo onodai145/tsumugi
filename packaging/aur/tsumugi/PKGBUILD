@@ -1,6 +1,6 @@
 # Maintainer: onodai145
 pkgname=tsumugi
-pkgver=0.14.0
+pkgver=0.15.0
 pkgrel=1
 pkgdesc="Misskey multi-column desktop client (Krile-like UX) built on Tauri v2"
 arch=('x86_64' 'aarch64')
@@ -15,7 +15,7 @@ options=('!lto')
 provides=('tsumugi')
 conflicts=('tsumugi-bin' 'tsumugi-git')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('d59264d4ba2d19a1756fe3a77afe88811fb499f7874370da5c883a2e90bdf228')
+sha256sums=('45f97e88749aae56ecd5c38296db047f8ebba543cf661f92d12312ebb5310796')
 # The plugin runtime runs QuickJS compiled to wasm (Issue #559). build.rs refuses to build without
 # src-tauri/plugin-guest/dist/guest.wasm, which scripts/build-plugin-guest.sh builds with wasi-sdk's
 # clang. Download wasi-sdk here (makepkg verifies the checksum) instead of letting rquickjs-sys fetch it
