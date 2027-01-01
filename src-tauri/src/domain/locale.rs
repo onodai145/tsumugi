@@ -11,6 +11,13 @@ pub enum UiLocale {
 }
 
 impl UiLocale {
+    /// 言語タグ(`ja` など)。
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Ja => "ja",
+        }
+    }
+
     /// `ja-JP` や `ja_JP.UTF-8` の言語部分を、対応している言語と照合する。
     pub fn from_tag(tag: &str) -> Option<Self> {
         let language = tag.split(['-', '_', '.']).next()?;
@@ -59,5 +66,6 @@ mod tests {
     #[test]
     fn serializes_as_the_i18next_language_code() {
         assert_eq!(serde_json::to_value(UiLocale::Ja).unwrap(), "ja");
+        assert_eq!(UiLocale::Ja.tag(), "ja");
     }
 }
