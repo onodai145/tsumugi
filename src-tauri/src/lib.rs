@@ -284,6 +284,9 @@ pub fn run() {
     // Android ではメイン WebView が外部オリジンへ自分で遷移してしまうため、Rust 側でも止める(Issue #660)。
     #[cfg(target_os = "android")]
     let tauri_builder = tauri_builder.plugin(nav_guard::plugin());
+    // OS 標準の音声合成(Issue #837)。画面には公開しない。
+    #[cfg(target_os = "android")]
+    let tauri_builder = tauri_builder.plugin(tauri_plugin_os_tts::init());
 
     tauri_builder
         .plugin(tauri_plugin_os::init())

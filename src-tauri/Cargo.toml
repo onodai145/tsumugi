@@ -143,6 +143,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+# OS 標準の音声合成(tts/os/android.rs、Issue #837)。
+tauri-plugin-os-tts = { path = "plugins/tauri-plugin-os-tts" }
 # プラグインのゲストへ渡す乱数(plugin/sandbox.rs)。デスクトップは別の節で入っている。
 getrandom = "0.3"
 android-native-keyring-store = "1.0.0"

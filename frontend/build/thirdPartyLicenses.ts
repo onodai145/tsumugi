@@ -14,7 +14,7 @@ export const ALLOWED_NPM_LICENSES: ReadonlySet<string> = new Set([
   "Apache-2.0 OR MIT", "MIT OR Apache-2.0", "MIT AND Unicode-3.0", "MIT AND CC-BY-4.0 AND Unicode-3.0",
 ]);
 
-const OWN_CRATES = new Set(["tsumugi", "tauri-plugin-haptics"]);
+const OWN_CRATES = new Set(["tsumugi", "tauri-plugin-haptics", "tauri-plugin-os-tts"]);
 const ORDER: LicenseEcosystem[] = ["app", "rust", "npm", "android", "other"];
 
 export type RawComponent = Omit<LicenseComponent, "texts"> & { texts: string[] };

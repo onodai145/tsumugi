@@ -2,6 +2,16 @@
 //! WAV を返す OS(Windows・macOS・Android)は `wav_engine` の `WavBackend`、Linux は自分で鳴らす経路
 //! (`engine::DirectSpeech`)で実装する。
 
+// Android のプラグインは Android だけの依存で、ホストでは単体でテストできない(cargo が feature の解決で
+// panic する)。ホストで確かめられる部分(Kotlin との型と、失敗の分類)だけを、本体のテストで読み込む。
+#[cfg(target_os = "android")]
+pub mod android;
+#[cfg(test)]
+#[path = "../../../plugins/tauri-plugin-os-tts/src/error.rs"]
+mod android_plugin_error;
+#[cfg(test)]
+#[path = "../../../plugins/tauri-plugin-os-tts/src/models.rs"]
+mod android_plugin_models;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 pub mod say;
 #[cfg(all(
@@ -114,7 +124,13 @@ fn platform_engine(_app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn Spee
 }
 // --- /Windows ---
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(target_os = "android")]
+fn platform_engine(app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
+    let backend = android::AndroidBackend::new(app.clone());
+    Some(Arc::new(wav_engine::WavEngine::new(backend, lang)))
+}
+
+#[cfg(target_os = "ios")]
 fn platform_engine(_app: &tauri::AppHandle, _lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
     None
 }
