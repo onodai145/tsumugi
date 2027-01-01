@@ -134,6 +134,8 @@ apple-native-keyring-store = { version = "1.0.1", features = ["keychain"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1.1.0"
+# OS 標準の音声合成(tts/os/windows.rs、Issue #837)。
+windows = { version = "0.61", features = ["Foundation", "Foundation_Collections", "Media_Core", "Media_SpeechSynthesis", "Storage_Streams"] }
 # クリップボードの持ち主のプロセスを調べる(clipboard_owner.rs、Issue #612)。
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging"] }
 

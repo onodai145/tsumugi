@@ -7052,6 +7052,7 @@ dependencies = [
  "wasmi",
  "wat",
  "webkit2gtk",
+ "windows 0.61.3",
  "windows-native-keyring-store",
  "windows-sys 0.59.0",
  "wiremock",

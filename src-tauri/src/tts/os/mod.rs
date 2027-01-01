@@ -16,12 +16,16 @@ pub mod voice;
 pub mod wav;
 #[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 pub mod wav_engine;
+#[cfg(windows)]
+pub mod windows;
 
 use crate::domain::UiMessage;
 use crate::error::{Error, Result};
 use crate::tts::engine::SpeechEngine;
 use std::sync::Arc;
 pub use types::OsError;
+#[cfg(windows)]
+use types::OsVoice;
 
 /// いまの表示言語(`ja` など)。OS の既定の声を選ぶのに使う。
 pub type LangFn = Arc<dyn Fn() -> &'static str + Send + Sync>;
@@ -67,7 +71,50 @@ fn platform_engine(app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn Speec
     Some(Arc::new(wav_engine::WavEngine::new(backend, lang)))
 }
 
-#[cfg(any(windows, target_os = "ios", target_os = "android"))]
+// --- Windows ---
+/// WinRT の呼び出しを打ち切るまでの時間。
+#[cfg(windows)]
+const WINRT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// ブロッキングの WinRT の呼び出しを、別のスレッドで時間の上限つきで行う。
+#[cfg(windows)]
+async fn winrt<T: Send + 'static>(
+    call: impl FnOnce() -> std::result::Result<T, OsError> + Send + 'static,
+) -> std::result::Result<T, OsError> {
+    tokio::time::timeout(WINRT_TIMEOUT, tokio::task::spawn_blocking(call))
+        .await
+        .map_err(|_| OsError::Failed("timeout".into()))?
+        .map_err(|_| OsError::Failed("synthesis thread failed".into()))?
+}
+
+#[cfg(windows)]
+struct WinRtBackend;
+
+#[cfg(windows)]
+#[async_trait::async_trait]
+impl wav_engine::WavBackend for WinRtBackend {
+    async fn list(&self) -> std::result::Result<Vec<OsVoice>, OsError> {
+        winrt(self::windows::list_voices).await
+    }
+
+    async fn synthesize(
+        &self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+    ) -> std::result::Result<Vec<u8>, OsError> {
+        let (text, voice) = (text.to_string(), voice.to_string());
+        winrt(move || self::windows::synthesize(&text, &voice, speed)).await
+    }
+}
+
+#[cfg(windows)]
+fn platform_engine(_app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
+    Some(Arc::new(wav_engine::WavEngine::new(WinRtBackend, lang)))
+}
+// --- /Windows ---
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn platform_engine(_app: &tauri::AppHandle, _lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
     None
 }
