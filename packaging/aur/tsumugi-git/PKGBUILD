@@ -9,7 +9,8 @@ url="https://github.com/onodai145/tsumugi"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'alsa-lib' 'dbus' 'libayatana-appindicator' 'librsvg'
          'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
-optdepends=('gst-plugins-bad: additional media formats')
+optdepends=('gst-plugins-bad: additional media formats'
+            'speech-dispatcher: read notes aloud with the OS text-to-speech')
 makedepends=('rust' 'cargo-tauri' 'nodejs' 'pnpm' 'git' 'cmake' 'cargo-about>=0.8.4' 'rust-wasm')
 # makepkg's LTO flags make the bundled C/C++ (ring, SQLite, llama.cpp) fail to link into Rust.
 options=('!lto')
