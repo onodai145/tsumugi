@@ -6,14 +6,15 @@
   import { Button } from "$lib/components/ui/button";
   import { app } from "../../lib/store.svelte";
   import { commands, unwrap, type SpeechCoreInfo, type SpeechEngineKind, type Voice } from "../../lib/ipc";
-  import { isMobilePlatform } from "../../lib/platform";
+  import { isLinuxPlatform, isMobilePlatform } from "../../lib/platform";
+  import { isVoiceOfEngine, voiceIdForEngine } from "../../lib/speechDefaults";
   import { creditFor, installedVoices } from "../../lib/speechCore";
   import { uiMessageText } from "../../lib/uiMessage";
   import SpeechCoreSection from "./SpeechCoreSection.svelte";
   import Dropdown from "../Dropdown.svelte";
 
   // 読み上げの全体設定(Issue #625)。外部の VOICEVOX 互換エンジン(VOICEVOX ENGINE / AivisSpeech Engine)に接続するか、
-  // 内蔵の VOICEVOX CORE(段階2。デスクトップのみ)を使う。
+  // 内蔵の VOICEVOX CORE(段階2。デスクトップのみ)、OS 標準の音声合成(Issue #837)を使う。
   let enabled = $state(app.speech.enabled);
   let engine = $state<SpeechEngineKind>(app.speech.engine);
   /// 内蔵エンジンの状態(`SpeechCoreSection` が埋める)。取得済みの声の選択肢とクレジットに使う。
@@ -36,6 +37,9 @@
   let volume = $state(app.speech.volume);
 
   let voices = $state<Voice[]>([]);
+  /// OS 標準の声(OS 標準を選んでいる間に取得する)。
+  let osVoices = $state<Voice[]>([]);
+  let osVoicesError = $state<string | null>(null);
   let connecting = $state(false);
   let connectResult = $state<string | null>(null);
   let busy = $state(false);
@@ -52,8 +56,8 @@
     const s = app.speechStatus;
     // 状態は、保存済みのエンジンのもの。保存前にラジオを切り替えただけなら、出さない(別のエンジンの状態になる)。
     if (engine !== app.speech.engine) return "";
-    if (engine === "voicevoxCore") {
-      if (s.type === "ok") return t("settings_speech_core_working");
+    if (engine === "voicevoxCore" || engine === "os") {
+      if (s.type === "ok") return engine === "os" ? t("settings_speech_os_working") : t("settings_speech_core_working");
       if (s.type === "error") return t("settings_speech_failing", { message: uiMessageText(s.message) });
       return "";
     }
@@ -61,8 +65,38 @@
     if (s.type === "error") return t("settings_speech_engine_unreachable", { message: uiMessageText(s.message) });
     return "";
   });
-  /// 声の選択肢。外部は接続テストで取得したもの、内蔵は取得済みの VVM の声。
-  const voiceOptions = $derived(engine === "voicevoxCore" ? installedVoices(coreInfo) : voices);
+  /// 声の選択肢。外部は接続テストで取得したもの、内蔵は取得済みの VVM の声、OS 標準は「OS の既定の声」と端末の声。
+  const voiceOptions = $derived(
+    engine === "os"
+      ? [{ id: "", label: t("settings_speech_os_default_voice") }, ...osVoices]
+      : engine === "voicevoxCore"
+        ? installedVoices(coreInfo)
+        : voices,
+  );
+
+  /// エンジンを切り替えたときだけ、声の指定を新しいエンジンのものにする。
+  function switchEngine(next: SpeechEngineKind) {
+    defaultVoiceId = voiceIdForEngine(next, defaultVoiceId, app.speech.defaultVoiceId);
+  }
+
+  // OS 標準を選んでいる間は、端末の声を取得する。無くなった声の指定は、OS の既定に戻す。
+  $effect(() => {
+    if (engine !== "os") return;
+    let cancelled = false;
+    osVoicesError = null;
+    unwrap(commands.listOsSpeechVoices())
+      .then((list) => {
+        if (cancelled) return;
+        osVoices = list;
+        if (isVoiceOfEngine("os", defaultVoiceId) && !list.some((v) => v.id === defaultVoiceId)) defaultVoiceId = "";
+      })
+      .catch((e) => {
+        if (!cancelled) osVoicesError = reason(e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
   // 内蔵に切り替えたとき、いまの声の ID(外部エンジンのもの)が取得済みの声に無ければ、取得済みの声の先頭にする。
   $effect(() => {
     if (engine !== "voicevoxCore" || !coreInfo) return;
@@ -144,10 +178,13 @@
 <fieldset id="field-speech-engine" class="mb-3 mt-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0 text-sm">
   <legend class="mb-1 text-muted-foreground">{t("settings_speech_engine")}</legend>
   <label class="flex items-center gap-1.5">
-    <input type="radio" name="speech-engine" value="external" data-testid="speech-engine-external" bind:group={engine} /> {t("settings_speech_engine_external")}
+    <input type="radio" name="speech-engine" value="external" data-testid="speech-engine-external" bind:group={engine} onchange={() => switchEngine("external")} /> {t("settings_speech_engine_external")}
   </label>
   <label class="flex items-center gap-1.5">
-    <input type="radio" name="speech-engine" value="voicevoxCore" data-testid="speech-engine-core" bind:group={engine} disabled={coreUnsupported} /> {t("settings_speech_engine_core")}{coreUnsupported ? t("settings_speech_engine_unavailable") : ""}
+    <input type="radio" name="speech-engine" value="voicevoxCore" data-testid="speech-engine-core" bind:group={engine} disabled={coreUnsupported} onchange={() => switchEngine("voicevoxCore")} /> {t("settings_speech_engine_core")}{coreUnsupported ? t("settings_speech_engine_unavailable") : ""}
+  </label>
+  <label class="flex items-center gap-1.5">
+    <input type="radio" name="speech-engine" value="os" data-testid="speech-engine-os" bind:group={engine} onchange={() => switchEngine("os")} /> {t("settings_speech_engine_os")}
   </label>
 </fieldset>
 
@@ -162,7 +199,7 @@
     </Button>
     {#if connectResult}<span class="break-words text-xs text-muted-foreground" data-testid="speech-connect-result">{connectResult}</span>{/if}
   </div>
-{:else}
+{:else if engine === "voicevoxCore"}
   <SpeechCoreSection bind:info={coreInfo} />
 {/if}
 {#if statusText}
@@ -173,6 +210,13 @@
     {t("settings_speech_engine_external_help")}
     {#if isMobilePlatform}
       {t("settings_speech_android_http_help")}
+    {/if}
+  </p>
+{:else if engine === "os"}
+  <p class="my-1 mb-4 text-xs text-muted-foreground">
+    {t("settings_speech_os_help")}
+    {#if isLinuxPlatform}
+      {t("settings_speech_os_linux_help")}
     {/if}
   </p>
 {/if}
@@ -187,6 +231,9 @@
     testid="speech-voice"
   />
 </div>
+{#if engine === "os" && osVoicesError}
+  <p class="my-1 mb-3 break-words text-xs text-destructive" data-testid="speech-os-voices-error">{t("settings_speech_os_voices_failed", { message: osVoicesError })}</p>
+{/if}
 {#if credit}
   <p class="my-1 mb-3 text-xs text-muted-foreground" data-testid="speech-core-credit">{t("settings_speech_credit", { credit })}</p>
 {/if}
