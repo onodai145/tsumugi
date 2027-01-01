@@ -44,9 +44,7 @@ impl WorkerContext for AppContext {
             ));
         }
         if settings.engine == SpeechEngineKind::Os {
-            return Err(invalid(UiMessage::SpeechOsUnavailable {
-                detail: String::new(),
-            }));
+            return self.app.state::<AppState>().speech_os.engine();
         }
         let url = settings.external_url.trim().to_string();
         if url.is_empty() {

@@ -215,6 +215,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::speech_core::cancel_speech_core_download,
             commands::speech_core::delete_speech_core_pack,
             commands::speech_core::list_speech_core_voices,
+            commands::speech::list_os_speech_voices,
             commands::plugin::get_plugins,
             commands::plugin::set_plugins_enabled,
             commands::plugin::add_plugin_from_file,
@@ -514,6 +515,14 @@ pub fn run() {
                 tts::voicevox::engine::IDLE_UNLOAD,
                 tts::voicevox::engine::SWEEP_INTERVAL,
             ));
+            // OS 標準の音声合成(Issue #837)。既定の声は、いまの表示言語で選ぶ。
+            let handle = app.handle().clone();
+            let speech_os = std::sync::Arc::new(tts::os::OsSpeech::new(
+                app.handle(),
+                std::sync::Arc::new(move || {
+                    commands::app::current_ui_locale(&handle.state::<AppState>()).tag()
+                }),
+            ));
             translate::manager::spawn_idle_sweeper(
                 local_translate.clone(),
                 translate::IDLE_UNLOAD,
@@ -525,6 +534,7 @@ pub fn run() {
                     .with_local_translate(local_translate)
                     .with_local_models(local_models)
                     .with_speech_core(speech_core)
+                    .with_speech_os(speech_os)
                     .with_plugins_dir(
                         app.path().app_data_dir().expect("no app data dir").join("plugins"),
                     ),
@@ -748,6 +758,11 @@ mod specta_export {
         assert!(
             ts.contains("\"epiano\""),
             "Timbre variants must be camelCase strings"
+        );
+        // OS 標準の音声合成(Issue #837)
+        assert!(
+            ts.contains("listOsSpeechVoices"),
+            "missing listOsSpeechVoices command"
         );
     }
 }

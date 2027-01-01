@@ -569,6 +569,8 @@ export const commands = {
 	deleteSpeechCorePack: (pack: string) => typedError<null, Error>(__TAURI_INVOKE("delete_speech_core_pack", { pack })),
 	/**  取得済みの声(設定画面・カラムの声の選択肢)。 */
 	listSpeechCoreVoices: () => typedError<Voice[], Error>(__TAURI_INVOKE("list_speech_core_voices")),
+	/**  OS 標準の音声合成の、選べる声(Issue #837)。 */
+	listOsSpeechVoices: () => typedError<Voice[], Error>(__TAURI_INVOKE("list_os_speech_voices")),
 	getPlugins: () => typedError<PluginList, Error>(__TAURI_INVOKE("get_plugins")),
 	setPluginsEnabled: (enabled: boolean) => typedError<PluginList, Error>(__TAURI_INVOKE("set_plugins_enabled", { enabled })),
 	addPluginFromFile: () => typedError<{

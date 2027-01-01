@@ -48,6 +48,8 @@ pub fn requested<'a>(voice_id: &str, voices: &'a [OsVoice]) -> Option<&'a OsVoic
 }
 
 /// 指定が無いときの声。表示言語の声の中から、`preferred` の名前、OS の既定、先頭の順に選ぶ。
+/// WAV を返す OS だけが使う(Linux は、指定が無ければ speech-dispatcher の既定に任せる)。
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 pub fn default_voice<'a>(
     voices: &'a [OsVoice],
     lang: &str,

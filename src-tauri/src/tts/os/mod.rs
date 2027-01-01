@@ -2,9 +2,6 @@
 //! WAV を返す OS(Windows・macOS・Android)は `wav_engine` の `WavBackend`、Linux は自分で鳴らす経路
 //! (`engine::DirectSpeech`)で実装する。
 
-// TODO(Task 5): 配線したら外す。
-#![allow(dead_code)]
-
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
@@ -12,16 +9,61 @@
 pub mod ssip;
 pub mod types;
 pub mod voice;
+// WAV を返す OS と、それを確かめるテストでだけ使う。
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 pub mod wav;
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 pub mod wav_engine;
 
 use crate::domain::UiMessage;
-use crate::error::Error;
+use crate::error::{Error, Result};
+use crate::tts::engine::SpeechEngine;
 use std::sync::Arc;
-pub use types::{OsError, OsVoice};
+pub use types::OsError;
 
 /// いまの表示言語(`ja` など)。OS の既定の声を選ぶのに使う。
 pub type LangFn = Arc<dyn Fn() -> &'static str + Send + Sync>;
+
+/// OS 標準の音声合成の入口。`AppState` が 1 つ持つ(声の一覧などを、読み上げと設定画面で共有する)。
+pub struct OsSpeech {
+    engine: Option<Arc<dyn SpeechEngine>>,
+}
+
+impl OsSpeech {
+    /// 非対応。`AppState` の既定で、テストもこれ。
+    pub fn unsupported() -> Self {
+        Self { engine: None }
+    }
+
+    /// この OS の実装を選ぶ。対応していない OS は、`unsupported` と同じになる。
+    pub fn new(app: &tauri::AppHandle, lang: LangFn) -> Self {
+        Self {
+            engine: platform_engine(app, lang),
+        }
+    }
+
+    pub fn engine(&self) -> Result<Arc<dyn SpeechEngine>> {
+        self.engine
+            .clone()
+            .ok_or_else(|| OsError::Unavailable("not supported on this OS".into()).into())
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn platform_engine(_app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
+    Some(Arc::new(ssip::SsipEngine::from_env(lang)))
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+fn platform_engine(_app: &tauri::AppHandle, _lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
+    None
+}
 
 impl From<OsError> for Error {
     fn from(e: OsError) -> Self {

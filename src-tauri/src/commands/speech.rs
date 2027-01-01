@@ -199,6 +199,17 @@ pub async fn list_speech_voices(external_url: String) -> Result<Vec<Voice>> {
     ExternalEngine::new(&external_url)?.voices().await
 }
 
+async fn list_os_speech_voices_core(state: &AppState) -> Result<Vec<Voice>> {
+    state.speech_os.engine()?.voices().await
+}
+
+/// OS 標準の音声合成の、選べる声(Issue #837)。
+#[tauri::command]
+#[specta::specta]
+pub async fn list_os_speech_voices(state: State<'_, AppState>) -> Result<Vec<Voice>> {
+    list_os_speech_voices_core(&state).await
+}
+
 /// フロントが整形した読み上げ文を依頼する。失敗しても、フロントは握りつぶす(通知音と同じ fire-and-forget)。
 #[tauri::command]
 #[specta::specta]
@@ -548,5 +559,15 @@ mod tests {
         let q = pending(&s);
         assert_eq!(q.len(), 2);
         assert!(q.iter().all(|i| i.voice_id.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn listing_os_voices_on_an_unsupported_state_reports_unavailable() {
+        let state = state_with(SpeechSettings::default(), vec![]);
+        let e = list_os_speech_voices_core(&state).await.unwrap_err();
+        assert!(
+            matches!(e, Error::Localized(UiMessage::SpeechOsUnavailable { .. })),
+            "{e}"
+        );
     }
 }
