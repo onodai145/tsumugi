@@ -38,7 +38,8 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.7", features = ["protocol-asset", "specta"] }
 tauri-plugin-log = "2"
-tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net"] }
+# io-util / process は OS 標準の音声合成(Issue #837。SSIP と `say`)で使う。
+tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "io-util", "process"] }
 # reqwest 0.13 は Client を作るときに rustls-platform-verifier(OS の検証器)を組み立てる(Issue #539)。
 # Android も OS のストア(システム CA・ユーザー CA)を使うので、webpki-roots の併用は不要になった。
 # 暗号プロバイダは ring だけにしたいので、rustls-no-provider を使い、起動時に tls::install_crypto_provider()

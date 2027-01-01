@@ -5,6 +5,11 @@
 // TODO(Task 5): 配線したら外す。
 #![allow(dead_code)]
 
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+pub mod ssip;
 pub mod types;
 pub mod voice;
 pub mod wav;
