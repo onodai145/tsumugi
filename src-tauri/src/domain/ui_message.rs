@@ -56,6 +56,13 @@ pub enum UiMessage {
     /// ロードの失敗の詳細はパスを含むことがあるので、画面には渡さない
     SpeechCoreLoadFailed,
     SpeechCoreUnsupported,
+    /// OS の音声合成が使えない(デーモンや声が無い、など)。`detail` にパスや本文を入れない
+    SpeechOsUnavailable {
+        detail: String,
+    },
+    SpeechOsFailed {
+        detail: String,
+    },
     SpeechHttpClientFailed {
         detail: String,
     },

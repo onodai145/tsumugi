@@ -1489,7 +1489,9 @@ export type SpeechEngineKind =
 /**  外部の VOICEVOX 互換エンジン(VOICEVOX ENGINE / AivisSpeech Engine)に HTTP で接続する。 */
 "external" | 
 /**  内蔵の VOICEVOX CORE(デスクトップのみ。エンジン一式と声は、設定画面から取得する)。Issue #625 段階2。 */
-"voicevoxCore";
+"voicevoxCore" | 
+/**  OS に標準で入っている音声合成(Issue #837)。 */
+"os";
 
 /**  全体の読み上げ設定。`SettingsData.speech`。**エクスポートには含めない**。インポートでは現在の値を維持する。 */
 export type SpeechSettings = {
@@ -1624,7 +1626,9 @@ export type UiMessage =
 /**  エンジン一式、または選んだ声が未取得 */
 { code: "speechCoreNotReady" } | 
 /**  ロードの失敗の詳細はパスを含むことがあるので、画面には渡さない */
-{ code: "speechCoreLoadFailed" } | { code: "speechCoreUnsupported" } | { code: "speechHttpClientFailed"; detail: string } | { code: "licenseConsentRequired" } | { code: "termsConsentRequired" } | { code: "downloadCancelled" } | { code: "downloadHttp"; status: number } | { code: "downloadNetwork" } | { code: "downloadHashMismatch" } | { code: "downloadSizeMismatch" } | { code: "downloadNoSpace" } | { code: "downloadBadResponse" } | { code: "downloadIo" } | { code: "archiveUnsafe" } | { code: "archiveTooLarge" } | { code: "archiveMissingFile" } | { code: "archiveBadFormat" } | { code: "archiveIo" } | { code: "alreadyDownloading" } | { code: "deleteInProgress" } | { code: "modelAlreadyInstalled" } | { code: "alreadyInstalled" } | { code: "unknownPackTarget" } | { code: "cannotDeleteWhileDownloading" } | { code: "modelDeleteFailed" } | { code: "packDeleteFailed" } | 
+{ code: "speechCoreLoadFailed" } | { code: "speechCoreUnsupported" } | 
+/**  OS の音声合成が使えない(デーモンや声が無い、など)。`detail` にパスや本文を入れない */
+{ code: "speechOsUnavailable"; detail: string } | { code: "speechOsFailed"; detail: string } | { code: "speechHttpClientFailed"; detail: string } | { code: "licenseConsentRequired" } | { code: "termsConsentRequired" } | { code: "downloadCancelled" } | { code: "downloadHttp"; status: number } | { code: "downloadNetwork" } | { code: "downloadHashMismatch" } | { code: "downloadSizeMismatch" } | { code: "downloadNoSpace" } | { code: "downloadBadResponse" } | { code: "downloadIo" } | { code: "archiveUnsafe" } | { code: "archiveTooLarge" } | { code: "archiveMissingFile" } | { code: "archiveBadFormat" } | { code: "archiveIo" } | { code: "alreadyDownloading" } | { code: "deleteInProgress" } | { code: "modelAlreadyInstalled" } | { code: "alreadyInstalled" } | { code: "unknownPackTarget" } | { code: "cannotDeleteWhileDownloading" } | { code: "modelDeleteFailed" } | { code: "packDeleteFailed" } | 
 /**  外部サービスの URL。`field` があれば、項目名を前に付ける */
 { code: "externalUrl"; field: UrlField | null; problem: UrlProblem } | 
 /**  信頼しようとした URL プレビューの取得先が、保存されている値と違う */
