@@ -14,13 +14,14 @@ fn failed(e: windows::core::Error) -> OsError {
 
 pub fn list_voices() -> Result<Vec<OsVoice>, OsError> {
     (|| {
-        let default = SpeechSynthesizer::DefaultVoice()?.Id()?;
+        // 声が 1 つも無い端末では既定の声も無い。一覧は空にして、呼び出し側で「使えない」にする。
+        let default = SpeechSynthesizer::DefaultVoice().and_then(|v| v.Id()).ok();
         let mut voices = Vec::new();
         for voice in SpeechSynthesizer::AllVoices()? {
             voices.push(OsVoice {
                 name: voice.DisplayName()?.to_string(),
                 language: voice.Language()?.to_string(),
-                is_default: voice.Id()? == default,
+                is_default: Some(voice.Id()?) == default,
                 needs_network: false,
             });
         }

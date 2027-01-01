@@ -62,6 +62,7 @@ pub trait DirectSpeech: Send + Sync {
         text: &str,
         voice_id: &str,
         p: &SynthParams,
+        started: tokio::sync::oneshot::Sender<()>,
         stop: tokio::sync::oneshot::Receiver<()>,
     ) -> Result<()>;
 }

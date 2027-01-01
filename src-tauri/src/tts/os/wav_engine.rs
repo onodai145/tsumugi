@@ -1,13 +1,13 @@
 //! WAV を返す OS の音声合成(Windows・macOS・Android)を `SpeechEngine` にする。
 
 use super::types::{OsError, OsVoice};
-use super::voice::{default_voice, requested, selectable, to_voice};
+use super::voice::{default_voice, requested, selectable, to_voice, VoiceCache, RELIST_AFTER};
 use super::wav::scale_volume;
 use super::LangFn;
 use crate::error::Result;
 use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
 use async_trait::async_trait;
-use std::sync::Mutex;
+use std::time::Duration;
 
 /// OS の音声合成のうち、WAV を返すもの。
 #[async_trait]
@@ -29,8 +29,8 @@ pub trait WavBackend: Send + Sync + 'static {
 pub struct WavEngine<B: WavBackend> {
     backend: B,
     lang: LangFn,
-    /// 直近の声の一覧。合成のたびに取り直さない(macOS はプロセスの起動になる)。
-    cache: Mutex<Option<Vec<OsVoice>>>,
+    cache: VoiceCache,
+    relist_after: Duration,
 }
 
 impl<B: WavBackend> WavEngine<B> {
@@ -38,35 +38,49 @@ impl<B: WavBackend> WavEngine<B> {
         Self {
             backend,
             lang,
-            cache: Mutex::new(None),
+            cache: VoiceCache::default(),
+            relist_after: RELIST_AFTER,
         }
     }
 
-    async fn list(&self, refresh: bool) -> Result<Vec<OsVoice>> {
-        if !refresh {
-            if let Some(voices) = self.cache.lock().unwrap().clone() {
-                return Ok(voices);
-            }
-        }
+    async fn list(&self) -> Result<Vec<OsVoice>> {
         let voices = selectable(self.backend.list().await?, (self.lang)());
-        *self.cache.lock().unwrap() = Some(voices.clone());
+        self.cache.store(&voices);
         Ok(voices)
+    }
+
+    /// `voice_id` の声を選ぶための一覧。
+    async fn voices_for(&self, voice_id: &str) -> Result<Vec<OsVoice>> {
+        if let Some(voices) = self.cache.usable(voice_id, self.relist_after) {
+            return Ok(voices);
+        }
+        // 取り直せなければ、直近の一覧で読む。
+        match self.list().await {
+            Ok(voices) => Ok(voices),
+            Err(e) => self.cache.last().ok_or(e),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_relist_after(mut self, interval: Duration) -> Self {
+        self.relist_after = interval;
+        self
     }
 
     /// 次の利用で、一覧を取り直す。
     fn forget(&self) {
-        *self.cache.lock().unwrap() = None;
+        self.cache.clear();
     }
 }
 
 #[async_trait]
 impl<B: WavBackend> SpeechEngine for WavEngine<B> {
     async fn voices(&self) -> Result<Vec<Voice>> {
-        Ok(self.list(true).await?.iter().map(to_voice).collect())
+        Ok(self.list().await?.iter().map(to_voice).collect())
     }
 
     async fn synthesize(&self, text: &str, voice_id: &str, p: &SynthParams) -> Result<Vec<u8>> {
-        let voices = self.list(false).await?;
+        let voices = self.voices_for(voice_id).await?;
         let lang = (self.lang)();
         let Some(voice) = requested(voice_id, &voices)
             .or_else(|| default_voice(&voices, lang, self.backend.preferred()))
@@ -94,7 +108,7 @@ mod tests {
     use crate::domain::UiMessage;
     use crate::error::Error;
     use std::sync::atomic::Ordering;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
     struct Fake {
@@ -179,6 +193,32 @@ mod tests {
             ]
         );
         assert_eq!(fake.lists.load(Ordering::SeqCst), 1, "一覧はキャッシュする");
+    }
+
+    #[tokio::test]
+    async fn a_voice_added_while_running_is_picked_up() {
+        let (fake, engine) = engine(vec![voice("a", "ja")]);
+        let engine = engine.with_relist_after(std::time::Duration::ZERO);
+        engine.synthesize("x", "os:b", &P).await.unwrap();
+        fake.voices.lock().unwrap().push(voice("b", "ja"));
+        engine.synthesize("x", "os:b", &P).await.unwrap();
+        let used: Vec<_> = fake
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c.1.clone())
+            .collect();
+        assert_eq!(used, ["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn a_voice_that_stays_missing_is_not_relisted_for_every_note() {
+        let (fake, engine) = engine(vec![voice("a", "ja")]);
+        for _ in 0..3 {
+            engine.synthesize("x", "os:gone", &P).await.unwrap();
+        }
+        assert_eq!(fake.lists.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

@@ -4,6 +4,42 @@ use super::types::OsVoice;
 use crate::domain::speech::OS_VOICE_PREFIX;
 use crate::tts::engine::Voice;
 use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// 指定の声が一覧に無いとき、取り直すまでの間隔(起動中に足された声を拾う。読み上げのたびには取り直さない)。
+pub const RELIST_AFTER: Duration = Duration::from_secs(60);
+
+/// 直近の声の一覧。合成のたびに取り直さない(macOS はプロセスの起動になり、Linux は 1 万件を超える)。
+#[derive(Default)]
+pub struct VoiceCache(Mutex<Option<(Instant, Vec<OsVoice>)>>);
+
+impl VoiceCache {
+    pub fn store(&self, voices: &[OsVoice]) {
+        *self.0.lock().unwrap() = Some((Instant::now(), voices.to_vec()));
+    }
+
+    /// WAV を返す OS だけが使う。
+    #[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+    pub fn clear(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    /// 直近の一覧(古くても)。取り直せなかったときに使う。
+    pub fn last(&self) -> Option<Vec<OsVoice>> {
+        self.0.lock().unwrap().as_ref().map(|(_, v)| v.clone())
+    }
+
+    /// `voice_id` の声を選ぶのに、そのまま使える一覧。一覧が無いときと、指定の声が無くて一覧が
+    /// `relist_after` 以上古いときは `None`(取り直す)。
+    pub fn usable(&self, voice_id: &str, relist_after: Duration) -> Option<Vec<OsVoice>> {
+        let cache = self.0.lock().unwrap();
+        let (at, voices) = cache.as_ref()?;
+        let missing =
+            voice_id.starts_with(OS_VOICE_PREFIX) && requested(voice_id, voices).is_none();
+        (!missing || at.elapsed() < relist_after).then(|| voices.clone())
+    }
+}
 
 /// `ja` / `ja-JP` / `ja_JP` の言語の部分が `lang` と同じか。
 fn lang_matches(tag: &str, lang: &str) -> bool {

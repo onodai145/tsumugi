@@ -3,14 +3,13 @@
 //! `spd-say` の停止に頼ると他のクライアントの読み上げを止める恐れがあるので、自分の接続から `CANCEL self` を送る。
 
 use super::types::{OsError, OsVoice};
-use super::voice::{requested, selectable, to_voice};
+use super::voice::{requested, selectable, to_voice, VoiceCache, RELIST_AFTER};
 use super::LangFn;
 use crate::error::Result;
 use crate::tts::engine::{DirectSpeech, SpeechEngine, SynthParams, Voice};
 use async_trait::async_trait;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -114,6 +113,8 @@ struct Conn {
     reply_timeout: Duration,
     /// 読みかけのメッセージの行(待ちを中断しても失わない)。
     pending: Vec<String>,
+    /// 自分のメッセージの読み上げが始まった(BEGIN を受けた)。
+    began: bool,
     /// 自分のメッセージが終わった(END か CANCELED を受けた)。
     ended: bool,
 }
@@ -126,6 +127,7 @@ impl Conn {
             write,
             reply_timeout,
             pending: Vec::new(),
+            began: false,
             ended: false,
         }
     }
@@ -147,6 +149,9 @@ impl Conn {
             if line.as_bytes().get(3) == Some(&b'-') {
                 self.pending.push(rest);
                 continue;
+            }
+            if code == 701 {
+                self.began = true;
             }
             if matches!(code, 702 | 703) {
                 self.ended = true;
@@ -200,7 +205,8 @@ pub struct SsipEngine {
     spawn_program: PathBuf,
     lang: LangFn,
     reply_timeout: Duration,
-    voices: Mutex<Option<Vec<OsVoice>>>,
+    voices: VoiceCache,
+    relist_after: Duration,
 }
 
 impl SsipEngine {
@@ -228,7 +234,8 @@ impl SsipEngine {
             spawn_program,
             lang,
             reply_timeout,
-            voices: Mutex::new(None),
+            voices: VoiceCache::default(),
+            relist_after: RELIST_AFTER,
         }
     }
 
@@ -277,7 +284,7 @@ impl SsipEngine {
         reply.ok()?;
         let voices = reply.data.iter().filter_map(|l| parse_voice_line(l));
         let voices = selectable(voices.collect(), (self.lang)());
-        *self.voices.lock().unwrap() = Some(voices.clone());
+        self.voices.store(&voices);
         Ok(voices)
     }
 
@@ -286,11 +293,13 @@ impl SsipEngine {
         let mut conn = self.open().await?;
         if !voice_id.is_empty() {
             // 存在しない名前はエラーにならないので、一覧にある名前だけを送る(制御文字を含む名前は一覧に無い)。
-            let cached = self.voices.lock().unwrap().clone();
-            let voices = match cached {
+            let voices = match self.voices.usable(voice_id, self.relist_after) {
                 Some(v) => v,
-                // 一覧が取れなくても、OS の既定の声で読む。
-                None => self.list(&mut conn).await.unwrap_or_default(),
+                // 取り直せなければ直近の一覧、それも無ければ OS の既定の声で読む。
+                None => match self.list(&mut conn).await {
+                    Ok(v) => v,
+                    Err(_) => self.voices.last().unwrap_or_default(),
+                },
             };
             if let Some(voice) = requested(voice_id, &voices) {
                 // 設定できなくても、既定の声で読む。
@@ -315,6 +324,7 @@ impl DirectSpeech for SsipEngine {
         text: &str,
         voice_id: &str,
         p: &SynthParams,
+        started: oneshot::Sender<()>,
         mut stop: oneshot::Receiver<()>,
     ) -> Result<()> {
         let mut conn = tokio::select! {
@@ -326,7 +336,17 @@ impl DirectSpeech for SsipEngine {
         conn.send(&ssip_body(text)).await?;
         let followed = async {
             conn.reply().await?.ok()?;
-            while !conn.ended {
+            let mut started = Some(started);
+            // BEGIN は、キュー投入の応答より先に届くこともある。
+            loop {
+                if conn.began {
+                    if let Some(started) = started.take() {
+                        let _ = started.send(());
+                    }
+                }
+                if conn.ended {
+                    break;
+                }
                 tokio::select! {
                     biased;
                     _ = &mut stop => {
@@ -401,6 +421,8 @@ mod tests {
         Close,
         /// 本文の後だけ、応答を返さない。
         NoReplyToBody,
+        /// `end.notify_one()` まで、BEGIN も返さない(他のクライアントの読み上げを待っている)。
+        HoldBegin,
     }
 
     const VOICES: &[&str] = &[
@@ -413,6 +435,7 @@ mod tests {
         path: PathBuf,
         received: Arc<Mutex<Vec<String>>>,
         end: Arc<Notify>,
+        added: Arc<Mutex<Vec<&'static str>>>,
         task: tokio::task::JoinHandle<()>,
     }
     impl Drop for Server {
@@ -427,19 +450,21 @@ mod tests {
             let listener = UnixListener::bind(&path).unwrap();
             let received = Arc::new(Mutex::new(Vec::new()));
             let end = Arc::new(Notify::new());
-            let (r, e) = (received.clone(), end.clone());
+            let added = Arc::new(Mutex::new(Vec::new()));
+            let (r, e, a) = (received.clone(), end.clone(), added.clone());
             let task = tokio::spawn(async move {
                 loop {
                     let Ok((stream, _)) = listener.accept().await else {
                         return;
                     };
-                    tokio::spawn(serve(stream, mode, r.clone(), e.clone()));
+                    tokio::spawn(serve(stream, mode, r.clone(), e.clone(), a.clone()));
                 }
             });
             Self {
                 path,
                 received,
                 end,
+                added,
                 task,
             }
         }
@@ -470,6 +495,7 @@ mod tests {
         mode: Mode,
         received: Arc<Mutex<Vec<String>>>,
         end: Arc<Notify>,
+        added: Arc<Mutex<Vec<&'static str>>>,
     ) {
         let (read, mut write) = stream.into_split();
         let mut lines = BufReader::new(read).lines();
@@ -483,6 +509,9 @@ mod tests {
                 },
                 _ = end.notified(), if waiting_end => {
                     waiting_end = false;
+                    if mode == Mode::HoldBegin {
+                        let _ = write.write_all(b"701-7\r\n701-1\r\n701 BEGIN\r\n").await;
+                    }
                     let _ = write.write_all(b"702-7\r\n702-1\r\n702 END\r\n").await;
                     continue;
                 }
@@ -509,6 +538,10 @@ mod tests {
                         waiting_end = true;
                         format!("{queued}{begin}")
                     }
+                    Mode::HoldBegin => {
+                        waiting_end = true;
+                        queued.to_string()
+                    }
                     Mode::Canceled => format!("{queued}703-7\r\n703-1\r\n703 CANCELED\r\n"),
                     Mode::EventsFirst => format!("{begin}{ended}{queued}"),
                     _ => format!("{queued}{begin}{ended}"),
@@ -517,7 +550,11 @@ mod tests {
                 in_data = true;
                 "230 OK RECEIVING DATA\r\n".into()
             } else if line == "LIST SYNTHESIS_VOICES" {
-                let mut out: String = VOICES.iter().map(|v| format!("249-{v}\r\n")).collect();
+                let mut out: String = VOICES
+                    .iter()
+                    .chain(added.lock().unwrap().iter())
+                    .map(|v| format!("249-{v}\r\n"))
+                    .collect();
                 out.push_str("249 OK VOICE LIST SENT\r\n");
                 out
             } else if line == "CANCEL self" {
@@ -539,6 +576,11 @@ mod tests {
         volume: 1.0,
     };
 
+    /// 開始の知らせを見ないときの送り手。
+    fn no_report() -> oneshot::Sender<()> {
+        oneshot::channel().0
+    }
+
     /// 停止しない(送り手を持ったままの)受け手。
     fn never() -> (oneshot::Sender<()>, oneshot::Receiver<()>) {
         oneshot::channel()
@@ -546,7 +588,10 @@ mod tests {
 
     async fn speak(server: &Server, voice: &str) -> Result<()> {
         let (_keep, stop) = never();
-        server.engine().speak("こんにちは", voice, &P, stop).await
+        server
+            .engine()
+            .speak("こんにちは", voice, &P, no_report(), stop)
+            .await
     }
 
     #[test]
@@ -607,7 +652,7 @@ mod tests {
         let engine = server.engine();
         let task = tokio::spawn(async move {
             let (_keep, stop) = never();
-            engine.speak("こんにちは", "", &P, stop).await
+            engine.speak("こんにちは", "", &P, no_report(), stop).await
         });
         server.wait_for(".").await;
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -632,11 +677,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_start_is_reported_only_once_speaking_begins() {
+        let server = Server::start(Mode::HoldBegin);
+        let engine = server.engine();
+        let (begun, mut begun_rx) = oneshot::channel();
+        let (_keep, stop) = never();
+        let task = tokio::spawn(async move { engine.speak("a", "", &P, begun, stop).await });
+        server.wait_for(".").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            begun_rx.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty),
+            "順番待ちの間は知らせない"
+        );
+        server.end.notify_one();
+        task.await.unwrap().unwrap();
+        assert_eq!(begun_rx.try_recv(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn the_start_is_reported_while_speaking_and_when_begin_comes_early() {
+        for mode in [Mode::HoldEnd, Mode::EventsFirst] {
+            let server = Server::start(mode);
+            let engine = server.engine();
+            let (begun, begun_rx) = oneshot::channel();
+            let (_keep, stop) = never();
+            let task = tokio::spawn(async move { engine.speak("a", "", &P, begun, stop).await });
+            tokio::time::timeout(Duration::from_secs(2), begun_rx)
+                .await
+                .expect("知らせが無い")
+                .unwrap();
+            server.end.notify_one();
+            task.await.unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn a_failure_after_the_text_was_sent_cancels_it() {
         // 切断しても speech-dispatcher は読み続けるので、取り消してから失敗にする。
         let server = Server::start(Mode::NoReplyToBody);
         let (_keep, stop) = oneshot::channel();
-        assert!(server.engine().speak("a", "", &P, stop).await.is_err());
+        assert!(server
+            .engine()
+            .speak("a", "", &P, no_report(), stop)
+            .await
+            .is_err());
         server.wait_for("CANCEL self").await;
     }
 
@@ -648,7 +733,11 @@ mod tests {
             speed_scale: 2.0,
             volume: 0.5,
         };
-        server.engine().speak("a", "", &p, stop).await.unwrap();
+        server
+            .engine()
+            .speak("a", "", &p, no_report(), stop)
+            .await
+            .unwrap();
         server.wait_for("SET self RATE 100").await;
         server.wait_for("SET self VOLUME 0").await;
     }
@@ -703,7 +792,7 @@ mod tests {
         let server = Server::start(Mode::HoldEnd);
         let engine = server.engine();
         let (tx, stop) = oneshot::channel();
-        let task = tokio::spawn(async move { engine.speak("a", "", &P, stop).await });
+        let task = tokio::spawn(async move { engine.speak("a", "", &P, no_report(), stop).await });
         server.wait_for(".").await;
         tx.send(()).unwrap();
         task.await.unwrap().unwrap();
@@ -715,7 +804,11 @@ mod tests {
         let server = Server::start(Mode::Normal);
         let (tx, stop) = oneshot::channel();
         tx.send(()).unwrap();
-        server.engine().speak("a", "", &P, stop).await.unwrap();
+        server
+            .engine()
+            .speak("a", "", &P, no_report(), stop)
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(!server.lines().iter().any(|l| l == "SPEAK"));
     }
@@ -753,12 +846,34 @@ mod tests {
                 Duration::from_millis(500),
             );
             let (_keep, stop) = never();
-            let e = engine.speak("a", "", &P, stop).await.unwrap_err();
+            let e = engine
+                .speak("a", "", &P, no_report(), stop)
+                .await
+                .unwrap_err();
             let Error::Localized(UiMessage::SpeechOsUnavailable { detail }) = e else {
                 panic!("{e}");
             };
             assert!(!detail.contains('/'), "{detail}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_voice_added_while_running_is_picked_up() {
+        let server = Server::start(Mode::Normal);
+        let mut engine = server.engine();
+        engine.relist_after = Duration::ZERO;
+        let (_keep, stop) = never();
+        engine
+            .speak("a", "os:New", &P, no_report(), stop)
+            .await
+            .unwrap();
+        server.added.lock().unwrap().push("New\tja\tnone");
+        let (_keep, stop) = never();
+        engine
+            .speak("a", "os:New", &P, no_report(), stop)
+            .await
+            .unwrap();
+        server.wait_for("SET self SYNTHESIS_VOICE New").await;
     }
 
     #[tokio::test]
@@ -789,19 +904,21 @@ mod tests {
             .expect("空白を含む名前の声が無い");
         for voice in ["", japanese.id.as_str(), spaced.id.as_str()] {
             let (_keep, stop) = never();
+            let (begun, mut begun_rx) = oneshot::channel();
             let started = std::time::Instant::now();
             tokio::time::timeout(
                 Duration::from_secs(60),
-                engine.speak("テストです。", voice, &P, stop),
+                engine.speak("テストです。", voice, &P, begun, stop),
             )
             .await
             .expect("終わらない")
             .unwrap();
             println!("{voice:?}: {:?}", started.elapsed());
+            assert_eq!(begun_rx.try_recv(), Ok(()), "BEGIN が来ていない");
         }
         let (tx, stop) = oneshot::channel();
         let long = "長い文章の読み上げです。".repeat(20);
-        let speaking = engine.speak(&long, "", &P, stop);
+        let speaking = engine.speak(&long, "", &P, no_report(), stop);
         tokio::pin!(speaking);
         tokio::select! {
             r = &mut speaking => panic!("停止の前に終わった: {r:?}"),

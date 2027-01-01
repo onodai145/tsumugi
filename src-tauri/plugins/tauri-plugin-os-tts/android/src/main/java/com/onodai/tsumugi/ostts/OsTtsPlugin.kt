@@ -3,6 +3,7 @@ package com.onodai.tsumugi.ostts
 import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -17,6 +18,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 @InvokeArg
 class SynthesizeArgs {
@@ -28,12 +30,14 @@ class SynthesizeArgs {
 /// OS の TextToSpeech で、本文を WAV ファイルに合成する(Issue #837)。Rust からだけ呼ぶ。
 /// `build.rs` の `COMMANDS` が空で permission が無いので、画面からの呼び出しは ACL が拒否する。
 ///
-/// 状態(`tts` と各 Request)は、メインスレッドだけで触る。どの経路でも `invoke` は 1 回だけ返す。
+/// `TextToSpeech` の呼び出しは同期の IPC なので、専用のスレッドで行う。状態(`tts` と各 Request)は、
+/// そのスレッドだけで触る(`done` を除く)。どの経路でも `invoke` は 1 回だけ返す。
 /// reject の文面は固定の英語にする(本文やパスを入れない。画面とログに出る)。
 @TauriPlugin
 class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     private inner class Request(val invoke: Invoke, val start: (TextToSpeech, Request) -> Unit) {
-        var done = false
+        /// 返した(時間切れは UI スレッドで返すので、スレッドをまたぐ)。
+        val done = AtomicBoolean(false)
         var utteranceId: String? = null
         var file: File? = null
         /// エンジンを作り直して、やり直した。
@@ -41,7 +45,9 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         val deadline = Runnable { expire(this) }
     }
 
+    /// 時間切れだけを扱う(`worker` がエンジンの呼び出しで固まっていても返せるように)。
     private val main = Handler(Looper.getMainLooper())
+    private val worker = Handler(thread.looper)
     private var tts: TextToSpeech? = null
     private var ready = false
 
@@ -135,11 +141,9 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
 
     /// 初期化が済んでいれば `start` をすぐ実行し、まだなら待たせる。時間の上限は、待ちも含めて測る。
     private fun submit(invoke: Invoke, start: (TextToSpeech, Request) -> Unit) {
-        main.post {
-            val request = Request(invoke, start)
-            main.postDelayed(request.deadline, TIMEOUT_MS)
-            dispatch(request)
-        }
+        val request = Request(invoke, start)
+        main.postDelayed(request.deadline, TIMEOUT_MS)
+        worker.post { dispatch(request) }
     }
 
     private fun dispatch(request: Request) {
@@ -165,7 +169,7 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun run(engine: TextToSpeech, request: Request) {
-        if (request.done) return
+        if (request.done.get()) return
         try {
             request.start(engine, request)
         } catch (_: Exception) {
@@ -177,7 +181,7 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         var created: TextToSpeech? = null
         // 失敗の通知はコンストラクタの中から届くことがあるので、代入の後で処理する。
         created = TextToSpeech(activity.applicationContext) { status ->
-            main.post { if (created === tts) initialized(status) }
+            worker.post { if (created === tts) initialized(status) }
         }
         tts = created
     }
@@ -202,15 +206,23 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         ready = false
     }
 
+    /// UI スレッドで呼ばれる。先に返してから、後始末を専用のスレッドに任せる。
     private fun expire(request: Request) {
+        if (!request.done.compareAndSet(false, true)) return
+        request.invoke.reject("timed out")
+        worker.post { abandon(request) }
+    }
+
+    private fun abandon(request: Request) {
         val synthesizing = request.utteranceId != null
-        fail(request, "timed out")
+        request.utteranceId?.let { running.remove(it) }
+        request.file?.delete()
         if (synthesizing) {
             tts?.stop()
-        } else if (!ready) {
-            // 初期化が返ってこない。次の呼び出しで作り直す。
+        } else {
             waiting.remove(request)
-            if (waiting.isEmpty()) reset()
+            // 初期化が返ってこない。次の呼び出しで作り直す。
+            if (!ready && waiting.isEmpty()) reset()
         }
     }
 
@@ -229,10 +241,10 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
             completed(utteranceId, "synthesis stopped")
     }
 
-    /// リスナーは別のスレッドから呼ばれるので、メインスレッドに移す。
+    /// リスナーは別のスレッドから呼ばれるので、専用のスレッドに移す。
     private fun completed(utteranceId: String?, error: String?) {
         if (utteranceId == null) return
-        main.post {
+        worker.post {
             val request = running[utteranceId]
             if (request == null) {
                 // 打ち切った合成が後から書いたファイル。成功の通知の重複では、読む前のファイルを消さない。
@@ -249,7 +261,12 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
 
     /// 成功で返す。出力ファイルは、Rust が読んで消す。
     private fun succeed(request: Request, result: JSObject) {
-        if (finish(request)) request.invoke.resolve(result)
+        if (finish(request)) {
+            request.invoke.resolve(result)
+        } else {
+            // 時間切れで返した後に完了した。誰も読まないので消す。
+            request.file?.delete()
+        }
     }
 
     private fun fail(request: Request, message: String, code: String? = null) {
@@ -260,14 +277,14 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun finish(request: Request): Boolean {
-        if (request.done) return false
-        request.done = true
         main.removeCallbacks(request.deadline)
         request.utteranceId?.let { running.remove(it) }
-        return true
+        return request.done.compareAndSet(false, true)
     }
 
     private companion object {
+        /// プロセスで 1 つ(画面が作り直されても増やさない)。
+        val thread: HandlerThread by lazy { HandlerThread("os-tts").apply { start() } }
         const val OUTPUT_DIR_NAME = "os-tts"
         const val TIMEOUT_MS = 30_000L
         val SSML_ROOT = Regex("<(?=speak)", RegexOption.IGNORE_CASE)

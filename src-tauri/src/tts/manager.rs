@@ -27,8 +27,11 @@ pub const FAIL_THRESHOLD: u32 = 3;
 pub const PLAYBACK_MARGIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// WAV の長さが読めなかったときの、再生の待ち時間の上限。
 pub const FALLBACK_PLAYBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-/// 自分で鳴らすエンジンは音声の長さが分からないので、1 文字あたりこの秒数(÷ 話速)で打ち切りの上限を見積もる。
-pub const DIRECT_SECS_PER_CHAR: f64 = 0.6;
+/// 自分で鳴らすエンジンは音声の長さが分からないので、読み上げが始まってから、1 文字あたりこの秒数(÷ 話速)で
+/// 打ち切りの上限を見積もる(espeak-ng の漢字は 1 文字に約 0.74 秒かかる)。
+pub const DIRECT_SECS_PER_CHAR: f64 = 1.0;
+/// 自分で鳴らすエンジンの読み上げが始まるまで(他のクライアントの読み上げを待つ間)の上限。
+pub const DIRECT_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 /// 自分で鳴らすエンジンに停止を伝えてから、戻るのを待つ上限。
 pub const DIRECT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 /// 設定画面の「試し聞き」を積むときの擬似カラム ID(実在のカラムの待ち項目とは混ざらない)。
@@ -182,6 +185,8 @@ pub struct SpeechManager {
     stopped: Notify,
     /// 自分で鳴らすエンジンが読み上げ中か(`stop_and_wait`)。
     direct_active: watch::Sender<bool>,
+    /// 自分で鳴らすエンジンの読み上げが始まるまでの上限(テストで短くできる)。
+    direct_wait: std::time::Duration,
 }
 
 impl Default for SpeechManager {
@@ -203,7 +208,14 @@ impl SpeechManager {
             playback_margin: PLAYBACK_MARGIN,
             stopped: Notify::new(),
             direct_active: watch::Sender::new(false),
+            direct_wait: DIRECT_WAIT_LIMIT,
         }
+    }
+
+    #[cfg(test)]
+    fn with_direct_wait(mut self, limit: std::time::Duration) -> Self {
+        self.direct_wait = limit;
+        self
     }
 
     #[cfg(test)]
@@ -433,24 +445,44 @@ async fn speak_direct(
     mgr.direct_active.send_replace(true);
     let _active = Active(&mgr.direct_active);
     let (stop_tx, stop_rx) = oneshot::channel();
-    let speak = engine.speak(&item.text, &item.voice_id, &item.params, stop_rx);
+    let (started_tx, mut started_rx) = oneshot::channel();
+    let speak = engine.speak(
+        &item.text,
+        &item.voice_id,
+        &item.params,
+        started_tx,
+        stop_rx,
+    );
     tokio::pin!(speak);
-    let limit = mgr.direct_timeout(&item.text, item.params.speed_scale);
-    let timed_out = tokio::select! {
-        biased;
-        _ = mgr.wait_stopped(epoch) => false,
-        r = &mut speak => {
-            match r {
-                Ok(()) => {
-                    if let Some(st) = mgr.record_success() {
-                        ctx.emit_status(st);
+    // 始まるまでは順番待ちの上限で、始まったら本文の長さで打ち切る。
+    let deadline = tokio::time::sleep(mgr.direct_wait);
+    tokio::pin!(deadline);
+    let mut waiting = true;
+    let timed_out = loop {
+        tokio::select! {
+            biased;
+            _ = mgr.wait_stopped(epoch) => break false,
+            r = &mut speak => {
+                match r {
+                    Ok(()) => {
+                        if let Some(st) = mgr.record_success() {
+                            ctx.emit_status(st);
+                        }
                     }
+                    Err(e) => fail(mgr, ctx, item, &e),
                 }
-                Err(e) => fail(mgr, ctx, item, &e),
+                return;
             }
-            return;
+            begun = &mut started_rx, if waiting => {
+                waiting = false;
+                // 知らせずに送り手が捨てられた場合は、順番待ちの上限のままにする。
+                if begun.is_ok() {
+                    let limit = mgr.direct_timeout(&item.text, item.params.speed_scale);
+                    deadline.as_mut().reset(Instant::now() + limit);
+                }
+            }
+            _ = &mut deadline => break true,
         }
-        _ = tokio::time::sleep(limit) => true,
     };
     let _ = stop_tx.send(());
     // 停止の後の結果は、成否に数えない(打ち切りは、下で失敗として数える)。
@@ -1444,6 +1476,8 @@ mod tests {
         finish: oneshot::Sender<crate::error::Result<()>>,
         /// エンジンが停止を受けた。
         stopped: oneshot::Receiver<()>,
+        /// 読み上げが始まったことを知らせる。
+        started: oneshot::Sender<()>,
     }
 
     struct DirectEngine {
@@ -1476,6 +1510,7 @@ mod tests {
             text: &str,
             voice_id: &str,
             p: &SynthParams,
+            started: oneshot::Sender<()>,
             stop: oneshot::Receiver<()>,
         ) -> crate::error::Result<()> {
             let (finish, done) = oneshot::channel();
@@ -1486,6 +1521,7 @@ mod tests {
                 params: *p,
                 finish,
                 stopped,
+                started,
             });
             tokio::select! {
                 r = done => r.unwrap_or(Ok(())),
@@ -2116,6 +2152,7 @@ mod tests {
             it.text = String::new();
             let w = s.handle(it);
             let job = s.direct_job().await;
+            job.started.send(()).unwrap();
             within(job.stopped).await.unwrap();
             within(w).await.unwrap();
         }
@@ -2133,8 +2170,48 @@ mod tests {
     fn the_direct_timeout_scales_with_length_and_speed() {
         let mgr = SpeechManager::new();
         let text = "あ".repeat(10);
-        assert_eq!(mgr.direct_timeout(&text, 1.0), Duration::from_secs(11));
-        assert_eq!(mgr.direct_timeout(&text, 2.0), Duration::from_secs(8));
+        assert_eq!(mgr.direct_timeout(&text, 1.0), Duration::from_secs(15));
+        assert_eq!(mgr.direct_timeout(&text, 2.0), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_direct_timeout_covers_slow_kanji_reading() {
+        // 実測: espeak-ng は漢字だけの 96 文字に約 71 秒かかる。
+        let limit = SpeechManager::new().direct_timeout(&"漢".repeat(96), 1.0);
+        assert!(limit >= Duration::from_secs(80), "{limit:?}");
+    }
+
+    #[tokio::test]
+    async fn waiting_for_other_speech_does_not_count_toward_the_direct_timeout() {
+        let mut s = Script::new();
+        s.use_direct();
+        s.mgr = Arc::new(SpeechManager::new().with_playback_margin(Duration::from_millis(50)));
+        let mut it = item("n1", "a");
+        it.text = String::new();
+        let w = s.handle(it);
+        let mut job = s.direct_job().await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(job.stopped.try_recv().is_err(), "順番待ちを打ち切っている");
+        job.started.send(()).unwrap();
+        within(job.stopped).await.unwrap();
+        within(w).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_speech_that_never_starts_is_cut_off_after_the_wait_limit() {
+        let mut s = Script::new();
+        s.use_direct();
+        s.mgr = Arc::new(SpeechManager::new().with_direct_wait(Duration::from_millis(50)));
+        let w = s.handle(item("t", TEST_COLUMN_ID));
+        let job = s.direct_job().await;
+        within(job.stopped).await.unwrap();
+        within(w).await.unwrap();
+        assert!(matches!(
+            s.statuses().as_slice(),
+            [SpeechStatus::Error {
+                message: UiMessage::SpeechOsFailed { .. }
+            }]
+        ));
     }
 
     #[tokio::test]
