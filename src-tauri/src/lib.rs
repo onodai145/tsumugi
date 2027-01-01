@@ -590,9 +590,20 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // speech-dispatcher は、アプリが終わっても読み上げを続ける。終了の前に取り消しを送り終える(Issue #837)。
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    tauri::async_runtime::block_on(state.speech.stop_and_wait(EXIT_SPEECH_WAIT));
+                }
+            }
+        });
 }
+
+/// 終了のときに、読み上げの取り消しを待つ上限。
+const EXIT_SPEECH_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[cfg(test)]
 mod specta_export {

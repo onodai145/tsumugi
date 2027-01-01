@@ -9,14 +9,12 @@ use crate::state::AppState;
 use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
 use crate::tts::external::ExternalEngine;
 use crate::tts::invalid;
-use crate::tts::manager::SpeechStatus;
+use crate::tts::manager::{SpeechStatus, TEST_COLUMN_ID};
 use crate::tts::queue::SpeechItem;
 use tauri::State;
 
 /// 1件の読み上げ文の最大長(文字数)。フロントは 120 文字(+投稿者名)に切るので、これは不正な入力への備え。
 pub const SPEECH_TEXT_MAX_CHARS: usize = 300;
-/// 「試し聞き」を積むときの擬似カラム ID。実在のカラムの待ち項目とは混ざらない。
-pub const TEST_COLUMN_ID: &str = "__test__";
 
 pub(crate) fn get_settings_core(s: &AppState) -> SpeechSettings {
     s.settings.load_speech()

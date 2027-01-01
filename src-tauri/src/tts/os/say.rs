@@ -96,6 +96,8 @@ impl SayBackend {
     fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command.stderr(Stdio::null()).kill_on_drop(true);
+        // GUI から起動すると LANG が無いので、本文を UTF-8 として読ませる。
+        command.env_remove("LC_ALL").env("LC_CTYPE", "UTF-8");
         command
     }
 }
@@ -231,6 +233,20 @@ done
         fn files(&self) -> usize {
             std::fs::read_dir(self.dir()).unwrap().count()
         }
+    }
+
+    #[test]
+    fn say_reads_its_input_as_utf8_even_without_a_locale() {
+        let backend = SayBackend::new("say".into(), std::env::temp_dir().join("say-env"));
+        let command = backend.command();
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        assert!(
+            envs.contains(&("LC_CTYPE".as_ref(), Some("UTF-8".as_ref()))),
+            "{envs:?}"
+        );
+        // `LC_ALL` があると `LC_CTYPE` より優先されるので、外す。
+        assert!(envs.contains(&("LC_ALL".as_ref(), None)), "{envs:?}");
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("say-env"));
     }
 
     #[test]

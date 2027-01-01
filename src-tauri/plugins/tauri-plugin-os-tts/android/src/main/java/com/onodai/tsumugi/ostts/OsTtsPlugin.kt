@@ -36,6 +36,8 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         var done = false
         var utteranceId: String? = null
         var file: File? = null
+        /// エンジンを作り直して、やり直した。
+        var retried = false
         val deadline = Runnable { expire(this) }
     }
 
@@ -61,9 +63,15 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun voices(invoke: Invoke) {
         submit(invoke) { engine, request ->
+            // null はエラー(声が無いときは空の一覧)。空の一覧として返すと、画面が選んだ声を消す。
+            val voices = engine.voices
+            if (voices == null) {
+                revive(request)
+                return@submit
+            }
             val default = engine.defaultVoice?.name
             val list = JSArray()
-            engine.voices?.forEach { voice ->
+            voices.forEach { voice ->
                 val entry = JSObject()
                 entry.put("name", voice.name)
                 entry.put("language", voice.locale.toLanguageTag())
@@ -89,10 +97,20 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun synthesizeToFile(engine: TextToSpeech, request: Request, args: SynthesizeArgs) {
+        val voices = engine.voices
+        if (voices == null) {
+            revive(request)
+            return
+        }
         // ネットワークが要る声は使わない(本文が外部に送られる)。
-        val voice = engine.voices?.firstOrNull { it.name == args.voice && !needsNetwork(it) }
-        if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+        val voice = voices.firstOrNull { it.name == args.voice && !needsNetwork(it) }
+        if (voice == null) {
             fail(request, "voice not available")
+            return
+        }
+        if (engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+            fail(request, "voice not available")
+            if (running.isEmpty()) reset()
             return
         }
         engine.setSpeechRate(args.rate)
@@ -102,7 +120,9 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         request.utteranceId = id
         request.file = file
         running[id] = request
-        if (engine.synthesizeToFile(args.text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
+        // 本文は他人が書いたものなので、SSML として読ませない(エンジンが解釈するかは未確認)。
+        val text = args.text.replace(SSML_ROOT, "< ")
+        if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
             fail(request, "synthesis was not accepted")
             // エンジンが落ちた後は受け付けなくなるので、次の呼び出しで作り直す。
             if (running.isEmpty()) reset()
@@ -118,14 +138,30 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         main.post {
             val request = Request(invoke, start)
             main.postDelayed(request.deadline, TIMEOUT_MS)
-            val engine = tts
-            if (engine != null && ready) {
-                run(engine, request)
-            } else {
-                waiting.add(request)
-                if (engine == null) initialize()
-            }
+            dispatch(request)
         }
+    }
+
+    private fun dispatch(request: Request) {
+        val engine = tts
+        if (engine != null && ready) {
+            run(engine, request)
+        } else {
+            waiting.add(request)
+            if (engine == null) initialize()
+        }
+    }
+
+    /// エンジンとの接続が切れている(更新などの後は、自分では戻らない)。作り直して、この要求を 1 回だけやり直す。
+    private fun revive(request: Request) {
+        running.values.toList().forEach { fail(it, "engine disconnected", UNAVAILABLE) }
+        reset()
+        if (request.retried) {
+            fail(request, "engine disconnected", UNAVAILABLE)
+            return
+        }
+        request.retried = true
+        dispatch(request)
     }
 
     private fun run(engine: TextToSpeech, request: Request) {
@@ -157,7 +193,7 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
         }
         ready = true
         engine.setOnUtteranceProgressListener(listener)
-        pending.forEach { run(engine, it) }
+        pending.forEach { dispatch(it) }
     }
 
     private fun reset() {
@@ -234,6 +270,7 @@ class OsTtsPlugin(private val activity: Activity) : Plugin(activity) {
     private companion object {
         const val OUTPUT_DIR_NAME = "os-tts"
         const val TIMEOUT_MS = 30_000L
+        val SSML_ROOT = Regex("<(?=speak)", RegexOption.IGNORE_CASE)
 
         /// Rust 側(`error.rs` の `rejected`)と一致させること。
         const val UNAVAILABLE = "unavailable"

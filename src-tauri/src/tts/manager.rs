@@ -17,7 +17,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -31,6 +31,9 @@ pub const FALLBACK_PLAYBACK_TIMEOUT: std::time::Duration = std::time::Duration::
 pub const DIRECT_SECS_PER_CHAR: f64 = 0.6;
 /// 自分で鳴らすエンジンに停止を伝えてから、戻るのを待つ上限。
 pub const DIRECT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+/// 設定画面の「試し聞き」を積むときの擬似カラム ID(実在のカラムの待ち項目とは混ざらない)。
+/// この項目の失敗は、連続回数を待たずに知らせる。
+pub const TEST_COLUMN_ID: &str = "__test__";
 
 /// 生成の速さの見積もりに掛ける安全係数。実機の確認で調整する。
 pub const START_SAFETY: f64 = 1.2;
@@ -177,6 +180,8 @@ pub struct SpeechManager {
     playback_margin: std::time::Duration,
     /// `stop_all` で、再生を待っているワーカーを起こす(`wait_stopped`)。
     stopped: Notify,
+    /// 自分で鳴らすエンジンが読み上げ中か(`stop_and_wait`)。
+    direct_active: watch::Sender<bool>,
 }
 
 impl Default for SpeechManager {
@@ -197,6 +202,7 @@ impl SpeechManager {
             epoch: AtomicU64::new(0),
             playback_margin: PLAYBACK_MARGIN,
             stopped: Notify::new(),
+            direct_active: watch::Sender::new(false),
         }
     }
 
@@ -246,6 +252,14 @@ impl SpeechManager {
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.state.lock().unwrap().queue.clear();
         self.stopped.notify_waiters();
+    }
+
+    /// アプリの終了用。止めてから、自分で鳴らすエンジンが取り消しを送り終えるまで、`limit` を上限に待つ
+    /// (このエンジンは、アプリが終わっても読み続ける。他のエンジンはプロセスと一緒に止まる)。
+    pub async fn stop_and_wait(&self, limit: std::time::Duration) {
+        self.stop_all();
+        let mut active = self.direct_active.subscribe();
+        let _ = tokio::time::timeout(limit, active.wait_for(|a| !*a)).await;
     }
 
     /// `epoch` の後に `stop_all` が呼ばれる(世代が進む)まで待つ。すでに進んでいれば、すぐ戻る。
@@ -302,18 +316,22 @@ impl SpeechManager {
     }
 
     /// 合成に失敗した。連続失敗が閾値に達して `Error` に変わったら、新しい状態を返し、待ち項目を捨てる。
-    fn record_failure(&self, message: UiMessage) -> Option<SpeechStatus> {
+    /// `report_now`(試し聞き)は、閾値の前でも、同じ状態でも、理由を返す(待ち項目は閾値まで残す)。
+    fn record_failure(&self, message: UiMessage, report_now: bool) -> Option<SpeechStatus> {
         let mut s = self.state.lock().unwrap();
         s.failures = s.failures.saturating_add(1);
-        if s.failures < FAIL_THRESHOLD {
+        let reached = s.failures >= FAIL_THRESHOLD;
+        if !reached && !report_now {
             return None;
         }
-        s.queue.clear();
+        if reached {
+            s.queue.clear();
+        }
         let next = SpeechStatus::Error { message };
         // 既に `Error` なら、通知は出さない(文面は失敗のたびに変わりうるので、種類で比べる)。最新の文面は保持する。
         let already_error = matches!(s.status, SpeechStatus::Error { .. });
         s.status = next.clone();
-        if already_error {
+        if already_error && !report_now {
             None
         } else {
             Some(next)
@@ -381,9 +399,9 @@ async fn deadline_passed(at: Option<Instant>) {
     }
 }
 
-fn fail(mgr: &SpeechManager, ctx: &dyn WorkerContext, e: &Error) {
+fn fail(mgr: &SpeechManager, ctx: &dyn WorkerContext, item: &SpeechItem, e: &Error) {
     log::warn!("読み上げ: 合成に失敗しました: {e}");
-    if let Some(st) = mgr.record_failure(e.into()) {
+    if let Some(st) = mgr.record_failure(e.into(), item.column_id == TEST_COLUMN_ID) {
         ctx.emit_status(st);
     }
 }
@@ -405,6 +423,15 @@ async fn speak_direct(
     item: &SpeechItem,
     epoch: u64,
 ) {
+    /// drop(戻る・future を捨てる・panic)で、読み上げ中の印を下ろす。
+    struct Active<'a>(&'a watch::Sender<bool>);
+    impl Drop for Active<'_> {
+        fn drop(&mut self) {
+            self.0.send_replace(false);
+        }
+    }
+    mgr.direct_active.send_replace(true);
+    let _active = Active(&mgr.direct_active);
     let (stop_tx, stop_rx) = oneshot::channel();
     let speak = engine.speak(&item.text, &item.voice_id, &item.params, stop_rx);
     tokio::pin!(speak);
@@ -419,7 +446,7 @@ async fn speak_direct(
                         ctx.emit_status(st);
                     }
                 }
-                Err(e) => fail(mgr, ctx, &e),
+                Err(e) => fail(mgr, ctx, item, &e),
             }
             return;
         }
@@ -433,7 +460,7 @@ async fn speak_direct(
         let message = UiMessage::SpeechOsFailed {
             detail: "timeout".into(),
         };
-        fail(mgr, ctx, &message.into());
+        fail(mgr, ctx, item, &message.into());
     }
 }
 
@@ -461,7 +488,7 @@ pub(crate) async fn handle_item_with(
         Ok(e) => e,
         Err(e) => {
             *prefetch = None;
-            fail(mgr, ctx, &e);
+            fail(mgr, ctx, &item, &e);
             return;
         }
     };
@@ -531,8 +558,13 @@ pub(crate) async fn handle_item_with(
                             ctx.emit_status(st);
                         }
                     }
-                    Ok(Err(e)) => fail(mgr, ctx, &e),
-                    Err(_) => fail(mgr, ctx, &UiMessage::SpeechCoreLoadFailed.into()),
+                    Ok(Err(e)) => fail(mgr, ctx, &generation.item, &e),
+                    Err(_) => fail(
+                        mgr,
+                        ctx,
+                        &generation.item,
+                        &UiMessage::SpeechCoreLoadFailed.into(),
+                    ),
                 }
             }
             // 出力の失敗はエンジンの失敗ではない。ログに残し、生成の途中なら、鳴らさずに最後まで進めて成否を数える
@@ -850,6 +882,29 @@ mod tests {
         handle_item(&mgr, ctx.as_ref(), item("ok", "a")).await;
         assert_eq!(ctx.statuses.lock().unwrap().last(), Some(&SpeechStatus::Ok));
         assert_eq!(ctx.played(), ["RIFF:text-ok"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_try_is_reported_at_once_without_dropping_the_queue() {
+        let mgr = SpeechManager::new();
+        let ctx = FakeCtx::new();
+        *ctx.engine.fail.lock().unwrap() = true;
+        mgr.enqueue(item("q", "a"), 20);
+        handle_item(&mgr, ctx.as_ref(), item("t1", TEST_COLUMN_ID)).await;
+        let st = ctx.statuses.lock().unwrap().clone();
+        assert!(
+            matches!(
+                st.as_slice(),
+                [SpeechStatus::Error {
+                    message: UiMessage::SpeechUnreachable { .. }
+                }]
+            ),
+            "{st:?}"
+        );
+        assert!(mgr.pop_for_test().is_some(), "待ち項目は捨てない");
+        // もう一度の試し聞きでも、理由を出す(理由が変わっていることがある)。
+        handle_item(&mgr, ctx.as_ref(), item("t2", TEST_COLUMN_ID)).await;
+        assert_eq!(ctx.statuses.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -2105,5 +2160,46 @@ mod tests {
         assert_eq!(s.out().await, Out::End);
         assert_eq!(s.direct_job().await.text, "text-n2");
         w.abort();
+    }
+
+    #[tokio::test]
+    async fn a_failed_try_on_the_direct_route_is_reported_at_once() {
+        let mut s = Script::new();
+        s.use_direct();
+        let handled = s.handle(item("t", TEST_COLUMN_ID));
+        let job = s.direct_job().await;
+        let message = UiMessage::SpeechOsUnavailable { detail: "x".into() };
+        let _ = job.finish.send(Err(message.into()));
+        within(handled).await.unwrap();
+        assert_eq!(s.ctx.statuses.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stopping_for_exit_waits_until_the_direct_engine_has_cancelled() {
+        let mut s = Script::new();
+        s.use_direct();
+        let handled = s.handle(item("n1", "a"));
+        let mut job = s.direct_job().await;
+        within(s.mgr.stop_and_wait(Duration::from_secs(1))).await;
+        assert!(
+            job.stopped.try_recv().is_ok(),
+            "戻った時点で、エンジンは停止を受けている"
+        );
+        within(handled).await.unwrap();
+        // 何も読んでいなければ、すぐ戻る。
+        within(s.mgr.stop_and_wait(Duration::from_secs(60))).await;
+    }
+
+    #[tokio::test]
+    async fn stopping_for_exit_gives_up_after_the_limit() {
+        let mut s = Script::new();
+        s.use_direct();
+        s.ctx.direct.ignore_stop.store(true, Ordering::SeqCst);
+        let handled = s.handle(item("n1", "a"));
+        let _job = s.direct_job().await;
+        let started = std::time::Instant::now();
+        within(s.mgr.stop_and_wait(Duration::from_millis(50))).await;
+        assert!(started.elapsed() < DIRECT_STOP_GRACE);
+        handled.abort();
     }
 }

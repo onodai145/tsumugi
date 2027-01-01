@@ -324,20 +324,29 @@ impl DirectSpeech for SsipEngine {
         };
         conn.command("SPEAK").await?.ok()?;
         conn.send(&ssip_body(text)).await?;
-        conn.reply().await?.ok()?;
-        while !conn.ended {
-            tokio::select! {
-                biased;
-                _ = &mut stop => {
-                    // 自分の読み上げだけを取り消す。応答が返れば取り消されている(イベントは待たない)。
-                    conn.set("CANCEL self").await?;
-                    break;
-                }
-                message = conn.read() => {
-                    message?;
+        let followed = async {
+            conn.reply().await?.ok()?;
+            while !conn.ended {
+                tokio::select! {
+                    biased;
+                    _ = &mut stop => {
+                        // 自分の読み上げだけを取り消す。応答が返れば取り消されている(イベントは待たない)。
+                        conn.set("CANCEL self").await?;
+                        break;
+                    }
+                    message = conn.read() => {
+                        message?;
+                    }
                 }
             }
+            Ok::<_, OsError>(())
         }
+        .await;
+        if followed.is_err() {
+            // 接続を閉じても speech-dispatcher は読み続けるので、取り消しを送っておく(応答は待たない)。
+            let _ = conn.send("CANCEL self\r\n").await;
+        }
+        followed?;
         conn.quit().await;
         Ok(())
     }
@@ -390,6 +399,8 @@ mod tests {
         Silent,
         /// 最初の行を受けたら切断する。
         Close,
+        /// 本文の後だけ、応答を返さない。
+        NoReplyToBody,
     }
 
     const VOICES: &[&str] = &[
@@ -487,6 +498,9 @@ mod tests {
                     continue;
                 }
                 in_data = false;
+                if mode == Mode::NoReplyToBody {
+                    continue;
+                }
                 let queued = "225-7\r\n225 OK MESSAGE QUEUED\r\n";
                 let begin = "701-7\r\n701-1\r\n701 BEGIN\r\n";
                 let ended = "702-7\r\n702-1\r\n702 END\r\n";
@@ -615,6 +629,15 @@ mod tests {
                 "QUIT",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_the_text_was_sent_cancels_it() {
+        // 切断しても speech-dispatcher は読み続けるので、取り消してから失敗にする。
+        let server = Server::start(Mode::NoReplyToBody);
+        let (_keep, stop) = oneshot::channel();
+        assert!(server.engine().speak("a", "", &P, stop).await.is_err());
+        server.wait_for("CANCEL self").await;
     }
 
     #[tokio::test]
