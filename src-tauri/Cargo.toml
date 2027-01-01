@@ -141,6 +141,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
+# SSIP に送る本文を、サーバーと同じ NFKC で正規化してから検査する(tts/os/ssip.rs)。
+unicode-normalization = "0.1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 # OS 標準の音声合成(tts/os/android.rs、Issue #837)。

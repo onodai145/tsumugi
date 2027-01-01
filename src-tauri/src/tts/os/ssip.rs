@@ -15,6 +15,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
 use tokio::sync::oneshot;
+use unicode_normalization::UnicodeNormalization;
 
 /// 1 つのコマンドの応答を待つ上限。
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -69,6 +70,21 @@ pub fn ssip_body(text: &str) -> String {
     }
     body.push_str(".\r\n");
     body
+}
+
+/// 出力モジュール(sd_generic)は、本文をシェルのコマンドに埋め込んで実行する。本文は他人の投稿なので、
+/// 引用の中でもシェルが解釈しうる文字は空白にする。サーバーが本文を NFKC で正規化するので、
+/// 全角などの別表記がすり抜けないように、同じ正規化をしてから置き換える。
+fn shell_safe(text: &str) -> String {
+    text.nfkc()
+        .map(|c| {
+            if matches!(c, '`' | '$' | '\\' | '"') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// `LIST SYNTHESIS_VOICES` の 1 行(`名前\t言語\t派生`)。espeak-ng の派生の声(名前に `+`。1 万件を超える)は除く。
@@ -333,7 +349,7 @@ impl DirectSpeech for SsipEngine {
             conn = self.prepare(voice_id, p) => conn?,
         };
         conn.command("SPEAK").await?.ok()?;
-        conn.send(&ssip_body(text)).await?;
+        conn.send(&ssip_body(&shell_safe(text))).await?;
         let followed = async {
             conn.reply().await?.ok()?;
             let mut started = Some(started);
@@ -874,6 +890,33 @@ mod tests {
             .await
             .unwrap();
         server.wait_for("SET self SYNTHESIS_VOICE New").await;
+    }
+
+    #[test]
+    fn characters_a_shell_could_interpret_become_spaces() {
+        assert_eq!(shell_safe("a`b$c\\d\"e"), "a b c d e");
+        assert_eq!(shell_safe("f 'g' &quot; (h)"), "f 'g' &quot; (h)");
+    }
+
+    #[test]
+    fn variants_the_server_normalizes_back_become_spaces_too() {
+        // speech-dispatcher は本文を NFKC で正規化するので、全角などの別表記は ASCII に戻る。
+        assert_eq!(
+            shell_safe("a｀b＄c＼d＂e\u{1FEF}f\u{FE68}g\u{FE69}h"),
+            "a b c d e f g h"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_text_is_sent_without_shell_characters() {
+        let server = Server::start(Mode::Normal);
+        let engine = server.engine();
+        let (_keep, stop) = never();
+        engine
+            .speak("a `$(x)`", "", &P, no_report(), stop)
+            .await
+            .unwrap();
+        server.wait_for("a   (x) ").await;
     }
 
     #[tokio::test]
