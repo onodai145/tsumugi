@@ -94,6 +94,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SearchEntry[] = [
   { section: "speech", fieldLabel: () => t("settings_search_speech_url"), anchorId: "field-speech-engine" },
   { section: "speech", fieldLabel: () => t("settings_speech_connect_test"), anchorId: "field-speech-engine" },
   { section: "speech", fieldLabel: () => t("settings_search_speech_core"), anchorId: "field-speech-engine" },
+  { section: "speech", fieldLabel: () => t("settings_search_speech_os"), anchorId: "field-speech-engine" },
   { section: "speech", fieldLabel: () => t("settings_search_default_voice"), anchorId: "field-speech-voice" },
   { section: "speech", fieldLabel: () => t("settings_search_speech_speed"), anchorId: "field-speech-speed" },
   { section: "speech", fieldLabel: () => t("settings_search_speech_volume"), anchorId: "field-speech-volume" },

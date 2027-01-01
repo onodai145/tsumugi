@@ -1,7 +1,7 @@
 //! 読み上げのコマンド(Issue #625)。判断はすべて `*_core`(`AppState` だけに依存・Tauri なし)に置き、
 //! `#[tauri::command]` はそれを呼ぶ薄い殻にする(`commands/mcp.rs` と同じ流儀)。
 
-use crate::domain::speech::{QUEUE_LIMIT_DEFAULT, QUEUE_LIMIT_MAX};
+use crate::domain::speech::{OS_VOICE_PREFIX, QUEUE_LIMIT_DEFAULT, QUEUE_LIMIT_MAX};
 use crate::domain::UiMessage;
 use crate::domain::{ColumnSpeech, SpeechEngineKind, SpeechSettings};
 use crate::error::{Error, Result};
@@ -9,14 +9,12 @@ use crate::state::AppState;
 use crate::tts::engine::{SpeechEngine, SynthParams, Voice};
 use crate::tts::external::ExternalEngine;
 use crate::tts::invalid;
-use crate::tts::manager::SpeechStatus;
+use crate::tts::manager::{SpeechStatus, TEST_COLUMN_ID};
 use crate::tts::queue::SpeechItem;
 use tauri::State;
 
 /// 1件の読み上げ文の最大長(文字数)。フロントは 120 文字(+投稿者名)に切るので、これは不正な入力への備え。
 pub const SPEECH_TEXT_MAX_CHARS: usize = 300;
-/// 「試し聞き」を積むときの擬似カラム ID。実在のカラムの待ち項目とは混ざらない。
-pub const TEST_COLUMN_ID: &str = "__test__";
 
 pub(crate) fn get_settings_core(s: &AppState) -> SpeechSettings {
     s.settings.load_speech()
@@ -59,10 +57,31 @@ pub(crate) fn set_column_speech_core(
     Ok(speech)
 }
 
-/// エンジンを使える設定か。外部は URL が要る。内蔵は URL を使わない(未取得・非対応は、合成のときに
-/// `SpeechCoreNotReady` / `SpeechCoreUnsupported` になる)。
+/// エンジンを使える設定か。外部は URL が要る。内蔵と OS 標準は URL を使わない(未取得・非対応は、合成のときに
+/// `SpeechCoreNotReady` / `SpeechCoreUnsupported` / `SpeechOsUnavailable` になる)。
 fn engine_is_configured(settings: &SpeechSettings) -> bool {
-    settings.engine == SpeechEngineKind::VoicevoxCore || !settings.external_url.trim().is_empty()
+    match settings.engine {
+        SpeechEngineKind::VoicevoxCore | SpeechEngineKind::Os => true,
+        SpeechEngineKind::External => !settings.external_url.trim().is_empty(),
+    }
+}
+
+/// 読み上げに使う声の ID。カラムの声、なければ既定の声。別のエンジンの声の ID(エンジンを切り替えた後に
+/// 残ったもの)は使わない。OS 標準では、使える ID が無ければ空(= OS の既定の声)。
+pub(crate) fn resolve_voice_id(
+    engine: SpeechEngineKind,
+    column_voice: &str,
+    default_voice: &str,
+) -> Result<String> {
+    let os = engine == SpeechEngineKind::Os;
+    let usable = [column_voice, default_voice]
+        .into_iter()
+        .find(|id| !id.is_empty() && id.starts_with(OS_VOICE_PREFIX) == os);
+    match usable {
+        Some(id) => Ok(id.to_string()),
+        None if os => Ok(String::new()),
+        None => Err(invalid(UiMessage::SpeechNoVoice)),
+    }
 }
 
 fn params_of(settings: &SpeechSettings) -> SynthParams {
@@ -98,14 +117,11 @@ pub(crate) fn enqueue_note_core(
     if !engine_is_configured(&settings) {
         return Err(invalid(UiMessage::SpeechNotConfigured));
     }
-    let voice_id = if column.speech.voice_id.is_empty() {
-        settings.default_voice_id.clone()
-    } else {
-        column.speech.voice_id.clone()
-    };
-    if voice_id.is_empty() {
-        return Err(invalid(UiMessage::SpeechNoVoice));
-    }
+    let voice_id = resolve_voice_id(
+        settings.engine,
+        &column.speech.voice_id,
+        &settings.default_voice_id,
+    )?;
     s.speech.enqueue(
         SpeechItem {
             note_id: note_id.to_string(),
@@ -132,16 +148,14 @@ pub(crate) fn test_speech_core(s: &AppState, text: &str) -> Result<()> {
     if !engine_is_configured(&settings) {
         return Err(invalid(UiMessage::SpeechNotConfigured));
     }
-    if settings.default_voice_id.is_empty() {
-        return Err(invalid(UiMessage::SpeechNoVoice));
-    }
+    let voice_id = resolve_voice_id(settings.engine, "", &settings.default_voice_id)?;
     s.speech.enqueue(
         SpeechItem {
             // 毎回ちがう ID にして、キューの重複排除に弾かれないようにする。
             note_id: format!("test-{}", uuid::Uuid::new_v4()),
             column_id: TEST_COLUMN_ID.to_string(),
             text: text.to_string(),
-            voice_id: settings.default_voice_id.clone(),
+            voice_id,
             params: params_of(&settings),
         },
         QUEUE_LIMIT_DEFAULT as usize,
@@ -181,6 +195,17 @@ pub async fn set_column_speech(
 #[specta::specta]
 pub async fn list_speech_voices(external_url: String) -> Result<Vec<Voice>> {
     ExternalEngine::new(&external_url)?.voices().await
+}
+
+async fn list_os_speech_voices_core(state: &AppState) -> Result<Vec<Voice>> {
+    state.speech_os.engine()?.voices().await
+}
+
+/// OS 標準の音声合成の、選べる声(Issue #837)。
+#[tauri::command]
+#[specta::specta]
+pub async fn list_os_speech_voices(state: State<'_, AppState>) -> Result<Vec<Voice>> {
+    list_os_speech_voices_core(&state).await
 }
 
 /// フロントが整形した読み上げ文を依頼する。失敗しても、フロントは握りつぶす(通知音と同じ fire-and-forget)。
@@ -500,5 +525,47 @@ mod tests {
         let q = pending(&s);
         assert_eq!(q.len(), 1);
         assert_eq!(q[0].column_id, TEST_COLUMN_ID);
+    }
+
+    #[test]
+    fn a_voice_of_another_engine_is_never_used() {
+        use SpeechEngineKind::*;
+        let r = |e, c: &str, d: &str| resolve_voice_id(e, c, d).unwrap();
+        assert_eq!(r(Os, "os:a", "os:b"), "os:a");
+        assert_eq!(r(Os, "3", "os:b"), "os:b");
+        assert_eq!(r(Os, "3", "2"), "", "OS の既定");
+        assert_eq!(r(Os, "", ""), "");
+        assert_eq!(r(External, "os:a", "2"), "2");
+        assert_eq!(r(External, "9", "2"), "9");
+        assert!(matches!(
+            resolve_voice_id(VoicevoxCore, "os:a", "os:b"),
+            Err(Error::Localized(UiMessage::SpeechNoVoice))
+        ));
+    }
+
+    #[test]
+    fn the_os_engine_queues_notes_and_the_test_phrase_without_url_or_voice() {
+        let settings = SpeechSettings {
+            engine: SpeechEngineKind::Os,
+            external_url: String::new(),
+            default_voice_id: String::new(),
+            ..on()
+        };
+        let s = state_with(settings, vec![column("c1", col_on())]);
+        enqueue_note_core(&s, "c1", "n1", "a").unwrap();
+        test_speech_core(&s, "テストです").unwrap();
+        let q = pending(&s);
+        assert_eq!(q.len(), 2);
+        assert!(q.iter().all(|i| i.voice_id.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn listing_os_voices_on_an_unsupported_state_reports_unavailable() {
+        let state = state_with(SpeechSettings::default(), vec![]);
+        let e = list_os_speech_voices_core(&state).await.unwrap_err();
+        assert!(
+            matches!(e, Error::Localized(UiMessage::SpeechOsUnavailable { .. })),
+            "{e}"
+        );
     }
 }

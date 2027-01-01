@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_COLUMN_SPEECH,
-  DEFAULT_SPEECH_SETTINGS,
-  withColumnSpeechDefaults,
-  withSpeechSettingsDefaults,
-} from "./speechDefaults";
+import { DEFAULT_COLUMN_SPEECH, DEFAULT_SPEECH_SETTINGS, withColumnSpeechDefaults, withSpeechSettingsDefaults, isVoiceOfEngine, voiceIdForEngine } from "./speechDefaults";
 
 // Rust 側の `#[serde(default)]` のフィールドは、生成される TS の型では省略可能になる。
 // 古い設定ファイルや IPC のモックで欠けていても、フロントでは既定値で補う。
@@ -56,5 +51,23 @@ describe("withSpeechSettingsDefaults", () => {
       speedScale: 1,
       volume: 1,
     });
+  });
+});
+
+describe("エンジンごとの声の ID(Issue #837)", () => {
+  it("os: の ID は OS 標準のもの。それ以外は VOICEVOX 系のもの。空はどれにも属さない", () => {
+    expect(isVoiceOfEngine("os", "os:Kyoko")).toBe(true);
+    expect(isVoiceOfEngine("os", "3")).toBe(false);
+    expect(isVoiceOfEngine("external", "3")).toBe(true);
+    expect(isVoiceOfEngine("voicevoxCore", "os:Kyoko")).toBe(false);
+    expect(isVoiceOfEngine("os", "")).toBe(false);
+    expect(isVoiceOfEngine("external", "")).toBe(false);
+  });
+
+  it("エンジンを切り替えたら、いまの声、保存済みの声の順に、合うものを使う", () => {
+    expect(voiceIdForEngine("os", "3", "3")).toBe("");
+    expect(voiceIdForEngine("external", "os:Kyoko", "3")).toBe("3");
+    expect(voiceIdForEngine("os", "", "os:Kyoko")).toBe("os:Kyoko");
+    expect(voiceIdForEngine("voicevoxCore", "3", "os:Kyoko")).toBe("3");
   });
 });

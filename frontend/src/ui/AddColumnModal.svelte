@@ -9,7 +9,7 @@
   import TqlCompletionField from "../input/TqlCompletionField.svelte";
   import type { ColumnKind, FilterQuery, UserList, SourceItem } from "../bindings/tauri.gen";
   import { commands, type Voice } from "../lib/ipc";
-  import type { ColumnSpeechValue } from "../lib/speechDefaults";
+  import { isVoiceOfEngine, type ColumnSpeechValue } from "../lib/speechDefaults";
   import Modal from "./Modal.svelte";
   import { Button } from "$lib/components/ui/button";
 
@@ -91,11 +91,13 @@
   let queueLimit = $state(edit?.speech.queueLimit ?? 5);
   let speechVoiceId = $state(edit?.speech.voiceId ?? "");
   let speechVoices = $state<Voice[]>([]);
+  /// 表示する声。別のエンジンの ID が残っているときは、読み上げと同じく「既定の声」にする(保存値は変えない)。
+  const shownVoiceId = $derived(isVoiceOfEngine(app.speech.engine, speechVoiceId) ? speechVoiceId : "");
   /// 声の選択肢。先頭は「既定の声を使う」。選択中の声が一覧に無いときは、その ID を「現在の声」として足す。
   const speechVoiceOptions = $derived([
     { value: "", label: t("column_add_voice_default") },
     ...speechVoices.map((v) => ({ value: v.id, label: v.label })),
-    ...(speechVoiceId && !speechVoices.some((v) => v.id === speechVoiceId) ? [{ value: speechVoiceId, label: t("column_add_voice_current", { id: speechVoiceId }) }] : []),
+    ...(shownVoiceId && !speechVoices.some((v) => v.id === shownVoiceId) ? [{ value: shownVoiceId, label: t("column_add_voice_current", { id: shownVoiceId }) }] : []),
   ]);
   const speechShown = $derived(sourceType !== "notifications");
   const speechSettings = $derived<ColumnSpeechValue>({
@@ -106,13 +108,18 @@
   });
 
   // 声の選択肢は、エンジンが使えるときだけ取得する(失敗しても「既定の声を使う」だけで使える)。
-  // 内蔵は取得済みの声、外部は設定済みの URL のエンジンから。
+  // 内蔵は取得済みの声、OS 標準は端末の声、外部は設定済みの URL のエンジンから。
   $effect(() => {
     if (!speechEnabled) return;
-    const core = app.speech.engine === "voicevoxCore";
-    if (!core && !app.speech.externalUrl) return;
+    const engine = app.speech.engine;
+    if (engine === "external" && !app.speech.externalUrl) return;
     let cancelled = false;
-    (core ? commands.listSpeechCoreVoices() : commands.listSpeechVoices(app.speech.externalUrl))
+    (engine === "voicevoxCore"
+      ? commands.listSpeechCoreVoices()
+      : engine === "os"
+        ? commands.listOsSpeechVoices()
+        : commands.listSpeechVoices(app.speech.externalUrl)
+    )
       .then((r) => {
         if (!cancelled && r.status === "ok") speechVoices = r.data;
       })
@@ -418,7 +425,7 @@
         <div class="flex flex-col gap-1 text-sm">
           <span class="text-muted-foreground">{t("column_add_speech_voice")}</span>
           <!-- OSネイティブの<select>は一覧をWebKitGTK/OSが描画してテーマが効かないため、Dropdownを使う(スタイルガイド)。 -->
-          <Dropdown bind:value={speechVoiceId} options={speechVoiceOptions} testid="speech-column-voice" />
+          <Dropdown bind:value={() => shownVoiceId, (v) => (speechVoiceId = v)} options={speechVoiceOptions} testid="speech-column-voice" />
         </div>
       {/if}
     </div>

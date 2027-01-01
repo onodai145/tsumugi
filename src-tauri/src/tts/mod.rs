@@ -5,6 +5,7 @@
 pub mod engine;
 pub mod external;
 pub mod manager;
+pub mod os;
 pub mod queue;
 pub mod runtime;
 pub mod voicevox;

@@ -12,8 +12,10 @@ pub const SPEED_MIN: f32 = 0.5;
 pub const SPEED_MAX: f32 = 2.0;
 pub const VOLUME_MIN: f32 = 0.1;
 pub const VOLUME_MAX: f32 = 2.0;
-/// 声の ID の最大長(エンジン固有の不透明な文字列。VOICEVOX ではスタイルの数値 ID)。
-pub const VOICE_ID_MAX_LEN: usize = 64;
+/// 声の ID の最大長(エンジン固有の不透明な文字列。VOICEVOX ではスタイルの数値 ID、OS 標準では `os:` + 声の名前)。
+pub const VOICE_ID_MAX_LEN: usize = 200;
+/// OS 標準の音声合成の声の ID の接頭辞(Issue #837)。VOICEVOX の声の ID(数値)と混ざらないようにする。
+pub const OS_VOICE_PREFIX: &str = "os:";
 
 fn default_true() -> bool {
     true
@@ -74,6 +76,8 @@ pub enum SpeechEngineKind {
     External,
     /// 内蔵の VOICEVOX CORE(デスクトップのみ。エンジン一式と声は、設定画面から取得する)。Issue #625 段階2。
     VoicevoxCore,
+    /// OS に標準で入っている音声合成(Issue #837)。
+    Os,
 }
 
 /// 知らないエンジンの種類(将来のエンジン・手編集)は `External` として読む。設定ファイル全体が読めなくなるのを避ける。
@@ -83,6 +87,7 @@ impl<'de> Deserialize<'de> for SpeechEngineKind {
         let s = String::deserialize(d)?;
         Ok(match s.as_str() {
             "voicevoxCore" => Self::VoicevoxCore,
+            "os" => Self::Os,
             _ => Self::External,
         })
     }
@@ -336,5 +341,22 @@ mod tests {
             "http://h:1/"
         );
         assert!(parse_base_url("").is_err());
+    }
+
+    #[test]
+    fn the_os_engine_round_trips_and_long_os_voice_ids_are_kept() {
+        assert_eq!(
+            serde_json::to_string(&SpeechEngineKind::Os).unwrap(),
+            "\"os\""
+        );
+        let s: SpeechSettings = serde_json::from_str(r#"{"engine":"os"}"#).unwrap();
+        assert_eq!(s.engine, SpeechEngineKind::Os);
+        assert_eq!(VOICE_ID_MAX_LEN, 200);
+        let id = format!("os:{}", "x".repeat(197));
+        let column = ColumnSpeech {
+            voice_id: id.clone(),
+            ..Default::default()
+        };
+        assert_eq!(column.normalized().voice_id, id);
     }
 }

@@ -224,4 +224,64 @@ describe("SpeechSection", () => {
       expect(getByTestId("speech-status").textContent).not.toContain("SPEECH_CORE_NOT_READY");
     });
   });
+
+  describe("OS 標準の音声合成(Issue #837)", () => {
+    const voices = [
+      { id: "os:Kyoko", label: "Kyoko (ja_JP)" },
+      { id: "os:Otoya", label: "Otoya (ja_JP)" },
+    ];
+    const list = (r: unknown = ok(voices)) => vi.spyOn(commands, "listOsSpeechVoices").mockResolvedValue(r as never);
+    beforeEach(() => {
+      vi.spyOn(commands, "getSpeechCoreInfo").mockResolvedValue(ok(null) as never);
+    });
+
+    it("OS 標準を選ぶと一覧を取り、先頭は「OS の既定の声」。URL の欄は出ず、声の指定は引き継がない", async () => {
+      app.speech = { ...app.speech, externalUrl: "http://h:1", defaultVoiceId: "3" };
+      const spy = list();
+      const save = vi.spyOn(app, "setSpeechSettings").mockResolvedValue(undefined);
+      const { getByTestId, queryByTestId, getByText } = render(SpeechSection);
+      expect(spy).not.toHaveBeenCalled();
+      await fireEvent.click(getByTestId("speech-engine-os"));
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      expect(queryByTestId("speech-url")).toBeNull();
+      expect(queryByTestId("speech-core-section")).toBeNull();
+      expect(getByTestId("speech-voice").textContent).toContain("OS の既定の声");
+      await fireEvent.click(getByTestId("speech-voice"));
+      await vi.waitFor(() => expect(getByTestId("speech-voice-option-os:Kyoko").textContent).toContain("Kyoko"));
+      const options = [...document.querySelectorAll('[data-testid^="speech-voice-option-"]')];
+      expect(options[0].textContent).toContain("OS の既定の声");
+      await fireEvent.click(getByText("保存"));
+      await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ engine: "os", defaultVoiceId: "" })));
+    });
+
+    it("保存済みの声が一覧に無ければ、既定の表示にして、空で保存する", async () => {
+      app.speech = { ...app.speech, engine: "os", defaultVoiceId: "os:gone" };
+      list();
+      const save = vi.spyOn(app, "setSpeechSettings").mockResolvedValue(undefined);
+      const { getByTestId, getByText } = render(SpeechSection);
+      await vi.waitFor(() => expect(getByTestId("speech-voice").textContent).toContain("OS の既定の声"));
+      await fireEvent.click(getByText("保存"));
+      await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultVoiceId: "" })));
+    });
+
+    it("一覧の取得に失敗したら理由を出す。声の指定は変えず、保存はできる", async () => {
+      app.speech = { ...app.speech, engine: "os", defaultVoiceId: "os:Kyoko" };
+      list(err({ code: "speechOsUnavailable", detail: "cannot connect" }));
+      const save = vi.spyOn(app, "setSpeechSettings").mockResolvedValue(undefined);
+      const { findByTestId, getByText } = render(SpeechSection);
+      const text = (await findByTestId("speech-os-voices-error")).textContent;
+      expect(text).toContain("声の一覧を取得できませんでした");
+      expect(text).toContain("cannot connect");
+      await fireEvent.click(getByText("保存"));
+      await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultVoiceId: "os:Kyoko" })));
+    });
+
+    it("Linux の説明は、OS 標準を選んだときだけ出る", async () => {
+      list();
+      const { getByTestId, queryByText, findByText } = render(SpeechSection);
+      expect(queryByText(/100% より大きくできません/)).toBeNull();
+      await fireEvent.click(getByTestId("speech-engine-os"));
+      expect(await findByText(/100% より大きくできません/)).toBeTruthy();
+    });
+  });
 });

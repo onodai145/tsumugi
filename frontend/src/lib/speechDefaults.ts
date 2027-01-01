@@ -1,7 +1,7 @@
 // 読み上げ(Issue #625)の設定の既定値と、欠けた項目の補完。
 // Rust 側の `#[serde(default)]` のフィールドは、生成される TS の型では省略可能(`enabled?: boolean`)になる。
 // 古い設定ファイル・IPC のモックなどで項目が欠けていても、フロントでは既定値で補ってから使う。
-import type { ColumnSpeech, SpeechSettings } from "../bindings/tauri.gen";
+import type { ColumnSpeech, SpeechEngineKind, SpeechSettings } from "../bindings/tauri.gen";
 
 /// カラムの読み上げ設定(全項目あり)。Rust の `ColumnSpeech::default()` と揃える。
 export type ColumnSpeechValue = Required<ColumnSpeech>;
@@ -48,4 +48,17 @@ export function withSpeechSettingsDefaults(s: SpeechSettings | null | undefined)
     speedScale: s?.speedScale ?? DEFAULT_SPEECH_SETTINGS.speedScale,
     volume: s?.volume ?? DEFAULT_SPEECH_SETTINGS.volume,
   };
+}
+
+/// OS 標準の声の ID の接頭辞。Rust の `OS_VOICE_PREFIX` と揃える。
+const OS_VOICE_PREFIX = "os:";
+
+/// 声の ID がそのエンジンのものか(`""` は「指定なし」で、どれにも属さない)。
+export function isVoiceOfEngine(engine: SpeechEngineKind, voiceId: string): boolean {
+  return voiceId !== "" && voiceId.startsWith(OS_VOICE_PREFIX) === (engine === "os");
+}
+
+/// エンジンを切り替えたときの声: いまの声が合えばそれ、保存済みの声が合えばそれ、どちらも違えば指定なし。
+export function voiceIdForEngine(engine: SpeechEngineKind, current: string, saved: string): string {
+  return [current, saved].find((id) => isVoiceOfEngine(engine, id)) ?? "";
 }

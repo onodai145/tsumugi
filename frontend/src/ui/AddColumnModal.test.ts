@@ -209,6 +209,38 @@ describe("AddColumnModal の読み上げ(Issue #625)", () => {
     expect(invokeMock.mock.calls.some((c) => c[0] === "list_speech_voices" || c[0] === "list_speech_core_voices")).toBe(false);
   });
 
+  function setupExpertEdit(voiceId: string) {
+    const tab = makeTab({ type: "tql" }, { kind: "tql", value: 'from home where text -> "foo"' });
+    tab.speech = { enabled: true, speakAuthor: true, queueLimit: 5, voiceId };
+    app.groups = [{ id: "group1", width: 400, auto: false, tabs: [tab], activeTabId: tab.id }];
+    return tab;
+  }
+
+  it("OS 標準のときは、list_os_speech_voices の声を選択肢に出す(Issue #837)", async () => {
+    app.speech = { ...app.speech, enabled: true, engine: "os", externalUrl: "http://h:1" };
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "list_os_speech_voices" ? [{ id: "os:Kyoko", label: "Kyoko (ja_JP)" }] : null));
+    const tab = setupExpertEdit("");
+    const { getByTestId } = render(AddColumnModal, { onclose: vi.fn(), groupId: null, editTab: tab });
+    const trigger = getByTestId("speech-column-voice");
+    await waitFor(async () => {
+      await fireEvent.click(trigger);
+      expect(getByTestId("speech-column-voice-option-os:Kyoko").textContent).toContain("Kyoko");
+    });
+    expect(invokeMock.mock.calls.some((c) => c[0] === "list_speech_voices")).toBe(false);
+  });
+
+  it("別のエンジンの声の ID が残っていても「既定の声を使う」と表示し、保存値は変えない", async () => {
+    app.speech = { ...app.speech, enabled: true, engine: "os" };
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "list_os_speech_voices" ? [] : null));
+    const tab = setupExpertEdit("3");
+    const onclose = vi.fn();
+    const { getByTestId } = render(AddColumnModal, { onclose, groupId: null, editTab: tab });
+    expect(getByTestId("speech-column-voice").textContent).toContain("既定の声を使う");
+    await fireEvent.click(getByTestId("add-column-submit"));
+    await waitFor(() => expect(onclose).toHaveBeenCalled());
+    expect(speechCall()).toBeUndefined();
+  });
+
   it("通知カラムには読み上げの設定を出さない", () => {
     app.speech = { ...app.speech, enabled: true };
     const tab = makeTab({ type: "notifications" }, { kind: "keywords", value: [] });

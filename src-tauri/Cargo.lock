@@ -6321,6 +6321,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-os-tts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "tauri-plugin-single-instance"
 version = "2.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7040,6 +7050,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-os",
+ "tauri-plugin-os-tts",
  "tauri-plugin-single-instance",
  "tauri-specta",
  "testcontainers-modules",
@@ -7047,11 +7058,13 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "unicode-normalization",
  "url",
  "uuid",
  "wasmi",
  "wat",
  "webkit2gtk",
+ "windows 0.61.3",
  "windows-native-keyring-store",
  "windows-sys 0.59.0",
  "wiremock",

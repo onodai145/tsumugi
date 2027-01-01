@@ -179,6 +179,8 @@ pub struct AppState {
     pub speech: std::sync::Arc<crate::tts::manager::SpeechManager>,
     /// 内蔵 VOICEVOX CORE(Issue #625 段階2)。既定は非対応(`unconfigured`)で、起動時に `with_speech_core` で差し替える。
     pub speech_core: std::sync::Arc<crate::tts::voicevox::SpeechCore>,
+    /// OS 標準の音声合成(Issue #837)。既定は非対応(`unsupported`)で、起動時に `with_speech_os` で差し替える。
+    pub speech_os: std::sync::Arc<crate::tts::os::OsSpeech>,
     /// 画面に渡さないファイルの許可の表(Issue #612 2本目)。画面はここの識別子でしかファイルを指せない。
     pub file_grants: crate::file_grants::FileGrants,
     /// MCPサーバーの実行状態と、実行中のサーバーが読むトークン(Issue #557)。デスクトップのみ。
@@ -257,6 +259,11 @@ impl AppState {
         self
     }
 
+    pub fn with_speech_os(mut self, speech_os: std::sync::Arc<crate::tts::os::OsSpeech>) -> Self {
+        self.speech_os = speech_os;
+        self
+    }
+
     /// プラグインの置き場(app_data_dir/plugins)。
     pub fn with_plugins_dir(mut self, dir: std::path::PathBuf) -> Self {
         self.plugin_files = Arc::new(crate::plugin::store::PluginFiles::new(dir));
@@ -320,6 +327,7 @@ impl AppState {
             local_models: std::sync::Arc::new(crate::translate::LocalModels::unconfigured()),
             speech: std::sync::Arc::new(crate::tts::manager::SpeechManager::new()),
             speech_core: std::sync::Arc::new(crate::tts::voicevox::SpeechCore::unconfigured()),
+            speech_os: std::sync::Arc::new(crate::tts::os::OsSpeech::unsupported()),
             file_grants: Default::default(),
             #[cfg(desktop)]
             mcp: Default::default(),

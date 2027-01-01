@@ -39,3 +39,13 @@ fn the_webview_has_no_fs_permissions() {
         .collect();
     assert!(found.is_empty(), "画面側に fs の権限がある: {found:?}");
 }
+
+#[test]
+fn no_capability_grants_the_os_tts_plugin() {
+    // 画面から呼べると、本文とファイルの合成を画面の JavaScript が直接指示できる(Issue #837)。
+    let found: Vec<_> = identifiers()
+        .into_iter()
+        .filter(|s| s.starts_with("os-tts:"))
+        .collect();
+    assert!(found.is_empty(), "画面側に os-tts の権限がある: {found:?}");
+}

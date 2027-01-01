@@ -43,6 +43,9 @@ impl WorkerContext for AppContext {
                 self.app.state::<AppState>().speech_core.engine.clone(),
             ));
         }
+        if settings.engine == SpeechEngineKind::Os {
+            return self.app.state::<AppState>().speech_os.engine();
+        }
         let url = settings.external_url.trim().to_string();
         if url.is_empty() {
             return Err(invalid(UiMessage::SpeechNotConfigured));

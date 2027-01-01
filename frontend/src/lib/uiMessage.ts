@@ -323,6 +323,10 @@ export function uiMessageText(msg: UiMessage): string {
       return msg.detail ? t("error_speech_unreachable_detail", { detail: msg.detail }) : t("error_speech_unreachable");
     case "speechBadResponse":
       return speechBadResponseText(msg.reason, msg.detail);
+    case "speechOsUnavailable":
+      return msg.detail ? t("error_speech_os_unavailable_detail", { detail: msg.detail }) : t("error_speech_os_unavailable");
+    case "speechOsFailed":
+      return msg.detail ? t("error_speech_os_failed_detail", { detail: msg.detail }) : t("error_speech_os_failed");
     case "speechHttpClientFailed":
       return t("error_speech_http_client", { detail: msg.detail });
     case "downloadHttp":

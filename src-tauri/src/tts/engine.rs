@@ -51,10 +51,30 @@ pub struct SpeechChunk {
 /// 断片の送り先。上限なし(送信で待たない)。受け手がいなくなると送信が失敗するので、そこで生成をやめる。
 pub type ChunkSink = tokio::sync::mpsc::UnboundedSender<SpeechChunk>;
 
+/// 自分で鳴らすエンジン(Issue #837。Linux の speech-dispatcher は、音声をクライアントに返さない)。
+/// ワーカーは、この経路のエンジンでは先読みも読み上げレーンも使わず、1 件を話し終えるまで待つ。
+#[async_trait]
+pub trait DirectSpeech: Send + Sync {
+    /// `text` を自分で鳴らし、話し終えるまで待つ。`stop` が完了したら(送り手の drop を含む)、自分の読み上げを
+    /// 取り消して戻る。他のクライアントに取り消された場合は `Ok`。
+    async fn speak(
+        &self,
+        text: &str,
+        voice_id: &str,
+        p: &SynthParams,
+        started: tokio::sync::oneshot::Sender<()>,
+        stop: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<()>;
+}
+
 #[async_trait]
 pub trait SpeechEngine: Send + Sync + 'static {
     /// 選べる声の一覧(設定画面用)。
     async fn voices(&self) -> Result<Vec<Voice>>;
+    /// 自分で鳴らすエンジンなら、その経路。`Some` のとき、`synthesize` / `synthesize_stream` は使わない。
+    fn direct(&self) -> Option<&dyn DirectSpeech> {
+        None
+    }
     /// `text` を `voice_id` の声で合成し、WAV のバイト列を返す。
     async fn synthesize(&self, text: &str, voice_id: &str, p: &SynthParams) -> Result<Vec<u8>>;
     /// 断片に分けて合成し、`sink` に順に送る。既定は、`synthesize` の WAV を断片 1 個として送る。

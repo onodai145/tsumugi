@@ -1,0 +1,23 @@
+[package]
+name = "tauri-plugin-os-tts"
+version = "0.1.0"
+license = "MIT"
+authors = ["onodai145"]
+description = "Android text-to-speech support for tsumugi"
+edition = "2021"
+rust-version = "1.77.2"
+exclude = ["/examples", "/dist-js", "/guest-js", "/node_modules"]
+links = "tauri-plugin-os-tts"
+# build を明示する理由は tauri-plugin-haptics の Cargo.toml を参照(Dependabot)。
+build = "build.rs"
+
+# tsumugi本体(src-tauri)の暗黙workspaceに巻き込まれないようにする。
+[workspace]
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

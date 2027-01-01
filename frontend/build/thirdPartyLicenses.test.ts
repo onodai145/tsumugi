@@ -119,7 +119,7 @@ describe("fromCargo", () => {
   });
   const json = {
     licenses: [
-      { id: "Apache-2.0", text: "GENERIC", used_by: [crate("ring", "Apache-2.0 AND ISC"), crate("tsumugi", "MIT"), crate("tauri-plugin-haptics", "MIT")] },
+      { id: "Apache-2.0", text: "GENERIC", used_by: [crate("ring", "Apache-2.0 AND ISC"), crate("tsumugi", "MIT"), crate("tauri-plugin-haptics", "MIT"), crate("tauri-plugin-os-tts", "MIT")] },
       { id: "ISC", text: "GENERIC", used_by: [crate("ring", "Apache-2.0 AND ISC")] },
       { id: "MPL-2.0", text: "GENERIC", used_by: [crate("symphonia", "MPL-2.0")] },
     ],
