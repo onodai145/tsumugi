@@ -41,10 +41,11 @@ pub fn scale_volume(mut wav: Vec<u8>, volume: f32) -> Vec<u8> {
     let Some((start, len)) = pcm16_data(&wav) else {
         return wav;
     };
-    for sample in wav[start..start + len].chunks_exact_mut(2) {
-        let scaled = f32::from(i16::from_le_bytes([sample[0], sample[1]])) * volume;
+    // 端数の 1 バイトは、そのまま残す。
+    for sample in wav[start..start + len].as_chunks_mut::<2>().0 {
+        let scaled = f32::from(i16::from_le_bytes(*sample)) * volume;
         let scaled = scaled.round().clamp(-32768.0, 32767.0) as i16;
-        sample.copy_from_slice(&scaled.to_le_bytes());
+        *sample = scaled.to_le_bytes();
     }
     wav
 }

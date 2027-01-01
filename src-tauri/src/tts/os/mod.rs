@@ -7,9 +7,11 @@
 #[cfg(target_os = "android")]
 pub mod android;
 #[cfg(test)]
+#[allow(dead_code)] // テストで使わない型もある。
 #[path = "../../../plugins/tauri-plugin-os-tts/src/error.rs"]
 mod android_plugin_error;
 #[cfg(test)]
+#[allow(dead_code)]
 #[path = "../../../plugins/tauri-plugin-os-tts/src/models.rs"]
 mod android_plugin_models;
 #[cfg(any(target_os = "macos", all(test, unix)))]
