@@ -2,7 +2,7 @@
 //! 「取り出す → 断片を生成しながら再生 → 完了待ち → 次へ」を繰り返すループ(Issue #703)。
 //! エンジン・出力・設定・イベント送信は `WorkerContext` の裏に隠し、Tauri なしで単体テストできる。
 
-use super::engine::{SpeechChunk, SpeechEngine};
+use super::engine::{DirectSpeech, SpeechChunk, SpeechEngine};
 use super::queue::{PushOutcome, SpeechItem, SpeechQueue};
 use crate::domain::{SpeechEngineKind, SpeechSettings, UiMessage};
 use crate::error::{Error, Result};
@@ -17,7 +17,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
-use tokio::sync::Notify;
+use tokio::sync::{oneshot, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -27,6 +27,10 @@ pub const FAIL_THRESHOLD: u32 = 3;
 pub const PLAYBACK_MARGIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// WAV の長さが読めなかったときの、再生の待ち時間の上限。
 pub const FALLBACK_PLAYBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// 自分で鳴らすエンジンは音声の長さが分からないので、1 文字あたりこの秒数(÷ 話速)で打ち切りの上限を見積もる。
+pub const DIRECT_SECS_PER_CHAR: f64 = 0.6;
+/// 自分で鳴らすエンジンに停止を伝えてから、戻るのを待つ上限。
+pub const DIRECT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// 生成の速さの見積もりに掛ける安全係数。実機の確認で調整する。
 pub const START_SAFETY: f64 = 1.2;
@@ -210,6 +214,12 @@ impl SpeechManager {
         }
     }
 
+    /// 自分で鳴らすエンジンの、打ち切りの上限。文字数 × 1 文字の秒数 ÷ 話速 + 余白。
+    fn direct_timeout(&self, text: &str, speed: f32) -> std::time::Duration {
+        let secs = text.chars().count() as f64 * DIRECT_SECS_PER_CHAR / f64::from(speed.max(0.1));
+        std::time::Duration::from_secs_f64(secs) + self.playback_margin
+    }
+
     /// 待ち行列に積み、ワーカーを起こす。
     pub fn enqueue(&self, item: SpeechItem, column_limit: usize) -> PushOutcome {
         let outcome = self.state.lock().unwrap().queue.push(item, column_limit);
@@ -334,8 +344,7 @@ impl Drop for Generation {
 }
 
 impl Generation {
-    fn start(ctx: &dyn WorkerContext, settings: &SpeechSettings, item: SpeechItem) -> Result<Self> {
-        let engine = ctx.engine(settings)?;
+    fn start(engine: Arc<dyn SpeechEngine>, settings: &SpeechSettings, item: SpeechItem) -> Self {
         let (sink, rx) = mpsc::unbounded_channel();
         let job = item.clone();
         let task = tokio::spawn(async move {
@@ -343,12 +352,12 @@ impl Generation {
                 .synthesize_stream(&job.text, &job.voice_id, &job.params, sink)
                 .await
         });
-        Ok(Self {
+        Self {
             item,
             engine_key: engine_key(settings),
             rx,
             task,
-        })
+        }
     }
 
     fn matches(&self, item: &SpeechItem, key: &EngineKey) -> bool {
@@ -387,6 +396,47 @@ enum Event {
     Wake,
 }
 
+/// 自分で鳴らすエンジンで 1 件を話し終えるまで待つ。停止か打ち切りでは、エンジンに停止を伝えて、
+/// `DIRECT_STOP_GRACE` だけ戻るのを待つ(戻らなければ future を捨てる)。
+async fn speak_direct(
+    mgr: &SpeechManager,
+    ctx: &dyn WorkerContext,
+    engine: &dyn DirectSpeech,
+    item: &SpeechItem,
+    epoch: u64,
+) {
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let speak = engine.speak(&item.text, &item.voice_id, &item.params, stop_rx);
+    tokio::pin!(speak);
+    let limit = mgr.direct_timeout(&item.text, item.params.speed_scale);
+    let timed_out = tokio::select! {
+        biased;
+        _ = mgr.wait_stopped(epoch) => false,
+        r = &mut speak => {
+            match r {
+                Ok(()) => {
+                    if let Some(st) = mgr.record_success() {
+                        ctx.emit_status(st);
+                    }
+                }
+                Err(e) => fail(mgr, ctx, &e),
+            }
+            return;
+        }
+        _ = tokio::time::sleep(limit) => true,
+    };
+    let _ = stop_tx.send(());
+    // 停止の後の結果は、成否に数えない(打ち切りは、下で失敗として数える)。
+    let _ = tokio::time::timeout(DIRECT_STOP_GRACE, speak).await;
+    if timed_out {
+        log::warn!("読み上げ: 読み上げが終わらないため中断しました");
+        let message = UiMessage::SpeechOsFailed {
+            detail: "timeout".into(),
+        };
+        fail(mgr, ctx, &message.into());
+    }
+}
+
 /// 先読みを持ち越さない `handle_item_with`(テスト用)。
 #[cfg(test)]
 pub(crate) async fn handle_item(mgr: &SpeechManager, ctx: &dyn WorkerContext, item: SpeechItem) {
@@ -407,16 +457,23 @@ pub(crate) async fn handle_item_with(
     // 全体スイッチがオフでも鳴らすため。
     let settings = ctx.settings();
     let key = engine_key(&settings);
+    let engine = match ctx.engine(&settings) {
+        Ok(e) => e,
+        Err(e) => {
+            *prefetch = None;
+            fail(mgr, ctx, &e);
+            return;
+        }
+    };
+    if let Some(direct) = engine.direct() {
+        *prefetch = None;
+        speak_direct(mgr, ctx, direct, &item, epoch).await;
+        return;
+    }
     let ready = prefetch.take().filter(|g| g.matches(&item, &key));
     let mut generation = match ready {
         Some(g) => g,
-        None => match Generation::start(ctx, &settings, item) {
-            Ok(g) => g,
-            Err(e) => {
-                fail(mgr, ctx, &e);
-                return;
-            }
-        },
+        None => Generation::start(engine, &settings, item),
     };
 
     let output = ctx.output();
@@ -514,8 +571,14 @@ pub(crate) async fn handle_item_with(
             if !matches!((&*prefetch, &next), (Some(g), Some(n)) if g.matches(n, &key)) {
                 // 古い先読みを捨ててから、次の生成を始める。
                 *prefetch = None;
-                // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。
-                *prefetch = next.and_then(|n| Generation::start(ctx, &settings, n).ok());
+                // 作れなければ、取り出したときにもう一度試して、そこで失敗を数える。自分で鳴らすエンジンは先読みしない。
+                *prefetch = next.and_then(|n| {
+                    let engine = ctx
+                        .engine(&settings)
+                        .ok()
+                        .filter(|e| e.direct().is_none())?;
+                    Some(Generation::start(engine, &settings, n))
+                });
             }
             if playing.is_none() {
                 // 何も鳴らすものがない(最初の断片より前の失敗など)。
@@ -580,7 +643,9 @@ mod tests {
     use crate::domain::SpeechSettings;
     use crate::speech_stretch::{Pace, SpeechPiece};
     use crate::tts::engine::wav_duration;
-    use crate::tts::engine::{AudioData, ChunkSink, SpeechChunk, SpeechEngine, SynthParams, Voice};
+    use crate::tts::engine::{
+        AudioData, ChunkSink, DirectSpeech, SpeechChunk, SpeechEngine, SynthParams, Voice,
+    };
     use crate::tts::queue::SpeechItem;
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1315,9 +1380,76 @@ mod tests {
         }
     }
 
+    /// テストが手で進める、直接経路の 1 件。
+    struct DirectJob {
+        text: String,
+        voice: String,
+        params: SynthParams,
+        /// 終え方を指定する。エンジンの future が捨てられると閉じる。
+        finish: oneshot::Sender<crate::error::Result<()>>,
+        /// エンジンが停止を受けた。
+        stopped: oneshot::Receiver<()>,
+    }
+
+    struct DirectEngine {
+        jobs: mpsc::UnboundedSender<DirectJob>,
+        ignore_stop: std::sync::atomic::AtomicBool,
+        synth_calls: AtomicUsize,
+    }
+    #[async_trait]
+    impl SpeechEngine for DirectEngine {
+        async fn voices(&self) -> crate::error::Result<Vec<Voice>> {
+            Ok(vec![])
+        }
+        async fn synthesize(
+            &self,
+            _t: &str,
+            _v: &str,
+            _p: &SynthParams,
+        ) -> crate::error::Result<Vec<u8>> {
+            self.synth_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        }
+        fn direct(&self) -> Option<&dyn DirectSpeech> {
+            Some(self)
+        }
+    }
+    #[async_trait]
+    impl DirectSpeech for DirectEngine {
+        async fn speak(
+            &self,
+            text: &str,
+            voice_id: &str,
+            p: &SynthParams,
+            stop: oneshot::Receiver<()>,
+        ) -> crate::error::Result<()> {
+            let (finish, done) = oneshot::channel();
+            let (stopped_tx, stopped) = oneshot::channel();
+            let _ = self.jobs.send(DirectJob {
+                text: text.into(),
+                voice: voice_id.into(),
+                params: *p,
+                finish,
+                stopped,
+            });
+            tokio::select! {
+                r = done => r.unwrap_or(Ok(())),
+                _ = stop => {
+                    let _ = stopped_tx.send(());
+                    if self.ignore_stop.load(Ordering::SeqCst) {
+                        std::future::pending::<()>().await;
+                    }
+                    Ok(())
+                }
+            }
+        }
+    }
+
     struct ScriptCtx {
         settings: Mutex<SpeechSettings>,
         engine: Arc<ScriptEngine>,
+        /// エンジンの設定が `Os` のときに返す。
+        direct: Arc<DirectEngine>,
         output: Arc<ScriptOutput>,
         statuses: Mutex<Vec<SpeechStatus>>,
     }
@@ -1325,7 +1457,10 @@ mod tests {
         fn settings(&self) -> SpeechSettings {
             self.settings.lock().unwrap().clone()
         }
-        fn engine(&self, _s: &SpeechSettings) -> crate::error::Result<Arc<dyn SpeechEngine>> {
+        fn engine(&self, s: &SpeechSettings) -> crate::error::Result<Arc<dyn SpeechEngine>> {
+            if s.engine == SpeechEngineKind::Os {
+                return Ok(self.direct.clone());
+            }
             Ok(self.engine.clone())
         }
         fn output(&self) -> Arc<dyn SpeechOutput> {
@@ -1340,6 +1475,7 @@ mod tests {
         mgr: Arc<SpeechManager>,
         ctx: Arc<ScriptCtx>,
         jobs: UnboundedReceiver<Job>,
+        direct_jobs: UnboundedReceiver<DirectJob>,
         out: UnboundedReceiver<Out>,
     }
 
@@ -1353,7 +1489,13 @@ mod tests {
         fn new() -> Self {
             let (jobs_tx, jobs) = mpsc::unbounded_channel();
             let (out_tx, out) = mpsc::unbounded_channel();
+            let (direct_tx, direct_jobs) = mpsc::unbounded_channel();
             let ctx = Arc::new(ScriptCtx {
+                direct: Arc::new(DirectEngine {
+                    jobs: direct_tx,
+                    ignore_stop: Default::default(),
+                    synth_calls: Default::default(),
+                }),
                 settings: Mutex::new(SpeechSettings {
                     enabled: true,
                     external_url: "http://x".into(),
@@ -1373,8 +1515,21 @@ mod tests {
                 mgr: Arc::new(SpeechManager::new()),
                 ctx,
                 jobs,
+                direct_jobs,
                 out,
             }
+        }
+        /// エンジンを直接経路(OS 標準の Linux)にする。
+        fn use_direct(&self) {
+            self.ctx.settings.lock().unwrap().engine = SpeechEngineKind::Os;
+        }
+        async fn direct_job(&mut self) -> DirectJob {
+            within(self.direct_jobs.recv()).await.unwrap()
+        }
+        /// 1 件だけを処理する。
+        fn handle(&self, item: SpeechItem) -> tokio::task::JoinHandle<()> {
+            let (mgr, ctx) = (self.mgr.clone(), self.ctx.clone());
+            tokio::spawn(async move { handle_item(&mgr, ctx.as_ref(), item).await })
         }
         /// `run_loop` を動かす。
         fn run(&self) -> tokio::task::JoinHandle<()> {
@@ -1832,6 +1987,123 @@ mod tests {
         let third = s.job().await;
         assert_eq!(s.statuses(), vec![SpeechStatus::Ok], "捨てた失敗は数えない");
         drop(third);
+        w.abort();
+    }
+
+    // ---- 自分で鳴らす経路(Issue #837) ----
+
+    #[tokio::test]
+    async fn a_direct_engine_is_spoken_without_the_speech_lane() {
+        let mut s = Script::new();
+        s.use_direct();
+        let w = s.handle(item("n1", "a"));
+        let job = s.direct_job().await;
+        assert_eq!((job.text.as_str(), job.voice.as_str()), ("text-n1", "3"));
+        assert_eq!(job.params.speed_scale, 1.0);
+        job.finish.send(Ok(())).unwrap();
+        within(w).await.unwrap();
+        assert!(s.out.try_recv().is_err(), "読み上げレーンは使わない");
+        assert_eq!(s.statuses(), vec![SpeechStatus::Ok]);
+    }
+
+    #[tokio::test]
+    async fn a_direct_engine_does_not_prefetch_the_next_item() {
+        let mut s = Script::new();
+        s.use_direct();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        let job = s.direct_job().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(s.direct_jobs.try_recv().is_err(), "次の項目を始めている");
+        assert_eq!(s.ctx.direct.synth_calls.load(Ordering::SeqCst), 0);
+        job.finish.send(Ok(())).unwrap();
+        assert_eq!(s.direct_job().await.text, "text-n2");
+        w.abort();
+    }
+
+    #[tokio::test]
+    async fn stop_all_tells_the_direct_engine_to_stop_and_is_not_a_failure() {
+        let mut s = Script::new();
+        s.use_direct();
+        let w = s.handle(item("n1", "a"));
+        let job = s.direct_job().await;
+        s.mgr.stop_all();
+        within(job.stopped).await.unwrap();
+        within(w).await.unwrap();
+        assert!(s.statuses().is_empty(), "停止は成否に数えない");
+    }
+
+    #[tokio::test]
+    async fn a_direct_engine_that_ignores_stop_is_abandoned_after_the_grace() {
+        let mut s = Script::new();
+        s.use_direct();
+        s.ctx.direct.ignore_stop.store(true, Ordering::SeqCst);
+        let w = s.handle(item("n1", "a"));
+        let job = s.direct_job().await;
+        let started = std::time::Instant::now();
+        s.mgr.stop_all();
+        tokio::time::timeout(Duration::from_secs(5), w)
+            .await
+            .expect("止まらないエンジンを待ち続けている")
+            .unwrap();
+        assert!(started.elapsed() >= DIRECT_STOP_GRACE);
+        assert!(job.finish.is_closed(), "エンジンの future は捨てる");
+    }
+
+    #[tokio::test]
+    async fn a_direct_timeout_stops_the_engine_and_counts_as_a_failure() {
+        let mut s = Script::new();
+        s.use_direct();
+        s.mgr = Arc::new(SpeechManager::new().with_playback_margin(Duration::from_millis(20)));
+        for i in 0..FAIL_THRESHOLD {
+            let mut it = item(&format!("n{i}"), "a");
+            it.text = String::new();
+            let w = s.handle(it);
+            let job = s.direct_job().await;
+            within(job.stopped).await.unwrap();
+            within(w).await.unwrap();
+        }
+        assert_eq!(
+            s.statuses(),
+            vec![SpeechStatus::Error {
+                message: UiMessage::SpeechOsFailed {
+                    detail: "timeout".into()
+                }
+            }]
+        );
+    }
+
+    #[test]
+    fn the_direct_timeout_scales_with_length_and_speed() {
+        let mgr = SpeechManager::new();
+        let text = "あ".repeat(10);
+        assert_eq!(mgr.direct_timeout(&text, 1.0), Duration::from_secs(11));
+        assert_eq!(mgr.direct_timeout(&text, 2.0), Duration::from_secs(8));
+    }
+
+    #[tokio::test]
+    async fn switching_to_a_direct_engine_while_playing_does_not_prefetch_it() {
+        let mut s = Script::new();
+        let w = s.run();
+        s.enqueue("n1");
+        s.enqueue("n2");
+        let job = s.job().await;
+        s.use_direct();
+        job.send("c1", Some(500), 1_000);
+        job.done(Ok(()));
+        assert_eq!(s.out().await, Out::Start);
+        assert_eq!(s.out().await, Out::Audio("c1".into()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(s.direct_jobs.try_recv().is_err(), "再生中に始めている");
+        assert_eq!(
+            s.ctx.direct.synth_calls.load(Ordering::SeqCst),
+            0,
+            "直接経路のエンジンを先読みに使っている"
+        );
+        s.finish_playback();
+        assert_eq!(s.out().await, Out::End);
+        assert_eq!(s.direct_job().await.text, "text-n2");
         w.abort();
     }
 }
