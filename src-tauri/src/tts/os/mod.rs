@@ -2,6 +2,8 @@
 //! WAV を返す OS(Windows・macOS・Android)は `wav_engine` の `WavBackend`、Linux は自分で鳴らす経路
 //! (`engine::DirectSpeech`)で実装する。
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
+pub mod say;
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
@@ -57,10 +59,15 @@ fn platform_engine(_app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn Spee
     Some(Arc::new(ssip::SsipEngine::from_env(lang)))
 }
 
-#[cfg(not(all(
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-)))]
+#[cfg(target_os = "macos")]
+fn platform_engine(app: &tauri::AppHandle, lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().ok()?.join("os-tts");
+    let backend = say::SayBackend::new("/usr/bin/say".into(), dir);
+    Some(Arc::new(wav_engine::WavEngine::new(backend, lang)))
+}
+
+#[cfg(any(windows, target_os = "ios", target_os = "android"))]
 fn platform_engine(_app: &tauri::AppHandle, _lang: LangFn) -> Option<Arc<dyn SpeechEngine>> {
     None
 }
